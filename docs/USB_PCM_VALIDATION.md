@@ -64,3 +64,25 @@ Do not label a format or device bit-perfect until all applicable checks pass:
 6. A physical DAC / USB bus capture confirms the negotiated format, sample rate, channel layout, and transmitted payload.
 
 Until criteria 5-6 are met, report the result as **software byte-exact**, not end-to-end hardware bit-perfect.
+
+## USB packet scheduling and underrun recovery
+
+The fractional packet-frame scheduler uses a trial copy while preparing a
+transfer. Its phase is committed only after the PCM queue supplies the
+scheduled frames, so a failed fill attempt cannot consume service-interval
+phase for a transfer that was never submitted.
+
+When the isochronous ring becomes completely dry during active playback, the
+worker enters a rebuffering state. It does not immediately submit a small
+newly-arrived PCM fragment: it waits until the producer queue reaches a
+two-transfer conservative watermark, then resumes submission. The watermark
+uses the configured nominal sample rate and service interval with a 10%
+packet-frame margin. End-of-stream is exempt so a final short tail can drain
+without waiting for an unreachable watermark.
+
+Host-side tests cover the rebuffering state transitions, watermark boundary,
+idempotent dry notifications, and EOF tail escape. This reduces repeated
+submit/empty cycles after a software queue underrun; it cannot eliminate
+audible gaps that have already occurred while the USB ring was empty. Runtime
+latency, controller scheduling, and DAC behavior still require physical USB
+hardware testing.
