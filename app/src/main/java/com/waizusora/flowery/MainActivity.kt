@@ -100,8 +100,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private val usbPermissionAction = "com.waizusora.flowery.USB_PERMISSION"
-    private val usbPermissionRequests = mutableSetOf<String>()
-    private val usbPermissionDeniedDevices = mutableSetOf<String>()
+    private val usbPermissionTracker = UsbPermissionRequestTracker()
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
@@ -112,10 +111,7 @@ class MainActivity : ComponentActivity() {
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val detached = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    detached?.deviceName?.let {
-                        usbPermissionRequests.remove(it)
-                        usbPermissionDeniedDevices.remove(it)
-                    }
+                    detached?.deviceName?.let(usbPermissionTracker::onDetached)
                     Log.i("FloweryUsbPermission", "USB_DEVICE_DETACHED device=${detached?.deviceName}")
                     status = "USB DAC disconnected"
                 }
@@ -125,8 +121,7 @@ class MainActivity : ComponentActivity() {
                     val manager = getSystemService(Context.USB_SERVICE) as UsbManager
                     val actualGrant = device != null && manager.hasPermission(device)
                     device?.deviceName?.let { deviceName ->
-                        usbPermissionRequests.remove(deviceName)
-                        if (!actualGrant) usbPermissionDeniedDevices.add(deviceName)
+                        usbPermissionTracker.onResult(deviceName, actualGrant)
                     }
                     Log.i(
                         "FloweryUsbPermission",
@@ -161,7 +156,7 @@ class MainActivity : ComponentActivity() {
             Log.d("FloweryUsbPermission", "USB_AUDIO_DEVICE_NOT_FOUND")
             return
         }
-        if (device.deviceName in usbPermissionDeniedDevices) {
+        if (usbPermissionTracker.isDenied(device.deviceName)) {
             Log.i("FloweryUsbPermission", "USB_PERMISSION_DENIAL_SUPPRESSED_UNTIL_DETACH device=${device.deviceName}")
             return
         }
@@ -170,7 +165,7 @@ class MainActivity : ComponentActivity() {
             status = "USB DAC permission granted · ready for USB playback"
             return
         }
-        if (!usbPermissionRequests.add(device.deviceName)) return
+        if (!usbPermissionTracker.beginRequest(device.deviceName)) return
 
         val permissionIntent = PendingIntent.getBroadcast(
             this,
@@ -184,7 +179,7 @@ class MainActivity : ComponentActivity() {
         )
         runCatching { manager.requestPermission(device, permissionIntent) }
             .onFailure { error ->
-                usbPermissionRequests.remove(device.deviceName)
+                usbPermissionTracker.onRequestFailed(device.deviceName)
                 Log.e("FloweryUsbPermission", "USB_PERMISSION_REQUEST_FAILED device=${device.deviceName}", error)
                 status = "Unable to request USB DAC permission: ${error.message}"
             }
@@ -518,7 +513,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         unregisterReceiver(playbackReceiver)
         unregisterReceiver(usbPermissionReceiver)
-        usbPermissionRequests.clear()
+        usbPermissionTracker.clearPending()
         super.onStop()
     }
 
