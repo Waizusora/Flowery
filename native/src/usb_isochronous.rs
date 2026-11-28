@@ -107,6 +107,40 @@ pub fn copy_pcm_into_packet(destination: &mut [u8], source: &[u8], frame_bytes: 
     Ok(source.len())
 }
 
+
+/// Worker-owned PCM underrun recovery gate. Once the isochronous ring runs dry,
+/// audio submission stays paused until the producer has rebuilt a safe PCM reserve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PcmUnderrunRecovery {
+    #[default]
+    Running,
+    Rebuffering,
+}
+
+impl PcmUnderrunRecovery {
+    pub fn begin_rebuffering(&mut self) {
+        *self = Self::Rebuffering;
+    }
+
+    pub fn is_rebuffering(self) -> bool {
+        self == Self::Rebuffering
+    }
+
+    /// Resume only after the queue reaches the requested watermark.
+    pub fn try_resume(&mut self, queued_frames: usize, watermark_frames: usize) -> bool {
+        if *self == Self::Rebuffering && queued_frames >= watermark_frames {
+            *self = Self::Running;
+        }
+        *self == Self::Running
+    }
+
+    /// EOF is allowed to drain a final short tail rather than waiting for a
+    /// watermark that can no longer be reached.
+    pub fn allow_eof_drain(&mut self) {
+        *self = Self::Running;
+    }
+}
+
 /// A pause waiter must stop waiting if its worker leaves the running state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseWaitState {
