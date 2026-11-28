@@ -1307,9 +1307,9 @@ fn run_worker(
                 queued_for_recovery, recovery_prebuffer_frames
             ));
         }
-        if !underrun_recovery.is_rebuffering()
-            && feedback_reacquisition.audio_submission_allowed()
-            && crate::usb_isochronous::audio_submission_allowed(
+        if feedback_reacquisition.audio_submission_allowed()
+            && crate::usb_isochronous::audio_submission_allowed_with_recovery(
+                underrun_recovery.is_rebuffering(),
                 paused.load(Ordering::Acquire),
                 cancelling,
                 eof,
