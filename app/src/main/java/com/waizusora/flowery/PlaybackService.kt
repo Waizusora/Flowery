@@ -345,11 +345,31 @@ class PlaybackService : Service() {
         }
         createNotificationChannel()
         session = MediaSessionCompat(this, "FloweryPlayback").apply {
+            // Advertise transport-control support to Android's media-button routing,
+            // including Bluetooth AVRCP devices.
+            setFlags(
+                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            setMediaButtonReceiver(
+                PendingIntent.getBroadcast(
+                    this@PlaybackService,
+                    0,
+                    Intent(Intent.ACTION_MEDIA_BUTTON).setClass(
+                        this@PlaybackService,
+                        MediaButtonReceiver::class.java
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() = resumePlayback()
                 override fun onPause() = pausePlayback()
+                override fun onStop() = stopPlayback()
                 override fun onSkipToNext() = skipNext()
                 override fun onSkipToPrevious() = skipPrevious()
+                override fun onFastForward() = seekBy(10_000L)
+                override fun onRewind() = seekBy(-10_000L)
                 override fun onSeekTo(position: Long) {
                     recoveryPositionMs = position.coerceAtLeast(0L)
                     player.seekTo(recoveryPositionMs)
@@ -378,6 +398,12 @@ class PlaybackService : Service() {
             publishState("Playback session restored · press Play to continue")
             Log.i("FloweryDiagnostics", "RECOVERY_SERVICE_RESTART queueSize=${queue.size} index=$queueIndex positionMs=$recoveryPositionMs autoPlay=false")
             return START_STICKY
+        }
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            // MediaButtonReceiver forwards legacy/system media-button intents into
+            // the active MediaSession; callbacks above own all transport behavior.
+            MediaButtonReceiver.handleIntent(session, intent)
+            return if (recoverySessionAvailable && queue.isNotEmpty()) START_STICKY else START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_RESTORE -> {
@@ -910,6 +936,20 @@ class PlaybackService : Service() {
     @Suppress("DEPRECATION")
     private fun abandonLegacyAudioFocus() {
         focusListener?.let { audioManager.abandonAudioFocus(it) }
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        if (playbackState != PlaybackStateCompat.STATE_PLAYING &&
+            playbackState != PlaybackStateCompat.STATE_PAUSED) return
+        val duration = player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
+        val current = if (recoveryNeedsPrepare) recoveryPositionMs else player.positionMs()
+        val target = (current + deltaMs).coerceAtLeast(0L).let {
+            if (duration > 0L) it.coerceAtMost(duration) else it
+        }
+        recoveryPositionMs = target
+        player.seekTo(target)
+        persistPlaybackSnapshot()
+        publishSessionState(target)
     }
 
     private fun skipNext() {
