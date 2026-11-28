@@ -87,6 +87,18 @@ audible gaps that have already occurred while the USB ring was empty. Runtime
 latency, controller scheduling, and DAC behavior still require physical USB
 hardware testing.
 
+## USB runtime transfer diagnostics
+
+The periodic transfer summary reports transport-level transfer failures
+separately from packet-level errors. `transferErrors` counts completed
+libusb transfers with a non-success transfer status; `packetErrors` counts
+individual isochronous packets with a non-success status or a length mismatch.
+The two counters are intentionally independent because a transfer-level
+failure can occur even when packet descriptors do not report packet errors.
+
+Host-side tests cover transfer-status classification. Runtime counter values
+still require observation during physical playback with a USB audio device.
+
 ## USB packet/recovery regression matrix
 
 The worker's refill decision is tested as a composition of independent safety
