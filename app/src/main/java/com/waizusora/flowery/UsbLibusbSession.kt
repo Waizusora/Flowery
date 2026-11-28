@@ -23,6 +23,32 @@ private fun safeUsbLogE(tag: String, message: String, error: Throwable) {
 
 private const val UAC_FEATURE_VOLUME_CONTROL = 0x02
 
+private const val USB_UNSAFE_CLOSE_MESSAGE =
+    "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb"
+
+/**
+ * Close Android's fd only after native libusb teardown confirms every submitted
+ * transfer has drained. Any failure permanently retains the connection.
+ */
+internal fun closeUsbConnectionAfterNativeDrain(
+    nativeClose: () -> Int,
+    closeConnection: () -> Unit,
+    retainConnection: () -> Unit
+) {
+    val safelyClosed = try {
+        nativeClose() == 0
+    } catch (error: Throwable) {
+        retainConnection()
+        throw IllegalStateException(USB_UNSAFE_CLOSE_MESSAGE, error)
+    }
+    if (safelyClosed) {
+        closeConnection()
+    } else {
+        retainConnection()
+        throw IllegalStateException(USB_UNSAFE_CLOSE_MESSAGE)
+    }
+}
+
 /** Assumed floor (-90 dB in 1/256 dB units) used only when GET_RANGE is refused. */
 private const val ASSUMED_UAC_VOLUME_MIN_DB256 = -90 * 256
 
@@ -948,26 +974,18 @@ internal class UsbLibusbSession internal constructor(
         if (closed) return
         closed = true
         safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_BEGIN nativeHandle=$nativeHandle")
-        val safelyClosed = try {
-            NativeAudio.nativeCloseUsbAudioSession(nativeHandle) == 0
-        } catch (error: Throwable) {
-            connection?.let(unsafeConnections::add)
-            throw IllegalStateException(
-                "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb",
-                error
-            )
-        }
-        if (safelyClosed) {
-            // libusb_wrap_sys_device does not own or close this descriptor.
-            safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_NATIVE_DRAINED nativeHandle=$nativeHandle; closing retained Android USB connection")
-            connection?.close()
-        } else {
-            safeUsbLogE("FloweryUsbNative", "SESSION_CLOSE_UNSAFE nativeHandle=$nativeHandle; retaining Android USB connection")
-            connection?.let(unsafeConnections::add)
-            throw IllegalStateException(
-                "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb"
-            )
-        }
+        closeUsbConnectionAfterNativeDrain(
+            nativeClose = { NativeAudio.nativeCloseUsbAudioSession(nativeHandle) },
+            closeConnection = {
+                // libusb_wrap_sys_device does not own or close this descriptor.
+                safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_NATIVE_DRAINED nativeHandle=$nativeHandle; closing retained Android USB connection")
+                connection?.close()
+            },
+            retainConnection = {
+                safeUsbLogE("FloweryUsbNative", "SESSION_CLOSE_UNSAFE nativeHandle=$nativeHandle; retaining Android USB connection")
+                connection?.let(unsafeConnections::add)
+            }
+        )
     }
 
     companion object {
