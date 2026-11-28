@@ -24,6 +24,39 @@ import java.util.concurrent.TimeUnit
  * descriptor advertises sampling-frequency control. UAC2 Clock Source frequency
  * is negotiated through its descriptor-resolved clock topology.
  */
+internal data class UsbDeviceIdentity(
+    val deviceName: String,
+    val deviceId: Int,
+    val vendorId: Int,
+    val productId: Int
+)
+
+internal fun isSameUsbDeviceAfterReenumeration(
+    expected: UsbDeviceIdentity,
+    current: UsbDeviceIdentity
+): Boolean =
+    expected.deviceName == current.deviceName &&
+        expected.deviceId == current.deviceId &&
+        expected.vendorId == current.vendorId &&
+        expected.productId == current.productId
+
+private fun usbDeviceIdentity(device: UsbDevice) = UsbDeviceIdentity(
+    deviceName = device.deviceName,
+    deviceId = device.deviceId,
+    vendorId = device.vendorId,
+    productId = device.productId
+)
+
+private fun currentConnectedUsbDevice(
+    manager: UsbManager,
+    expected: UsbDevice
+): UsbDevice? {
+    val expectedIdentity = usbDeviceIdentity(expected)
+    return manager.deviceList.values.firstOrNull { candidate ->
+        isSameUsbDeviceAfterReenumeration(expectedIdentity, usbDeviceIdentity(candidate))
+    }
+}
+
 internal fun startUsbPlaybackTransaction(
     negotiateClock: () -> Result<Unit>,
     startNativePlayback: () -> Result<Unit>,
@@ -370,13 +403,17 @@ internal class UsbNativePlaybackSession private constructor(
                     if (intent?.action != action) return
                     val returnedDevice = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
                     val sameDevice = returnedDevice == null ||
-                        returnedDevice.deviceName == device.deviceName
+                        isSameUsbDeviceAfterReenumeration(
+                            usbDeviceIdentity(device), usbDeviceIdentity(returnedDevice)
+                        )
                     val permissionExtra = intent.getBooleanExtra(
                         UsbManager.EXTRA_PERMISSION_GRANTED, false
                     )
                     // The action is unique to this request, so always release the waiter.
                     // Some Android USB stacks omit or re-parcel the device extra differently.
-                    granted = sameDevice && permissionExtra && manager.hasPermission(device)
+                    val currentDevice = currentConnectedUsbDevice(manager, device)
+                    granted = sameDevice && permissionExtra && currentDevice != null &&
+                        manager.hasPermission(currentDevice)
                     Log.i(
                         "FloweryUsbPermission",
                         "callback device=${device.deviceName} returnedDevice=${returnedDevice?.deviceName} " +
@@ -402,7 +439,8 @@ internal class UsbNativePlaybackSession private constructor(
                 )
                 manager.requestPermission(device, permissionIntent)
                 val callbackReceived = latch.await(30, TimeUnit.SECONDS)
-                val hasPermission = manager.hasPermission(device)
+                val currentDevice = currentConnectedUsbDevice(manager, device)
+                val hasPermission = currentDevice?.let(manager::hasPermission) == true
                 Log.i(
                     "FloweryUsbPermission",
                     "result device=${device.deviceName} callbackReceived=$callbackReceived " +
@@ -443,11 +481,17 @@ internal class UsbNativePlaybackSession private constructor(
             }
 
             var lastError: Throwable? = null
-            for (device in candidates) {
+            for (candidate in candidates) {
+                var device = candidate
                 if (!manager.hasPermission(device)) {
                     val granted = requestUsbPermission(context, manager, device)
                     if (!granted) {
                         lastError = SecurityException("USB permission was not granted for ${device.productName ?: device.deviceName}")
+                        continue
+                    }
+                    device = currentConnectedUsbDevice(manager, device) ?: run {
+                        lastError = IllegalStateException("USB device detached or re-enumerated while permission was being granted")
+                        Log.w("FloweryUsbNative", "USB_PERMISSION_DEVICE_STALE original=${candidate.deviceName}")
                         continue
                     }
                 }
@@ -457,7 +501,7 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 Log.i("FloweryUsbNative", "USB_PROBE_OPEN device=${device.deviceName} vendorId=${device.vendorId} productId=${device.productId}")
-                val rawDescriptors = probe.rawDescriptors
+                val rawDescriptors = probe.rawDescriptors.copyOf()
                 // Preserve the exact AudioControl entity topology in diagnostics. This
                 // distinguishes a DAC with no Feature Unit from a parser/topology mismatch.
                 var descriptorOffset = 0
@@ -674,8 +718,30 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
 
+                val currentDevice = currentConnectedUsbDevice(manager, device)
+                if (currentDevice == null || !manager.hasPermission(currentDevice)) {
+                    lastError = IllegalStateException("USB device detached or permission expired before native session open")
+                    Log.w("FloweryUsbNative", "USB_SESSION_OPEN_ABORTED reason=device-stale original=${device.deviceName}")
+                    continue
+                }
+                val descriptorProbe = manager.openDevice(currentDevice)
+                if (descriptorProbe == null) {
+                    lastError = IllegalStateException("Unable to re-open USB device for descriptor revalidation")
+                    continue
+                }
+                val currentDescriptors = try {
+                    descriptorProbe.rawDescriptors.copyOf()
+                } finally {
+                    descriptorProbe.close()
+                }
+                if (!rawDescriptors.contentEquals(currentDescriptors)) {
+                    lastError = IllegalStateException("USB descriptors changed after planning; refusing to open a session with a stale playback plan")
+                    Log.w("FloweryUsbNative", "USB_SESSION_OPEN_ABORTED reason=descriptor-snapshot-changed device=${currentDevice.deviceName}")
+                    continue
+                }
+                Log.i("FloweryUsbNative", "USB_DESCRIPTOR_REVALIDATED device=${currentDevice.deviceName} bytes=${currentDescriptors.size}")
                 val opened = UsbLibusbSession.open(
-                    manager, device, interfaceNumber, alternate
+                    manager, currentDevice, interfaceNumber, alternate
                 )
                 val native = opened.getOrNull()
                 if (native == null) {
