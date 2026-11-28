@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 #[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex, OnceLock};
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 use std::sync::atomic::{AtomicI64, Ordering};
 
 #[cfg(target_os = "android")]
@@ -57,6 +57,15 @@ fn libusb_error_name(code: i32) -> String {
         }
         std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned()
     }
+}
+
+/// Allocate a never-reused native session identity. Exhaustion fails closed
+/// instead of allowing AtomicI64 wraparound to alias an earlier live session.
+#[cfg(any(target_os = "android", test))]
+fn allocate_session_id(counter: &AtomicI64) -> Result<i64, &'static str> {
+    counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        if current > 0 { current.checked_add(1) } else { None }
+    }).map_err(|_| "Native USB session handle space exhausted")
 }
 
 #[cfg(target_os = "android")]
@@ -196,15 +205,17 @@ pub fn open_android_fd(fd: i32, interface_number: u8, alternate_setting: u8) -> 
         return Err(format!("libusb_set_interface_alt_setting failed with code {selected}"));
     }
 
-    let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-    if session <= 0 {
-        unsafe {
-            let _ = libusb1_sys::libusb_release_interface(handle, i32::from(interface_number));
-            libusb1_sys::libusb_close(handle);
-            libusb1_sys::libusb_exit(context);
+    let session = match allocate_session_id(&NEXT_SESSION) {
+        Ok(session) => session,
+        Err(error) => {
+            unsafe {
+                let _ = libusb1_sys::libusb_release_interface(handle, i32::from(interface_number));
+                libusb1_sys::libusb_close(handle);
+                libusb1_sys::libusb_exit(context);
+            }
+            return Err(error.into());
         }
-        return Err("Native USB session handle space exhausted".into());
-    }
+    };
     sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(
         session,
         Arc::new(UsbSession { context, handle, interface_number }),
@@ -225,4 +236,42 @@ pub fn close_session(session: i64) -> Result<(), String> {
 #[cfg(target_os = "android")]
 pub(super) fn remove_session(session: i64) {
     sessions().lock().unwrap_or_else(|e| e.into_inner()).remove(&session);
+}
+
+
+#[cfg(test)]
+mod session_identity_tests {
+    use super::*;
+
+    #[test]
+    fn session_ids_are_monotonic_and_never_reused() {
+        let counter = AtomicI64::new(1);
+        let first = allocate_session_id(&counter).unwrap();
+        let second = allocate_session_id(&counter).unwrap();
+        let third = allocate_session_id(&counter).unwrap();
+
+        assert_eq!((first, second, third), (1, 2, 3));
+        assert_ne!(first, second);
+        assert_ne!(second, third);
+        assert_eq!(counter.load(Ordering::Relaxed), 4);
+    }
+
+    #[test]
+    fn session_id_exhaustion_fails_closed_without_wrapping() {
+        let counter = AtomicI64::new(i64::MAX);
+        assert_eq!(
+            allocate_session_id(&counter),
+            Err("Native USB session handle space exhausted")
+        );
+        assert_eq!(counter.load(Ordering::Relaxed), i64::MAX);
+    }
+
+    #[test]
+    fn invalid_session_counter_cannot_issue_nonpositive_handles() {
+        for initial in [0, -1, i64::MIN] {
+            let counter = AtomicI64::new(initial);
+            assert!(allocate_session_id(&counter).is_err());
+            assert_eq!(counter.load(Ordering::Relaxed), initial);
+        }
+    }
 }
