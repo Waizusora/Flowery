@@ -71,6 +71,9 @@ const PCM_DECODE_THREAD_NICE: i32 = -16;
 const PACKETS_PER_TRANSFER: usize = 8;
 #[cfg(target_os = "android")]
 const TRANSFER_COMPLETION_TIMEOUT: Duration = Duration::from_millis(500);
+/// Require multiple consecutive valid explicit-feedback packets before clock lock.
+#[cfg(target_os = "android")]
+const REQUIRED_STABLE_FEEDBACK_SAMPLES: u8 = 3;
 /// Quiesce the audio ring before the longer feedback-transfer timeout expires.
 #[cfg(target_os = "android")]
 const FEEDBACK_CLOCK_STALE_TIMEOUT: Duration = Duration::from_millis(250);
@@ -1121,7 +1124,7 @@ fn run_worker(
     if feedback_reacquisition.audio_submission_allowed()
         && crate::usb_feedback::audio_clock_is_ready(
             feedback_slot.is_some(),
-            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(3)),
+            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)),
         )
     {
         for slot in &mut slots {
@@ -1289,9 +1292,9 @@ fn run_worker(
                 status.load(Ordering::Acquire) < 0,
             )
             && crate::usb_feedback::audio_clock_is_ready(
-            feedback_slot.is_some(),
-            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(3)),
-        )
+                feedback_slot.is_some(),
+                feedback_rate_hz.filter(|_| feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)),
+            )
         {
             for slot in &mut slots {
                 if !crate::usb_isochronous::audio_submission_allowed(
@@ -1419,7 +1422,7 @@ fn run_worker(
                                             feedback_telemetry.record_accepted(measured, estimate);
                                             feedback_outlier_guard.record_accepted();
                                             if feedback_reacquisition == FeedbackReacquisitionState::AwaitingFreshFeedback
-                                                && feedback_tracker.is_locked(3)
+                                                && feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)
                                             {
                                                 feedback_reacquisition.fresh_sample_accepted();
                                                 log_usb_diagnostic(&format!(
