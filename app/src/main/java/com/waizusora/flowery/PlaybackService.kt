@@ -292,10 +292,10 @@ class PlaybackService : Service() {
                     .putExtra(EXTRA_OUTPUT_SAMPLE_RATE, player.outputSampleRateHz())
                     .putExtra(EXTRA_OUTPUT_BIT_DEPTH, player.outputBitDepth())
                     .putExtra(EXTRA_OUTPUT_BACKEND, player.outputBackendLabel())
-            .putExtra(EXTRA_OUTPUT_ROUTE, detectedOutputRoute().target)
-            .putExtra(EXTRA_OUTPUT_ROUTE_NAME, detectedOutputRoute().name)
-            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_ID, detectedOutputRoute().deviceId)
-            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_TYPE, detectedOutputRoute().deviceType)
+            .putExtra(EXTRA_OUTPUT_ROUTE, detectedRoute.target)
+            .putExtra(EXTRA_OUTPUT_ROUTE_NAME, detectedRoute.name)
+            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_ID, detectedRoute.deviceId)
+            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_TYPE, detectedRoute.deviceType)
             .putExtra(EXTRA_DECODED_SAMPLE_RATE, player.decodedSampleRateHz())
             .putExtra(EXTRA_DECODED_PCM_FORMAT, player.decodedPcmFormatLabel())
             .putExtra(EXTRA_OUTPUT_PCM_FORMAT, player.outputPcmFormatLabel())
@@ -1108,6 +1108,7 @@ class PlaybackService : Service() {
         if (effectiveMessage.startsWith("Playing") || effectiveMessage.startsWith("Paused")) {
             persistPlaybackSnapshot()
         }
+        val detectedRoute = detectedOutputRoute()
         val intent = Intent(BROADCAST_STATE).setPackage(packageName).putExtra(EXTRA_STATUS, effectiveMessage)
             .putExtra(EXTRA_POSITION, if (recoveryNeedsPrepare) recoveryPositionMs else player.positionMs())
             .putExtra(EXTRA_DURATION, player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs)
