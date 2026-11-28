@@ -792,4 +792,23 @@ mod reacquisition_integration_tests {
         assert!(!state.audio_submission_allowed());
         assert!(state.ignores_feedback_for_estimation());
     }
+    #[test]
+    fn packet_scheduler_trial_copy_preserves_phase_until_committed() {
+        let mut committed = PacketFrameScheduler::default();
+        assert_eq!(committed.next_frames(44_100.0, 125).unwrap(), 5);
+
+        // A failed fill discards the trial copy; the next successful packet
+        // must use the same phase it would have used without the failed attempt.
+        let mut discarded_trial = committed;
+        assert_eq!(discarded_trial.next_frames(44_100.0, 125).unwrap(), 6);
+        assert_eq!(committed.next_frames(44_100.0, 125).unwrap(), 6);
+
+        // Committing the trial copy advances phase exactly once.
+        let mut trial = committed;
+        assert_eq!(trial.next_frames(44_100.0, 125).unwrap(), 5);
+        committed = trial;
+        assert_eq!(committed.next_frames(44_100.0, 125).unwrap(), 6);
+    }
+
+
 }
