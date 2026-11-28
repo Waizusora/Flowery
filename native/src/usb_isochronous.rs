@@ -356,7 +356,9 @@ pub fn validate_isochronous_completion_iter(
     if transfer_status != 0 {
         return Err(format!("Isochronous USB transfer {} (status {transfer_status})", transfer_status_name(transfer_status)));
     }
+    let mut saw_packet = false;
     for (index, packet) in packets.into_iter().enumerate() {
+        saw_packet = true;
         if packet.status != 0 {
             return Err(format!("Isochronous USB packet {index} {} (status {})", transfer_status_name(packet.status), packet.status));
         }
@@ -366,6 +368,9 @@ pub fn validate_isochronous_completion_iter(
                 packet.actual_length, packet.expected_length
             ));
         }
+    }
+    if !saw_packet {
+        return Err("Isochronous USB transfer completed without packet results".into());
     }
     Ok(())
 }
@@ -726,6 +731,15 @@ mod tests {
         assert!(validate_isochronous_completion(5, &packet).unwrap_err().contains("device disconnected"));
         let packet_error = [IsochronousPacketCompletion { status: 2, actual_length: 8, expected_length: 8 }];
         assert!(validate_isochronous_completion(0, &packet_error).unwrap_err().contains("packet 0 timed out"));
+    }
+
+    #[test]
+    fn rejects_successful_transfer_without_packet_completion_results() {
+        let error = validate_isochronous_completion_iter(
+            0,
+            std::iter::empty::<IsochronousPacketCompletion>(),
+        ).unwrap_err();
+        assert!(error.contains("without packet results"));
     }
 
     #[test]
