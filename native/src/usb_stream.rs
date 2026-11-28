@@ -476,6 +476,12 @@ fn log_usb_diagnostic(message: &str) {
     }
 }
 
+/// Whether a libusb transfer completion reports a transport-level failure.
+#[cfg(any(target_os = "android", test))]
+fn transfer_status_failed(status: i32) -> bool {
+    status != 0
+}
+
 #[cfg(target_os = "android")]
 fn transfer_packet_metrics(slot: &TransferSlot) -> (u64, u64, u32, i32) {
     unsafe {
@@ -1103,6 +1109,7 @@ fn run_worker(
     let mut expected_bytes = 0u64;
     let mut actual_bytes = 0u64;
     let mut packet_errors = 0u64;
+    let mut transfer_errors = 0u64;
     let mut fill_calls = 0u64;
     let mut fill_total_us = 0u64;
     let mut fill_max_us = 0u64;
@@ -1497,6 +1504,9 @@ fn run_worker(
                 expected_bytes = expected_bytes.saturating_add(transfer_expected);
                 actual_bytes = actual_bytes.saturating_add(transfer_actual);
                 packet_errors = packet_errors.saturating_add(u64::from(transfer_packet_errors));
+                if transfer_status_failed(transfer_status) {
+                    transfer_errors = transfer_errors.saturating_add(1);
+                }
                 if let Err(message) = transfer_packets_succeeded(slot) {
                     // Strict validation applies to the minimum ring. With a deeper ring,
                     // a length-only mismatch that preserves the byte total is counted and
@@ -1545,10 +1555,10 @@ fn run_worker(
             let (decoder_read_calls, decoder_read_avg_us, decoder_read_max_us,
                 pcm_starvation_count, pcm_queued_min_frames) = pcm_queue.metrics();
             log_usb_diagnostic(&format!(
-                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={} lengthMismatchTransfers={}",
+                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} transferErrors={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={} lengthMismatchTransfers={}",
                 config.endpoint, config.sample_rate, config.channels, config.interval_us,
                 config.max_packet_bytes, config.feedback_speed, completed_transfers,
-                completed_frames, expected_bytes, actual_bytes, packet_errors,
+                completed_frames, expected_bytes, actual_bytes, transfer_errors, packet_errors,
                 feedback_samples, last_feedback_raw,
                 feedback_rate_hz.map(|rate| format!("{rate:.3}")).unwrap_or_else(|| "none".into()),
                 played_frames.load(Ordering::Acquire),
@@ -2145,6 +2155,14 @@ mod tests {
 mod pcm_queue_tests {
     use super::{read_decoder_chunk_if_running, push_pcm_bytes_with_backpressure, PcmQueue, PCM_QUEUE_CAPACITY_FRAMES};
     use std::sync::Arc;
+
+    #[test]
+    fn transfer_status_error_classification_is_independent_of_packet_metrics() {
+        assert!(!super::transfer_status_failed(0));
+        for status in [1, 2, 3, 4, 5, 6, -1] {
+            assert!(super::transfer_status_failed(status), "status={status}");
+        }
+    }
 
     #[test]
     fn pcm_queue_enforces_frame_alignment_and_drains_eof() {
