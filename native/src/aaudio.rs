@@ -74,6 +74,22 @@ fn output_track_position_frames(played: u64, track_start: u64) -> u64 {
     played.saturating_sub(track_start)
 }
 
+fn opened_stream_pcm_matches(
+    actual_rate: i32,
+    actual_channels: i32,
+    actual_format: i32,
+    actual_sharing_mode: i32,
+    requested_rate: i32,
+    requested_channels: i32,
+    requested_format: i32,
+    requested_sharing_mode: i32,
+) -> bool {
+    actual_sharing_mode == requested_sharing_mode
+        && actual_format == requested_format
+        && actual_channels == requested_channels
+        && (requested_rate <= 0 || actual_rate == requested_rate)
+}
+
 fn output_identity_matches(
     actual_device_id: i32, actual_sharing_mode: i32,
     expected_device_id: i32, expected_sharing_mode: i32,
@@ -229,13 +245,17 @@ impl Engine {
             self.last_open[10]=6; // Android opened a different output than the requested device.
             return DEVICE_MISMATCH;
         }
-        if AAudioStream_getSharingMode(self.stream)!=sharing ||
-           AAudioStream_getFormat(self.stream)!=out.format ||
-           AAudioStream_getChannelCount(self.stream)!=out.channels as i32 ||
-           (rate>0 && AAudioStream_getSampleRate(self.stream)!=rate) {
+        let actual_sharing = AAudioStream_getSharingMode(self.stream);
+        let actual_format = AAudioStream_getFormat(self.stream);
+        let actual_channels = AAudioStream_getChannelCount(self.stream);
+        let actual_rate = AAudioStream_getSampleRate(self.stream);
+        if !opened_stream_pcm_matches(
+            actual_rate, actual_channels, actual_format, actual_sharing,
+            rate, out.channels as i32, out.format, sharing,
+        ) {
             let _=AAudioStream_close(self.stream); self.stream=ptr::null_mut(); return INVALID_FORMAT;
         }
-        out.rate=AAudioStream_getSampleRate(self.stream); OK
+        out.rate=actual_rate; OK
     }
 }
 static ENGINE:OnceLock<Mutex<Engine>>=OnceLock::new();
@@ -961,6 +981,43 @@ mod tests {
 
     use super::*;
     use rtrb::RingBuffer;
+
+    #[test]
+    fn opened_stream_requires_exact_negotiated_pcm_and_sharing_signature() {
+        let requested = (48_000, 2, FMT_I24, SHARING_EXCLUSIVE);
+        assert!(opened_stream_pcm_matches(
+            requested.0, requested.1, requested.2, requested.3,
+            requested.0, requested.1, requested.2, requested.3,
+        ));
+        assert!(!opened_stream_pcm_matches(
+            44_100, requested.1, requested.2, requested.3,
+            requested.0, requested.1, requested.2, requested.3,
+        ), "a different negotiated sample rate must fail closed");
+        assert!(!opened_stream_pcm_matches(
+            requested.0, 1, requested.2, requested.3,
+            requested.0, requested.1, requested.2, requested.3,
+        ), "a different channel count must fail closed");
+        assert!(!opened_stream_pcm_matches(
+            requested.0, requested.1, FMT_I16, requested.3,
+            requested.0, requested.1, requested.2, requested.3,
+        ), "a different PCM format must fail closed");
+        assert!(!opened_stream_pcm_matches(
+            requested.0, requested.1, requested.2, SHARING_SHARED,
+            requested.0, requested.1, requested.2, requested.3,
+        ), "a shared stream must not satisfy an exclusive request");
+    }
+
+    #[test]
+    fn opened_stream_rate_wildcard_does_not_relax_other_pcm_requirements() {
+        assert!(opened_stream_pcm_matches(
+            96_000, 2, FMT_I16, SHARING_SHARED,
+            0, 2, FMT_I16, SHARING_SHARED,
+        ));
+        assert!(!opened_stream_pcm_matches(
+            96_000, 1, FMT_I16, SHARING_SHARED,
+            0, 2, FMT_I16, SHARING_SHARED,
+        ));
+    }
 
     fn test_scheduler(status: i32) -> OutputScheduler {
         let stop = Arc::new(AtomicBool::new(false));
