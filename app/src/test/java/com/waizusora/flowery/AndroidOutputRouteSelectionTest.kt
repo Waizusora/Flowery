@@ -7,6 +7,14 @@ import org.junit.Before
 import org.junit.Test
 
 class AndroidOutputRouteSelectionTest {
+    @Test fun usbHotplugEventsRequestRouteReenumerationWithLifecycleAwareDelays() {
+        assertEquals(UsbHotplugEventPolicy.DETACH_RECHECK_DELAY_MS,
+            UsbHotplugEventPolicy.recheckDelayMs(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED))
+        assertEquals(UsbHotplugEventPolicy.ATTACH_RECHECK_DELAY_MS,
+            UsbHotplugEventPolicy.recheckDelayMs(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED))
+        assertNull(UsbHotplugEventPolicy.recheckDelayMs("com.example.UNRELATED"))
+    }
+
     private fun device(id: Int, type: Int, name: String) =
         OutputDeviceCandidate(id, type, name)
 
