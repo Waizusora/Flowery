@@ -64,6 +64,22 @@ and Android control negotiation.
 
 ## Validation and follow-up
 
+### Android AAudio negotiated stream contract
+
+AAudio is validated independently from USB Direct. After opening the stream,
+Flowery reads the actual sample rate, channel count, PCM format, sharing mode,
+and device ID. The opened PCM signature must match the requested sample rate,
+channel count, PCM format, and sharing mode; a mismatch closes the stream and
+fails startup. A requested device ID must also match the actual device ID.
+The requested performance mode is Balanced, while the actual performance
+mode is reported separately because Android controls final stream behavior.
+
+This is an open-time compatibility check, not an application resampler. AAudio
+uses Android-managed output and downstream conversion remains outside Flowery's
+control. The native regression tests exercise exact-match acceptance and
+fail-closed sample-rate, channel-count, PCM-format, and sharing-mode mismatch
+cases. Device-specific AAudio behavior still requires physical Android testing.
+
 Adaptive tuple selection is now connected to the USB Direct startup path. The
 compatibility planner selects the DAC tuple first; the transport planner then
 resolves the exact interface, alternate, endpoint, packet schedule, feedback,
@@ -87,9 +103,6 @@ Remaining work before considering adaptive playback production-ready:
   feedback behavior.
 - Expose the actual negotiated USB clock and feedback state separately from
   the selected output tuple, including readback confidence for UAC1/UAC2.
-- Define and test the independent AAudio compatibility policy using the
-  actual opened AAudio stream format and sample rate; do not infer the
-  negotiated format from the requested format.
 - Promote bit-perfect from candidate to verified only after all Flowery-side
   processing and transport invariants are checked. Hardware/analog output
   cannot be certified by software telemetry alone.
