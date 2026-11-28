@@ -81,6 +81,10 @@ class PlaybackService : Service() {
         const val EXTRA_OUTPUT_SAMPLE_RATE = "output_sample_rate_hz"
         const val EXTRA_OUTPUT_BIT_DEPTH = "output_bit_depth"
         const val EXTRA_OUTPUT_BACKEND = "output_backend"
+        const val EXTRA_OUTPUT_ROUTE = "output_route"
+        const val EXTRA_OUTPUT_ROUTE_NAME = "output_route_name"
+        const val EXTRA_OUTPUT_ROUTE_DEVICE_ID = "output_route_device_id"
+        const val EXTRA_OUTPUT_ROUTE_DEVICE_TYPE = "output_route_device_type"
         const val EXTRA_DECODED_SAMPLE_RATE = "decoded_sample_rate_hz"
         const val EXTRA_DECODED_PCM_FORMAT = "decoded_pcm_format"
         const val EXTRA_OUTPUT_PCM_FORMAT = "output_pcm_format"
@@ -288,6 +292,10 @@ class PlaybackService : Service() {
                     .putExtra(EXTRA_OUTPUT_SAMPLE_RATE, player.outputSampleRateHz())
                     .putExtra(EXTRA_OUTPUT_BIT_DEPTH, player.outputBitDepth())
                     .putExtra(EXTRA_OUTPUT_BACKEND, player.outputBackendLabel())
+            .putExtra(EXTRA_OUTPUT_ROUTE, detectedOutputRoute().target)
+            .putExtra(EXTRA_OUTPUT_ROUTE_NAME, detectedOutputRoute().name)
+            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_ID, detectedOutputRoute().deviceId)
+            .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_TYPE, detectedOutputRoute().deviceType)
             .putExtra(EXTRA_DECODED_SAMPLE_RATE, player.decodedSampleRateHz())
             .putExtra(EXTRA_DECODED_PCM_FORMAT, player.decodedPcmFormatLabel())
             .putExtra(EXTRA_OUTPUT_PCM_FORMAT, player.outputPcmFormatLabel())
@@ -822,6 +830,30 @@ class PlaybackService : Service() {
         lastPublishedMetadataArtist = currentArtist
         lastPublishedArtworkKey = currentArtworkKey
     }
+
+    /**
+     * Reports the newest connected output candidate known to Android. AudioManager
+     * device enumeration is not a guarantee of the exact per-track routed device.
+     */
+    private fun detectedOutputRoute(): OutputRouteBroadcast {
+        val resolver = AndroidOutputRouteResolver(this)
+        val target = resolver.detectCurrent()
+        val route = resolver.resolve(target)
+        val known = route.deviceId != 0
+        return OutputRouteBroadcast(
+            if (known) target.preferenceValue else "unknown",
+            if (known) route.deviceName?.takeIf { it.isNotBlank() } ?: target.displayName else "Unknown",
+            route.deviceId,
+            route.deviceType ?: -1
+        )
+    }
+
+    private data class OutputRouteBroadcast(
+        val target: String,
+        val name: String,
+        val deviceId: Int,
+        val deviceType: Int,
+    )
 
     private fun outputDeviceSnapshot(): List<String> {
         val monitoredTypes = setOf(
