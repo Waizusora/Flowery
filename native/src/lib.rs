@@ -24,6 +24,8 @@ mod usb_libusb;
 mod usb_stream;
 #[cfg(target_os = "android")]
 mod aaudio;
+#[cfg(target_os = "android")]
+mod performance_hint;
 use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
