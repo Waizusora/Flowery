@@ -86,3 +86,19 @@ submit/empty cycles after a software queue underrun; it cannot eliminate
 audible gaps that have already occurred while the USB ring was empty. Runtime
 latency, controller scheduling, and DAC behavior still require physical USB
 hardware testing.
+
+## USB packet/recovery regression matrix
+
+The worker's refill decision is tested as a composition of independent safety
+barriers. Rebuffering, pause, cancellation, end-of-stream, stop, and terminal
+worker failure must each prevent a new audio submission. Rebuffering is lifted
+only by the PCM watermark policy (or the explicit EOF-tail exception).
+
+The fractional packet scheduler is copied before a transfer is prepared. Tests
+verify that discarding a failed-fill trial leaves the committed phase unchanged,
+while committing a successful trial advances phase exactly once. This protects
+the long-term service-interval frame sequence from queue starvation retries.
+
+These host-side tests validate policy and arithmetic only. They do not model
+USB host-controller scheduling, callback latency, bus contention, or a DAC's
+clock implementation; those remain hardware validation requirements.
