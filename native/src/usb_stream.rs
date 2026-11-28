@@ -377,6 +377,11 @@ fn start_pcm_producer(
         move || {
             run_pcm_producer_worker(&producer_queue, || {
             raise_current_thread_priority("flowery-usb-pcm-decode", PCM_DECODE_THREAD_NICE);
+            let mut performance_hint = crate::performance_hint::WorkerHint::for_current_thread();
+            log_usb_diagnostic(&format!(
+                "USB_PERFORMANCE_HINT worker=pcm-decode enabled={}",
+                performance_hint.as_ref().map(|hint| hint.is_enabled()).unwrap_or(false)
+            ));
             let decoder = worker_decoder;
             let mut pipeline = pipeline;
             while !producer_stop.load(Ordering::Acquire) {
@@ -414,7 +419,11 @@ fn start_pcm_producer(
                     Ok(Some(bytes)) if bytes.is_empty() => continue,
                     Ok(Some(bytes)) => {
                         match push_pcm_bytes_with_backpressure(&producer_queue, &bytes, &producer_stop) {
-                            Ok(true) => {}
+                            Ok(true) => {
+                                if let Some(hint) = performance_hint.as_mut() {
+                                    hint.report(started.elapsed());
+                                }
+                            }
                             Ok(false) => break,
                             Err(message) => {
                                 producer_queue.finish(Some(message));
@@ -996,6 +1005,11 @@ fn run_worker(
 ) {
     // Initialize the monotonic callback clock before any transfer can complete.
     let _ = CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now);
+    let mut performance_hint = crate::performance_hint::WorkerHint::for_current_thread();
+    log_usb_diagnostic(&format!(
+        "USB_PERFORMANCE_HINT worker=iso-out enabled={}",
+        performance_hint.as_ref().map(|hint| hint.is_enabled()).unwrap_or(false)
+    ));
 
     // Validate worker-local control state before allocating or submitting any
     // libusb transfer. A panic after submission could unwind callback-owned
@@ -1130,6 +1144,7 @@ fn run_worker(
     let mut drain_started_at: Option<Instant> = None;
     let mut unsafe_to_free = false;
     loop {
+        let work_cycle_started = Instant::now();
         let (_, _, producer_error) = pcm_queue.occupancy();
         propagate_pcm_producer_error(&error, &status, producer_error);
         if let Some(started_at) = drain_started_at {
@@ -1336,7 +1351,11 @@ fn run_worker(
                     producer_error.as_deref().unwrap_or("none"), completed_transfers
                 ));
             }
-            thread::sleep(Duration::from_millis(1)); continue;
+            thread::sleep(Duration::from_millis(1));
+            if let Some(hint) = performance_hint.as_mut() {
+                hint.report(work_cycle_started.elapsed());
+            }
+            continue;
         }
         let timeout = libc::timeval { tv_sec: 0, tv_usec: 10_000 };
         let event_started_at = Instant::now();
@@ -1512,6 +1531,9 @@ fn run_worker(
                 pcm_starvation_count, pcm_queued_min_frames, ring_dry_events, length_mismatch_transfers
             ));
             last_diagnostic_at = Instant::now();
+        }
+        if let Some(hint) = performance_hint.as_mut() {
+            hint.report(work_cycle_started.elapsed());
         }
     }
 
