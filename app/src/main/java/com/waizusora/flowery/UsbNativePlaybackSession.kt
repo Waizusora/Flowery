@@ -417,7 +417,7 @@ internal class UsbNativePlaybackSession private constructor(
                     Log.i(
                         "FloweryUsbPermission",
                         "callback device=${device.deviceName} returnedDevice=${returnedDevice?.deviceName} " +
-                            "permissionExtra=$permissionExtra hasPermission=${manager.hasPermission(device)}"
+                            "permissionExtra=$permissionExtra hasPermission=${currentDevice?.let(manager::hasPermission) == true}"
                     )
                     latch.countDown()
                 }
@@ -489,11 +489,17 @@ internal class UsbNativePlaybackSession private constructor(
                         lastError = SecurityException("USB permission was not granted for ${device.productName ?: device.deviceName}")
                         continue
                     }
-                    device = currentConnectedUsbDevice(manager, device) ?: run {
-                        lastError = IllegalStateException("USB device detached or re-enumerated while permission was being granted")
-                        Log.w("FloweryUsbNative", "USB_PERMISSION_DEVICE_STALE original=${candidate.deviceName}")
-                        continue
-                    }
+                }
+                val connectedDevice = currentConnectedUsbDevice(manager, device)
+                if (connectedDevice == null) {
+                    lastError = IllegalStateException("USB device detached or re-enumerated before descriptor discovery")
+                    Log.w("FloweryUsbNative", "USB_DEVICE_STALE original=${candidate.deviceName}")
+                    continue
+                }
+                device = connectedDevice
+                if (!manager.hasPermission(device)) {
+                    lastError = SecurityException("USB permission is no longer valid for ${device.deviceName}")
+                    continue
                 }
                 val probe = manager.openDevice(device)
                 if (probe == null) {
