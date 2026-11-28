@@ -144,14 +144,19 @@ class MainActivity : ComponentActivity() {
     private fun requestUsbPermissionForConnectedAudioDevice() {
         val manager = getSystemService(Context.USB_SERVICE) as UsbManager
         val device = manager.deviceList.values.firstOrNull { candidate ->
-            (0 until candidate.interfaceCount).any { index ->
-                val audioInterface = candidate.getInterface(index)
-                audioInterface.interfaceClass == 1 && audioInterface.interfaceSubclass == 2 &&
-                    (0 until audioInterface.endpointCount).any { endpointIndex ->
-                        val endpoint = audioInterface.getEndpoint(endpointIndex)
-                        endpoint.type == 1 && endpoint.direction == 0
-                    }
-            }
+            UsbAudioDevicePolicy.hasPlaybackStreamingInterface(
+                (0 until candidate.interfaceCount).map { index ->
+                    val audioInterface = candidate.getInterface(index)
+                    UsbAudioInterfaceDescriptor(
+                        interfaceClass = audioInterface.interfaceClass,
+                        interfaceSubclass = audioInterface.interfaceSubclass,
+                        endpoints = (0 until audioInterface.endpointCount).map { endpointIndex ->
+                            val endpoint = audioInterface.getEndpoint(endpointIndex)
+                            UsbAudioEndpointDescriptor(endpoint.type, endpoint.direction)
+                        }
+                    )
+                }
+            )
         } ?: run {
             Log.d("FloweryUsbPermission", "USB_AUDIO_DEVICE_NOT_FOUND")
             return
