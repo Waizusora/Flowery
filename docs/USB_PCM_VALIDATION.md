@@ -33,6 +33,25 @@ The native worker now routes each decoded PCM chunk through `copy_pcm_into_packe
 
 A host-side test exercises encoder output for WAV PCM 16/24/32 and Float32 through the packet payload helper. This validates the software payload assembly stage; it does not validate libusb URB completion, actual wire contents, endpoint clock behavior, or DAC rendering.
 
+## Explicit-feedback clock acquisition
+
+Asynchronous USB Audio OUT endpoints with an explicit feedback endpoint do
+not begin audio submission from a single decoded feedback packet. The worker
+requires three consecutive samples that pass packet-completion validation,
+feedback decoding, nominal-rate tolerance, and the 2% per-sample stability
+guard before treating the clock as locked.
+
+A rejected abrupt sample resets the consecutive-stability count without
+mutating the filtered rate estimate. The worker waits for three new stable
+samples before initial submission or after stale-clock reacquisition. The
+filtered estimate drives packet sizing; the raw decoded sample and packet
+bytes remain diagnostic observations, not proof of the DAC's physical clock.
+
+Native unit tests cover lock acquisition, outlier lock loss, and reacquisition.
+This is software policy validation only. Physical endpoint timing and clock
+behavior remain hardware-unverified until tested with a USB DAC and, where
+available, a USB bus trace.
+
 ## Bit-perfect acceptance criteria
 
 Do not label a format or device bit-perfect until all applicable checks pass:
