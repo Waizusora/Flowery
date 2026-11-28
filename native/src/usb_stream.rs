@@ -1119,7 +1119,10 @@ fn run_worker(
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
-        && crate::usb_feedback::audio_clock_is_ready(feedback_slot.is_some(), feedback_rate_hz)
+        && crate::usb_feedback::audio_clock_is_ready(
+            feedback_slot.is_some(),
+            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(3)),
+        )
     {
         for slot in &mut slots {
             if eof || paused.load(Ordering::Acquire) { break; }
@@ -1285,7 +1288,10 @@ fn run_worker(
                 stop.load(Ordering::Acquire),
                 status.load(Ordering::Acquire) < 0,
             )
-            && crate::usb_feedback::audio_clock_is_ready(feedback_slot.is_some(), feedback_rate_hz)
+            && crate::usb_feedback::audio_clock_is_ready(
+            feedback_slot.is_some(),
+            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(3)),
+        )
         {
             for slot in &mut slots {
                 if !crate::usb_isochronous::audio_submission_allowed(
@@ -1412,10 +1418,13 @@ fn run_worker(
                                             last_feedback_at = Some(Instant::now());
                                             feedback_telemetry.record_accepted(measured, estimate);
                                             feedback_outlier_guard.record_accepted();
-                                            if feedback_reacquisition == FeedbackReacquisitionState::AwaitingFreshFeedback {
+                                            if feedback_reacquisition == FeedbackReacquisitionState::AwaitingFreshFeedback
+                                                && feedback_tracker.is_locked(3)
+                                            {
                                                 feedback_reacquisition.fresh_sample_accepted();
                                                 log_usb_diagnostic(&format!(
-                                                    "USB_FEEDBACK_REACQUIRE phase=repriming freshRateHz={estimate:.3}"
+                                                    "USB_FEEDBACK_REACQUIRE phase=repriming stableSamples={} freshRateHz={estimate:.3}",
+                                                    feedback_tracker.consecutive_stable_samples()
                                                 ));
                                             }
                                         }
