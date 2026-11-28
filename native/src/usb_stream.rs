@@ -904,10 +904,13 @@ fn fill_and_submit(
     }
 
     let fill_started_at = Instant::now();
+    // Keep fractional phase transactional: a failed queue read must not consume
+    // packet-scheduler time that was never submitted to the endpoint.
+    let mut candidate_scheduler = *scheduler;
     let mut scheduled_packet_frames = [0usize; PACKETS_PER_TRANSFER];
     let mut scheduled_frames = 0usize;
     for (packet_index, packet_frames) in scheduled_packet_frames.iter_mut().enumerate() {
-        let frames = scheduler.next_frames(
+        let frames = candidate_scheduler.next_frames(
             feedback_rate_hz.unwrap_or(f64::from(config.sample_rate)),
             config.interval_us,
         )?;
@@ -934,6 +937,7 @@ fn fill_and_submit(
     if pcm.len() % frame_bytes != 0 {
         return Err("PCM queue returned a partial USB frame".into());
     }
+    *scheduler = candidate_scheduler;
 
     slot.buffer.fill(0);
     let mut source_offset = 0usize;
@@ -1120,6 +1124,14 @@ fn run_worker(
     let mut feedback_cancelling = false;
     let mut feedback_reacquisition = FeedbackReacquisitionState::default();
     let mut packet_scheduler = PacketFrameScheduler::default();
+    let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
+    let recovery_prebuffer_frames = {
+        let packet_frames = (
+            (f64::from(config.sample_rate) * 1.10 * f64::from(config.interval_us) / 1_000_000.0)
+                .ceil() as usize
+        ).saturating_add(1);
+        packet_frames.saturating_mul(PACKETS_PER_TRANSFER).saturating_mul(2)
+    };
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
         && crate::usb_feedback::audio_clock_is_ready(
@@ -1274,6 +1286,7 @@ fn run_worker(
             && !eof
             && !paused.load(Ordering::Acquire)
         {
+            underrun_recovery.begin_rebuffering();
             ring_dry_events = ring_dry_events.saturating_add(1);
             if ring_dry_events <= 20 || ring_dry_events % 100 == 0 {
                 log_usb_diagnostic(&format!(
@@ -1283,7 +1296,19 @@ fn run_worker(
                 ));
             }
         }
-        if feedback_reacquisition.audio_submission_allowed()
+        let (queued_for_recovery, producer_eof_for_recovery, _) = pcm_queue.occupancy();
+        if producer_eof_for_recovery {
+            underrun_recovery.allow_eof_drain();
+        } else if underrun_recovery.is_rebuffering()
+            && underrun_recovery.try_resume(queued_for_recovery, recovery_prebuffer_frames)
+        {
+            log_usb_diagnostic(&format!(
+                "USB_UNDERRUN_RECOVERY phase=running queuedFrames={} watermarkFrames={}",
+                queued_for_recovery, recovery_prebuffer_frames
+            ));
+        }
+        if !underrun_recovery.is_rebuffering()
+            && feedback_reacquisition.audio_submission_allowed()
             && crate::usb_isochronous::audio_submission_allowed(
                 paused.load(Ordering::Acquire),
                 cancelling,
