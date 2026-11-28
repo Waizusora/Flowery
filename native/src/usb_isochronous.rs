@@ -118,8 +118,10 @@ pub enum PcmUnderrunRecovery {
 }
 
 impl PcmUnderrunRecovery {
-    pub fn begin_rebuffering(&mut self) {
+    pub fn begin_rebuffering(&mut self) -> bool {
+        let changed = *self != Self::Rebuffering;
         *self = Self::Rebuffering;
+        changed
     }
 
     pub fn is_rebuffering(self) -> bool {
@@ -1034,5 +1036,29 @@ mod tests {
             TransferDrainState::Drained
         );
     }
+
+    #[test]
+    fn pcm_underrun_recovery_waits_for_watermark_and_ignores_repeated_dry_events() {
+        let mut recovery = PcmUnderrunRecovery::default();
+        assert!(!recovery.is_rebuffering());
+        assert!(recovery.begin_rebuffering());
+        assert!(!recovery.begin_rebuffering());
+        assert!(recovery.is_rebuffering());
+
+        assert!(!recovery.try_resume(127, 128));
+        assert!(recovery.is_rebuffering());
+        assert!(recovery.try_resume(128, 128));
+        assert!(!recovery.is_rebuffering());
+    }
+
+    #[test]
+    fn pcm_underrun_recovery_allows_final_eof_tail() {
+        let mut recovery = PcmUnderrunRecovery::default();
+        recovery.begin_rebuffering();
+        recovery.allow_eof_drain();
+        assert!(!recovery.is_rebuffering());
+        assert!(recovery.try_resume(0, 128));
+    }
+
 
 }
