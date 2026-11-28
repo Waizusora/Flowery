@@ -246,7 +246,8 @@ class PlaybackService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             val delayMs = UsbHotplugEventPolicy.recheckDelayMs(action) ?: return
-            // Broadcasts only wake route detection; AudioManager enumeration remains authoritative.
+            // Detach is a broadcast; attach is detected by AudioDeviceCallback.
+            // AudioManager enumeration remains authoritative for the active route.
             Log.i("FloweryDiagnostics", "USB_HOTPLUG_EVENT action=$action recheckDelayMs=$delayMs")
             scheduleOutputRouteCheck(delayMs)
         }
@@ -362,7 +363,6 @@ class PlaybackService : Service() {
         mainHandler.post(progressUpdates)
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         val usbHotplugFilter = IntentFilter().apply {
-            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         ContextCompat.registerReceiver(this, usbHotplugReceiver, usbHotplugFilter, ContextCompat.RECEIVER_EXPORTED)
