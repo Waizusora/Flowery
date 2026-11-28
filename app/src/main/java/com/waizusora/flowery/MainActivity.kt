@@ -232,6 +232,8 @@ class MainActivity : ComponentActivity() {
     private var playbackOutputSampleRateHz by mutableStateOf(0)
     private var playbackOutputBitDepth by mutableStateOf(0)
     private var playbackOutputBackend by mutableStateOf("—")
+    private var playbackOutputRoute by mutableStateOf("unknown")
+    private var playbackOutputRouteName by mutableStateOf("Unknown")
     private var playbackDecodedSampleRateHz by mutableStateOf(0)
     private var playbackDecodedPcmFormat by mutableStateOf("—")
     private var playbackOutputPcmFormat by mutableStateOf("—")
@@ -294,6 +296,8 @@ class MainActivity : ComponentActivity() {
             playbackOutputSampleRateHz = intent.getIntExtra(PlaybackService.EXTRA_OUTPUT_SAMPLE_RATE, playbackOutputSampleRateHz)
             playbackOutputBitDepth = intent.getIntExtra(PlaybackService.EXTRA_OUTPUT_BIT_DEPTH, playbackOutputBitDepth)
             playbackOutputBackend = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_BACKEND) ?: playbackOutputBackend
+            playbackOutputRoute = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_ROUTE) ?: playbackOutputRoute
+            playbackOutputRouteName = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_ROUTE_NAME) ?: playbackOutputRouteName
             playbackDecodedSampleRateHz = intent.getIntExtra(PlaybackService.EXTRA_DECODED_SAMPLE_RATE, playbackDecodedSampleRateHz)
             playbackDecodedPcmFormat = intent.getStringExtra(PlaybackService.EXTRA_DECODED_PCM_FORMAT) ?: playbackDecodedPcmFormat
             playbackOutputPcmFormat = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_PCM_FORMAT) ?: playbackOutputPcmFormat
@@ -402,6 +406,8 @@ class MainActivity : ComponentActivity() {
                 outputSampleRateHz = playbackOutputSampleRateHz,
                 outputBitDepth = playbackOutputBitDepth,
                 outputBackend = playbackOutputBackend,
+                outputRoute = playbackOutputRoute,
+                outputRouteName = playbackOutputRouteName,
                 decodedSampleRateHz = playbackDecodedSampleRateHz,
                 decodedPcmFormat = playbackDecodedPcmFormat,
                 outputPcmFormat = playbackOutputPcmFormat,
