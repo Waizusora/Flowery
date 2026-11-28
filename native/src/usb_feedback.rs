@@ -228,6 +228,7 @@ pub fn feedback_clock_is_stale(age: Option<std::time::Duration>, timeout: std::t
 pub struct FeedbackRateTracker {
     estimate_hz: Option<f64>,
     smoothing: f64,
+    consecutive_stable_samples: u8,
 }
 
 impl FeedbackRateTracker {
@@ -235,7 +236,7 @@ impl FeedbackRateTracker {
         if !(0.0..=1.0).contains(&smoothing) || smoothing == 0.0 {
             return Err("Feedback smoothing must be in the interval (0, 1]".into());
         }
-        Ok(Self { estimate_hz: None, smoothing })
+        Ok(Self { estimate_hz: None, smoothing, consecutive_stable_samples: 0 })
     }
 
     pub fn update(&mut self, measured_hz: f64) -> Result<f64, String> {
@@ -265,15 +266,32 @@ impl FeedbackRateTracker {
         }
         if let Some(previous) = self.estimate_hz {
             let relative_step = (measured_hz - previous).abs() / previous;
-            if relative_step > max_relative_step { return Ok(None); }
+            if relative_step > max_relative_step {
+                self.consecutive_stable_samples = 0;
+                return Ok(None);
+            }
         }
-        self.update(measured_hz).map(Some)
+        let estimate = self.update(measured_hz)?;
+        self.consecutive_stable_samples = self.consecutive_stable_samples.saturating_add(1);
+        Ok(Some(estimate))
     }
+
     pub fn estimate_hz(&self) -> Option<f64> { self.estimate_hz }
+
+    /// Number of consecutive samples accepted within the configured step limit.
+    pub fn consecutive_stable_samples(&self) -> u8 { self.consecutive_stable_samples }
+
+    /// A clock is locked only after several consecutive valid samples.
+    pub fn is_locked(&self, required_samples: u8) -> bool {
+        required_samples > 0
+            && self.estimate_hz.is_some()
+            && self.consecutive_stable_samples >= required_samples
+    }
 
     /// Start a new acquisition epoch without carrying the previous clock into it.
     pub fn reset(&mut self) {
         self.estimate_hz = None;
+        self.consecutive_stable_samples = 0;
     }
 }
 
@@ -398,6 +416,35 @@ mod tests {
         assert!(tracker.update(0.0).is_err());
         assert!(tracker.update(f64::NAN).is_err());
         assert_eq!(tracker.estimate_hz(), Some(48_000.0));
+    }
+
+    #[test]
+    fn feedback_clock_requires_three_consecutive_stable_samples_to_lock() {
+        let mut tracker = FeedbackRateTracker::new(0.25).unwrap();
+        assert!(!tracker.is_locked(3));
+        assert_eq!(tracker.update_checked(48_000.0, 0.02).unwrap(), Some(48_000.0));
+        assert!(!tracker.is_locked(3));
+        assert_eq!(tracker.update_checked(48_001.0, 0.02).unwrap().is_some(), true);
+        assert!(!tracker.is_locked(3));
+        assert_eq!(tracker.update_checked(47_999.0, 0.02).unwrap().is_some(), true);
+        assert!(tracker.is_locked(3));
+        assert_eq!(tracker.consecutive_stable_samples(), 3);
+    }
+
+    #[test]
+    fn feedback_outlier_breaks_clock_lock_until_three_new_stable_samples() {
+        let mut tracker = FeedbackRateTracker::new(0.25).unwrap();
+        for rate in [48_000.0, 48_001.0, 47_999.0] {
+            assert!(tracker.update_checked(rate, 0.02).unwrap().is_some());
+        }
+        assert!(tracker.is_locked(3));
+        assert_eq!(tracker.update_checked(49_500.0, 0.02).unwrap(), None);
+        assert!(!tracker.is_locked(3));
+        assert_eq!(tracker.consecutive_stable_samples(), 0);
+        for rate in [48_002.0, 48_000.0, 47_998.0] {
+            assert!(tracker.update_checked(rate, 0.02).unwrap().is_some());
+        }
+        assert!(tracker.is_locked(3));
     }
 
     #[test]
