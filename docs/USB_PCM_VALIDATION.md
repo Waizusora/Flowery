@@ -94,6 +94,13 @@ barriers. Rebuffering, pause, cancellation, end-of-stream, stop, and terminal
 worker failure must each prevent a new audio submission. Rebuffering is lifted
 only by the PCM watermark policy (or the explicit EOF-tail exception).
 
+Isochronous completion validation rejects a successful transfer callback that
+contains no packet results. For non-empty results, every packet must report a
+successful status and an actual length exactly matching its scheduled length;
+a short packet or packet-level error fails the completion. Lazy completion
+iteration stops at the first invalid packet and does not allocate a temporary
+result vector.
+
 The fractional packet scheduler is copied before a transfer is prepared. Tests
 verify that discarding a failed-fill trial leaves the committed phase unchanged,
 while committing a successful trial advances phase exactly once. This protects
