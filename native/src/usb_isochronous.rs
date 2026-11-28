@@ -924,4 +924,82 @@ mod tests {
         assert!(!audio_submission_allowed(false, false, false, true, true));
     }
 
+
+    #[test]
+    fn usb_detach_reconnect_lifecycle_matrix_fails_closed() {
+        // A physical detach is terminal for the active stream. A fully drained
+        // session may close, but playback must use a newly opened session.
+        assert_eq!(
+            validate_isochronous_completion(5, &[]).unwrap_err(),
+            "USB device disconnected during isochronous transfer"
+        );
+        assert!(worker_status_is_failed(-1));
+        assert!(!session_reuse_allowed(true, false));
+        assert!(session_reuse_allowed(false, false));
+
+        // If worker join or callback drain is uncertain, the Android fd and
+        // native registry must remain retained even after another close call.
+        for (join_timeout, panic, drain_timeout) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            assert!(session_connection_must_be_retained(
+                join_timeout, panic, drain_timeout, false
+            ));
+            assert!(session_connection_must_be_retained(
+                false, false, false, true
+            ));
+            assert!(!session_reuse_allowed(false, true));
+        }
+    }
+
+    #[test]
+    fn repeated_usb_attach_detach_recovery_cycles_do_not_reuse_failed_sessions() {
+        // Stress the pure lifecycle policy over repeated detach/reconnect
+        // sequences. Every reconnect gets a fresh session identity; a failed
+        // or unsafe old session is never made reusable by a later attach.
+        for _cycle in 0..1_000 {
+            let old_session_failed = true;
+            let old_session_unsafe = false;
+            assert!(!session_reuse_allowed(old_session_failed, old_session_unsafe));
+            assert!(session_connection_must_be_retained(
+                false, false, false, old_session_unsafe
+            ));
+
+            let new_session_failed = false;
+            let new_session_unsafe = false;
+            assert!(session_reuse_allowed(new_session_failed, new_session_unsafe));
+        }
+    }
+
+    #[test]
+    fn disconnect_during_callback_drain_retains_resources_until_callback_observed() {
+        assert_eq!(
+            transfer_drain_state(
+                false,
+                std::time::Duration::from_millis(100),
+                std::time::Duration::from_secs(2),
+            ),
+            TransferDrainState::Draining
+        );
+        assert_eq!(
+            transfer_drain_state(
+                false,
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(2),
+            ),
+            TransferDrainState::TimedOutRetain
+        );
+        // A callback observed at the deadline wins over timeout.
+        assert_eq!(
+            transfer_drain_state(
+                true,
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(2),
+            ),
+            TransferDrainState::Drained
+        );
+    }
+
 }
