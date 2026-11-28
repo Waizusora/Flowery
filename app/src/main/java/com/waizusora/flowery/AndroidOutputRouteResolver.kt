@@ -157,6 +157,17 @@ internal object AndroidOutputRouteSelection {
 }
 
 
+internal object UsbHotplugEventPolicy {
+    const val DETACH_RECHECK_DELAY_MS = 150L
+    const val ATTACH_RECHECK_DELAY_MS = 700L
+
+    fun recheckDelayMs(action: String): Long? = when (action) {
+        android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED -> DETACH_RECHECK_DELAY_MS
+        android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED -> ATTACH_RECHECK_DELAY_MS
+        else -> null
+    }
+}
+
 internal data class OutputRouteTransition(
     val positionMs: Long,
     val startPaused: Boolean,
