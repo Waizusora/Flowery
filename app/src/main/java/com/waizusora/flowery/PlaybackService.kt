@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioDeviceInfo
+import android.hardware.usb.UsbManager
 import android.media.AudioDeviceCallback
 import android.net.Uri
 import android.graphics.Bitmap
@@ -25,6 +26,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.media.session.MediaButtonReceiver
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -240,6 +242,15 @@ class PlaybackService : Service() {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausePlayback()
         }
     }
+    private val usbHotplugReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val delayMs = UsbHotplugEventPolicy.recheckDelayMs(action) ?: return
+            // Broadcasts only wake route detection; AudioManager enumeration remains authoritative.
+            Log.i("FloweryDiagnostics", "USB_HOTPLUG_EVENT action=$action recheckDelayMs=$delayMs")
+            scheduleOutputRouteCheck(delayMs)
+        }
+    }
     private var lastStandaloneVolumeProbeMs = 0L
 
     private val progressUpdates = object : Runnable {
@@ -350,6 +361,11 @@ class PlaybackService : Service() {
         publishSessionState()
         mainHandler.post(progressUpdates)
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        val usbHotplugFilter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(this, usbHotplugReceiver, usbHotplugFilter, ContextCompat.RECEIVER_EXPORTED)
         lastOutputDeviceSnapshot = outputDeviceSnapshot()
         lastOutputRouteTarget = AndroidOutputRouteResolver(this).detectCurrent()
         audioManager.registerAudioDeviceCallback(outputDeviceCallback, mainHandler)
@@ -806,9 +822,9 @@ class PlaybackService : Service() {
             .sorted()
     }
 
-    private fun scheduleOutputRouteCheck() {
+    private fun scheduleOutputRouteCheck(delayMs: Long = 350L) {
         mainHandler.removeCallbacks(outputRouteCheck)
-        mainHandler.postDelayed(outputRouteCheck, 350L)
+        mainHandler.postDelayed(outputRouteCheck, delayMs.coerceAtLeast(0L))
     }
 
     private fun pausePlayback() {
@@ -1120,6 +1136,7 @@ class PlaybackService : Service() {
         focusRequest = null
         focusListener = null
         runCatching { unregisterReceiver(noisyReceiver) }
+        runCatching { unregisterReceiver(usbHotplugReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(outputDeviceCallback) }
         mainHandler.removeCallbacks(outputRouteCheck)
         session.isActive = false
