@@ -221,6 +221,20 @@ pub fn audio_submission_allowed(
     !paused && !cancelling && !eof && !stop_requested && !stream_failed
 }
 
+/// Combine underrun recovery with the existing lifecycle barriers. Rebuffering
+/// must never refill the ring, even when playback is otherwise active.
+pub fn audio_submission_allowed_with_recovery(
+    rebuffering: bool,
+    paused: bool,
+    cancelling: bool,
+    eof: bool,
+    stop_requested: bool,
+    stream_failed: bool,
+) -> bool {
+    !rebuffering
+        && audio_submission_allowed(paused, cancelling, eof, stop_requested, stream_failed)
+}
+
 /// Terminal classification for the cancellation callback drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferDrainState {
@@ -1058,6 +1072,18 @@ mod tests {
         recovery.allow_eof_drain();
         assert!(!recovery.is_rebuffering());
         assert!(recovery.try_resume(0, 128));
+    }
+
+
+    #[test]
+    fn underrun_recovery_is_composed_with_all_existing_submission_barriers() {
+        assert!(!audio_submission_allowed_with_recovery(true, false, false, false, false, false));
+        assert!(audio_submission_allowed_with_recovery(false, false, false, false, false, false));
+        assert!(!audio_submission_allowed_with_recovery(false, true, false, false, false, false));
+        assert!(!audio_submission_allowed_with_recovery(false, false, true, false, false, false));
+        assert!(!audio_submission_allowed_with_recovery(false, false, false, true, false, false));
+        assert!(!audio_submission_allowed_with_recovery(false, false, false, false, true, false));
+        assert!(!audio_submission_allowed_with_recovery(false, false, false, false, false, true));
     }
 
 
