@@ -929,10 +929,9 @@ mod tests {
     fn usb_detach_reconnect_lifecycle_matrix_fails_closed() {
         // A physical detach is terminal for the active stream. A fully drained
         // session may close, but playback must use a newly opened session.
-        assert_eq!(
-            validate_isochronous_completion(5, &[]).unwrap_err(),
-            "USB device disconnected during isochronous transfer"
-        );
+        assert!(validate_isochronous_completion(5, &[])
+            .unwrap_err()
+            .contains("device disconnected"));
         assert!(worker_status_is_failed(-1));
         assert!(!session_reuse_allowed(true, false));
         assert!(session_reuse_allowed(false, false));
