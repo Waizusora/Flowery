@@ -1286,13 +1286,13 @@ fn run_worker(
             && !eof
             && !paused.load(Ordering::Acquire)
         {
-            underrun_recovery.begin_rebuffering();
-            ring_dry_events = ring_dry_events.saturating_add(1);
-            if ring_dry_events <= 20 || ring_dry_events % 100 == 0 {
+            if underrun_recovery.begin_rebuffering() {
+                ring_dry_events = ring_dry_events.saturating_add(1);
                 log_usb_diagnostic(&format!(
-                    "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={}",
+                    "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={} recoveryWatermarkFrames={}",
                     ring_dry_events, completed_transfers,
-                    last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0)
+                    last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0),
+                    recovery_prebuffer_frames
                 ));
             }
         }
