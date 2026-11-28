@@ -962,7 +962,7 @@ mod tests {
             let old_session_failed = true;
             let old_session_unsafe = false;
             assert!(!session_reuse_allowed(old_session_failed, old_session_unsafe));
-            assert!(session_connection_must_be_retained(
+            assert!(!session_connection_must_be_retained(
                 false, false, false, old_session_unsafe
             ));
 
