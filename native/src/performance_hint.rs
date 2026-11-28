@@ -66,11 +66,11 @@ fn api() -> Option<&'static Api> {
         )?;
         let report_duration = load_symbol::<ReportDuration>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_reportActualWorkDuration\0").ok()?,
+            CStr::from_bytes_with_nul(b"APerformanceHintSession_reportActualWorkDuration\0").ok()?,
         )?;
         let close_session = load_symbol::<CloseSession>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_closeSession\0").ok()?,
+            CStr::from_bytes_with_nul(b"APerformanceHintSession_close\0").ok()?,
         )?;
         Some(Api {
             _library: library as usize,
