@@ -18,7 +18,7 @@ mod replay_gain;
 mod usb_uac2;
 mod usb_isochronous;
 mod usb_feedback;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 mod usb_libusb;
 #[cfg(any(target_os = "android", test))]
 mod usb_stream;
