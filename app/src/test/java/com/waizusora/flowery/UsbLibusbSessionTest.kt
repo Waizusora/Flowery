@@ -701,4 +701,51 @@ class UsbLibusbSessionTest {
         assertEquals(44_100, fake.sourceRates[9])
     }
 
+
+    @Test
+    fun closesAndroidConnectionOnlyAfterNativeTransferDrainSucceeds() {
+        val events = mutableListOf<String>()
+
+        closeUsbConnectionAfterNativeDrain(
+            nativeClose = { events += "native-close"; 0 },
+            closeConnection = { events += "fd-close" },
+            retainConnection = { events += "retain" }
+        )
+
+        assertEquals(listOf("native-close", "fd-close"), events)
+    }
+
+    @Test
+    fun retainsAndroidConnectionWhenNativeDrainReturnsFailure() {
+        val events = mutableListOf<String>()
+        val failure = runCatching {
+            closeUsbConnectionAfterNativeDrain(
+                nativeClose = { events += "native-close"; -1 },
+                closeConnection = { events += "fd-close" },
+                retainConnection = { events += "retain" }
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure?.message?.contains("retaining the Android USB connection") == true)
+        assertEquals(listOf("native-close", "retain"), events)
+    }
+
+    @Test
+    fun retainsAndroidConnectionWhenNativeCloseThrows() {
+        val events = mutableListOf<String>()
+        val nativeFailure = IllegalArgumentException("native close failed")
+        val failure = runCatching {
+            closeUsbConnectionAfterNativeDrain(
+                nativeClose = { events += "native-close"; throw nativeFailure },
+                closeConnection = { events += "fd-close" },
+                retainConnection = { events += "retain" }
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure?.cause === nativeFailure)
+        assertEquals(listOf("native-close", "retain"), events)
+    }
+
 }
