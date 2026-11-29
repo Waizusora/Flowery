@@ -159,7 +159,12 @@ descriptor-advertised polling interval. A compact diagnostic is emitted every
 64 accepted samples. The two-period threshold is an observability heuristic
 that tolerates ordinary host scheduling jitter; it is not a USB compliance
 verdict or proof of DAC clock quality. A zero/unknown expected interval does
-not classify a callback as delayed.
+not classify a callback as delayed. When the worker detects a stale feedback
+clock and begins reacquisition, it clears the previous callback timestamp and
+last-interval sample. The first accepted callback in the new clock epoch
+establishes a baseline; it is not compared with the long recovery gap. The
+maximum interval and delayed-interval count remain cumulative for the lifetime
+of the stream, so earlier cadence anomalies are not erased by recovery.
 
 ## Explicit-feedback clock-lock submission gate
 
