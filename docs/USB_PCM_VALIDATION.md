@@ -151,6 +151,19 @@ measure Android scheduler latency, decoder throughput under real workloads,
 or USB endpoint behavior; those remain separate runtime and hardware checks.
 
 
+## Explicit-feedback clock-lock submission gate
+
+Both initial ring priming and steady-state refill use the same tested
+submission predicate. Endpoints with an explicit feedback pipe require a
+finite positive measured rate and a lock formed from three consecutive stable
+samples. A measured rate without that lock cannot authorize audio submission.
+Endpoints without an explicit feedback pipe continue to use the nominal
+stream clock and do not require a feedback lock.
+
+The native regression test covers missing, unlocked, locked, non-finite, and
+zero-rate cases. This is a software gate consistency check; it does not
+establish the physical DAC clock's stability or endpoint timing.
+
 ## Explicit-feedback transfer re-arm policy
 
 The worker re-submits a completed explicit-feedback IN transfer only while the
