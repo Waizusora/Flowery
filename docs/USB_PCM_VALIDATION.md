@@ -121,3 +121,17 @@ the long-term service-interval frame sequence from queue starvation retries.
 These host-side tests validate policy and arithmetic only. They do not model
 USB host-controller scheduling, callback latency, bus contention, or a DAC's
 clock implementation; those remain hardware validation requirements.
+
+## USB runtime fault-injection regression
+
+A deterministic host-side fault-injection matrix exercises transfer timeout,
+device disconnect, packet timeout, and libusb event-loop failure. Each injected
+terminal fault must preserve the first diagnostic when cleanup also fails,
+mark the active worker/session as failed, prohibit reuse of that session, and
+retain submitted-transfer resources if callback drain reaches its deadline.
+An interrupted libusb event wait remains the explicit retryable exception.
+
+This matrix injects failures into the pure lifecycle and completion-policy
+helpers; it does not inject faults into a live libusb controller or emulate
+Android USB detach timing. Real disconnect, timeout, callback ordering, and
+reconnect behavior still require device-level testing.
