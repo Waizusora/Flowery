@@ -239,6 +239,11 @@ pub fn feedback_cadence_interval_us(previous_sample_at_us: Option<u64>, current_
         .map(|previous| current_sample_at_us - previous)
 }
 
+/// Reserve zero as the unset timestamp sentinel used by transfer telemetry.
+pub fn normalize_callback_timestamp_us(timestamp_us: u64) -> u64 {
+    timestamp_us.max(1)
+}
+
 /// Measure callback-to-worker dispatch latency only for monotonic timestamps.
 pub fn feedback_callback_dispatch_latency_us(callback_at_us: u64, worker_at_us: u64) -> Option<u64> {
     worker_at_us.checked_sub(callback_at_us)
@@ -342,6 +347,13 @@ impl FeedbackRateTracker {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn callback_timestamp_never_collides_with_unset_sentinel() {
+        assert_eq!(normalize_callback_timestamp_us(0), 1);
+        assert_eq!(normalize_callback_timestamp_us(1), 1);
+        assert_eq!(normalize_callback_timestamp_us(42), 42);
+    }
 
     #[test]
     fn callback_dispatch_latency_requires_monotonic_timestamps() {
