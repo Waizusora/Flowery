@@ -203,3 +203,17 @@ Callback-to-worker dispatch latency is computed only when the worker timestamp i
 ## Callback timestamp sentinel safety
 
 Transfer callback timestamps use zero as the unset sentinel. The monotonic callback clock therefore normalizes its first possible zero-microsecond reading to one, preventing a valid first completion from being mistaken for a missing timestamp or cadence baseline. This preserves elapsed intervals because the same normalized clock is used for callback and worker observations. A host regression test covers zero and nonzero values.
+
+
+## Transfer-ring and PCM-queue capacity invariant
+
+The in-flight isochronous transfer ring is bounded by both its target buffering
+duration and half of the PCM producer queue. The minimum four-transfer ring is
+not allowed to override that queue budget. If a descriptor/rate combination
+cannot fit four complete transfers within the configured queue budget, stream
+startup fails closed before allocating or submitting USB transfers. Checked
+arithmetic rejects overflow in transfer-duration and frame-budget calculations.
+This prevents the ring planner from reporting a nominal queue bound that its
+minimum-depth fallback would silently violate. Host regression tests cover
+queue-budget conflicts and arithmetic overflow; physical endpoint scheduling
+still requires DAC testing.
