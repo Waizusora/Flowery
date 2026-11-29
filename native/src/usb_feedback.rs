@@ -122,6 +122,18 @@ pub fn audio_clock_is_ready(feedback_required: bool, measured_rate_hz: Option<f6
     !feedback_required || measured_rate_hz.is_some_and(|rate| rate.is_finite() && rate > 0.0)
 }
 
+/// Require an acquired multi-sample clock lock before asynchronous audio submission.
+/// Non-feedback endpoints continue to use their nominal clock without this gate.
+pub fn audio_clock_is_ready_with_lock(
+    feedback_required: bool,
+    measured_rate_hz: Option<f64>,
+    clock_locked: bool,
+) -> bool {
+    !feedback_required
+        || (clock_locked
+            && measured_rate_hz.is_some_and(|rate| rate.is_finite() && rate > 0.0))
+}
+
 /// Validate a measured clock rate against a nominal stream rate before it can
 /// influence packet sizing. The tolerance accommodates normal clock drift while
 /// rejecting malformed or unrelated feedback values.
@@ -427,6 +439,17 @@ mod tests {
         assert!(tracker.update(0.0).is_err());
         assert!(tracker.update(f64::NAN).is_err());
         assert_eq!(tracker.estimate_hz(), Some(48_000.0));
+    }
+
+    #[test]
+    fn audio_clock_submission_gate_requires_a_valid_locked_feedback_clock() {
+        assert!(audio_clock_is_ready_with_lock(false, None, false));
+        assert!(audio_clock_is_ready_with_lock(false, Some(48_000.0), false));
+        assert!(!audio_clock_is_ready_with_lock(true, None, false));
+        assert!(!audio_clock_is_ready_with_lock(true, Some(48_000.0), false));
+        assert!(audio_clock_is_ready_with_lock(true, Some(48_000.0), true));
+        assert!(!audio_clock_is_ready_with_lock(true, Some(f64::NAN), true));
+        assert!(!audio_clock_is_ready_with_lock(true, Some(0.0), true));
     }
 
     #[test]
