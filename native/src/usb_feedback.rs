@@ -479,6 +479,8 @@ mod tests {
         let mut upper_margin = FeedbackRateTracker::new(1.0).unwrap();
         assert_eq!(upper_margin.update_checked(844_800.0, 0.02).unwrap(), Some(844_800.0));
         assert!(PacketFrameScheduler::default().next_frames(844_800.0, 125).is_ok());
+        assert!(upper_margin.update_checked(844_800.1, 0.02).is_err());
+        assert!(PacketFrameScheduler::default().next_frames(844_800.1, 125).is_err());
         let mut tracker = FeedbackRateTracker::new(0.5).unwrap();
         assert_eq!(tracker.update(48_000.0).unwrap(), 48_000.0);
         assert!(tracker.update(0.0).is_err());
