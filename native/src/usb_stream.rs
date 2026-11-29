@@ -700,8 +700,9 @@ impl FeedbackTelemetry {
         self.estimated_rate_millihz.store((estimated_hz * 1_000.0).round() as u64, Ordering::Release);
         let now = callback_clock_us();
         let previous = self.last_sample_at_us.swap(now, Ordering::AcqRel);
-        if previous != 0 {
-            let interval_us = now.saturating_sub(previous);
+        if let Some(interval_us) = crate::usb_feedback::feedback_cadence_interval_us(
+            (previous != 0).then_some(previous), now,
+        ) {
             self.last_interval_us.store(interval_us, Ordering::Release);
             self.max_interval_us.fetch_max(interval_us, Ordering::AcqRel);
             if expected_interval_us.is_some_and(|expected| {
@@ -721,6 +722,13 @@ impl FeedbackTelemetry {
                 expected_interval_us.map(u64::from).unwrap_or(0),
             ));
         }
+    }
+
+    /// Start a new cadence epoch after the previous clock estimate expires.
+    /// Cumulative maxima and delayed counts remain available for diagnostics.
+    fn reset_cadence_baseline(&self) {
+        self.last_sample_at_us.store(0, Ordering::Release);
+        self.last_interval_us.store(0, Ordering::Release);
     }
 
     fn record_rejected(&self) {
@@ -1273,6 +1281,7 @@ fn run_worker(
                 feedback_rate_hz = None;
                 last_feedback_at = None;
                 feedback_tracker.reset();
+                feedback_telemetry.reset_cadence_baseline();
                 feedback_outlier_guard.record_accepted();
                 log_usb_diagnostic("USB_FEEDBACK_REACQUIRE phase=quiescing reason=clock_stale");
             }
