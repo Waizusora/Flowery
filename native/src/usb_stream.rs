@@ -1481,10 +1481,14 @@ fn run_worker(
                 feedback.submitted = false;
                 feedback.submitted_at = None;
                 let feedback_callback_at_us = feedback.signal.completed_at_us.load(Ordering::Acquire);
-                let feedback_dispatch_us = callback_clock_us().saturating_sub(feedback_callback_at_us);
-                feedback_callback_dispatch_max_us = feedback_callback_dispatch_max_us.max(feedback_dispatch_us);
-                feedback_callback_dispatch_total_us = feedback_callback_dispatch_total_us.saturating_add(feedback_dispatch_us);
-                feedback_callback_dispatch_count = feedback_callback_dispatch_count.saturating_add(1);
+                if let Some(feedback_dispatch_us) = crate::usb_feedback::feedback_callback_dispatch_latency_us(
+                    feedback_callback_at_us,
+                    callback_clock_us(),
+                ) {
+                    feedback_callback_dispatch_max_us = feedback_callback_dispatch_max_us.max(feedback_dispatch_us);
+                    feedback_callback_dispatch_total_us = feedback_callback_dispatch_total_us.saturating_add(feedback_dispatch_us);
+                    feedback_callback_dispatch_count = feedback_callback_dispatch_count.saturating_add(1);
+                }
                 if !cancelling && !feedback_cancelling {
                     let transfer_status = unsafe { (*feedback.transfer).status };
                     let descriptor = unsafe { &*(*feedback.transfer).iso_packet_desc.as_ptr() };
