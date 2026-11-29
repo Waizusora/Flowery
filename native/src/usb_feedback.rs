@@ -6,6 +6,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedbackBusSpeed { Full, High }
 
+/// Maximum measured clock rate accepted for a 768 kHz nominal stream at +10%.
+pub const MAX_FEEDBACK_RATE_HZ: f64 = 844_800.0;
+
 pub fn decode_feedback_rate_hz(packet: &[u8], speed: FeedbackBusSpeed) -> Result<f64, String> {
     match speed {
         FeedbackBusSpeed::Full => {
@@ -38,7 +41,7 @@ impl PacketFrameScheduler {
     }
 
     pub fn next_frames(&mut self, rate_hz: f64, interval_us: u32) -> Result<usize, String> {
-        if !rate_hz.is_finite() || !(1_000.0..=768_000.0).contains(&rate_hz) {
+        if !rate_hz.is_finite() || !(1_000.0..=MAX_FEEDBACK_RATE_HZ).contains(&rate_hz) {
             return Err("Packet scheduler rate is outside the supported USB audio range".into());
         }
         if interval_us == 0 {
@@ -288,7 +291,7 @@ impl FeedbackRateTracker {
     }
 
     pub fn update(&mut self, measured_hz: f64) -> Result<f64, String> {
-        if !measured_hz.is_finite() || !(1_000.0..=768_000.0).contains(&measured_hz) {
+        if !measured_hz.is_finite() || !(1_000.0..=MAX_FEEDBACK_RATE_HZ).contains(&measured_hz) {
             return Err("Feedback rate is outside the supported USB audio range".into());
         }
         let estimate = match self.estimate_hz {
