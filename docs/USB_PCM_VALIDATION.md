@@ -205,6 +205,17 @@ Callback-to-worker dispatch latency is computed only when the worker timestamp i
 Transfer callback timestamps use zero as the unset sentinel. The monotonic callback clock therefore normalizes its first possible zero-microsecond reading to one, preventing a valid first completion from being mistaken for a missing timestamp or cadence baseline. This preserves elapsed intervals because the same normalized clock is used for callback and worker observations. A host regression test covers zero and nonzero values.
 
 
+## Explicit-feedback upper clock bound
+
+The nominal USB PCM format remains limited to 768 kHz. Explicit-feedback
+validation permits a measured clock up to 110% of that nominal rate, so the
+feedback tracker, packet scheduler, and endpoint-capacity calculation must all
+accept and reserve up to 844.8 kHz. Clipping packet capacity or rejecting the
+measured rate at the nominal 768 kHz ceiling would make the advertised +10%
+tolerance internally inconsistent, especially at the maximum nominal rate.
+Host regression tests cover the 844.8 kHz boundary; this is not a claim of
+physical DAC validation.
+
 ## Transfer-ring and PCM-queue capacity invariant
 
 The in-flight isochronous transfer ring is bounded by both its target buffering
