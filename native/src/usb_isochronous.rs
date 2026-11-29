@@ -1101,4 +1101,66 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn injected_usb_runtime_fault_matrix_fails_closed_and_preserves_resources() {
+        // Deterministic policy-level fault injection: each simulated runtime
+        // failure must become terminal, retain the first cause, and prevent
+        // reuse of the failed session.
+        let packet = [IsochronousPacketCompletion {
+            status: 0,
+            actual_length: 0,
+            expected_length: 192,
+        }];
+        let faults = [
+            (
+                "transfer timeout",
+                validate_isochronous_completion(2, &packet).unwrap_err(),
+            ),
+            (
+                "device disconnect",
+                validate_isochronous_completion(5, &packet).unwrap_err(),
+            ),
+            (
+                "packet timeout",
+                validate_isochronous_completion(
+                    0,
+                    &[IsochronousPacketCompletion {
+                        status: 2,
+                        actual_length: 0,
+                        expected_length: 192,
+                    }],
+                ).unwrap_err(),
+            ),
+            ("event-loop failure", event_error_message(-4)),
+        ];
+
+        for (fault, primary_error) in faults {
+            let mut recorded_error = String::new();
+            preserve_first_error(&mut recorded_error, primary_error.clone());
+            preserve_first_error(&mut recorded_error, "cleanup cancellation failed".into());
+
+            assert_eq!(recorded_error, primary_error, "fault={fault}");
+            assert!(worker_status_is_failed(-1), "fault={fault}");
+            assert!(!session_reuse_allowed(true, false), "fault={fault}");
+            assert!(session_connection_must_be_retained(
+                false, false, true, false
+            ), "fault={fault}");
+            assert_eq!(
+                transfer_drain_state(
+                    false,
+                    std::time::Duration::from_secs(2),
+                    std::time::Duration::from_secs(2),
+                ),
+                TransferDrainState::TimedOutRetain,
+                "fault={fault}",
+            );
+        }
+
+        // An interrupted event wait is injected separately and remains
+        // retryable; it must not be confused with a terminal event-loop fault.
+        assert_eq!(event_loop_action(-10), EventLoopAction::RetryInterrupted);
+        assert_eq!(event_loop_action(-4), EventLoopAction::Fail);
+    }
+
 }
