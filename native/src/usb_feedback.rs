@@ -231,6 +231,14 @@ pub fn feedback_completion_timeout(interval_us: u32) -> std::time::Duration {
 
 /// Classify a feedback callback interval as delayed relative to the descriptor
 /// polling interval. Two polling periods are allowed for host scheduling jitter.
+/// Return a callback interval only when both timestamps belong to the same cadence epoch.
+/// A missing baseline or a non-monotonic timestamp starts a fresh epoch.
+pub fn feedback_cadence_interval_us(previous_sample_at_us: Option<u64>, current_sample_at_us: u64) -> Option<u64> {
+    previous_sample_at_us
+        .filter(|previous| current_sample_at_us > *previous)
+        .map(|previous| current_sample_at_us - previous)
+}
+
 pub fn feedback_interval_is_delayed(actual_interval_us: u64, expected_interval_us: u32) -> bool {
     expected_interval_us > 0
         && actual_interval_us > u64::from(expected_interval_us).saturating_mul(2)
@@ -457,6 +465,14 @@ mod tests {
         assert!(audio_clock_is_ready_with_lock(true, Some(48_000.0), true));
         assert!(!audio_clock_is_ready_with_lock(true, Some(f64::NAN), true));
         assert!(!audio_clock_is_ready_with_lock(true, Some(0.0), true));
+    }
+
+    #[test]
+    fn feedback_cadence_interval_requires_a_valid_same_epoch_baseline() {
+        assert_eq!(feedback_cadence_interval_us(None, 10_000), None);
+        assert_eq!(feedback_cadence_interval_us(Some(10_000), 10_250), Some(250));
+        assert_eq!(feedback_cadence_interval_us(Some(10_000), 10_000), None);
+        assert_eq!(feedback_cadence_interval_us(Some(10_250), 10_000), None);
     }
 
     #[test]
