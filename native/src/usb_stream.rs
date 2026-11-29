@@ -565,8 +565,10 @@ static CALLBACK_CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
 
 #[cfg(target_os = "android")]
 fn callback_clock_us() -> u64 {
-    CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now)
-        .elapsed().as_micros().min(u128::from(u64::MAX)) as u64
+    crate::usb_feedback::normalize_callback_timestamp_us(
+        CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now)
+            .elapsed().as_micros().min(u128::from(u64::MAX)) as u64,
+    )
 }
 
 #[cfg(target_os = "android")]
