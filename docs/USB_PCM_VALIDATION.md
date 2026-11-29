@@ -151,6 +151,16 @@ measure Android scheduler latency, decoder throughput under real workloads,
 or USB endpoint behavior; those remain separate runtime and hardware checks.
 
 
+## Explicit-feedback callback cadence diagnostics
+
+The worker records the interval between accepted feedback callbacks, the
+maximum observed interval, and the count of intervals exceeding twice the
+descriptor-advertised polling interval. A compact diagnostic is emitted every
+64 accepted samples. The two-period threshold is an observability heuristic
+that tolerates ordinary host scheduling jitter; it is not a USB compliance
+verdict or proof of DAC clock quality. A zero/unknown expected interval does
+not classify a callback as delayed.
+
 ## Explicit-feedback clock-lock submission gate
 
 Both initial ring priming and steady-state refill use the same tested
