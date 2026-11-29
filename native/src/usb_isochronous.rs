@@ -61,7 +61,7 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
 
 /// Calculate the endpoint capacity required for one service interval.
 /// Explicit-feedback streams reserve room for the full accepted +10% clock
-/// deviation; the scheduler itself is bounded to 768 kHz.
+/// deviation; measured feedback may reach 844.8 kHz for a 768 kHz nominal stream.
 pub fn required_isochronous_packet_capacity(
     sample_rate: u32,
     channels: u8,
@@ -74,7 +74,7 @@ pub fn required_isochronous_packet_capacity(
     }
     let nominal = u64::from(sample_rate);
     let maximum_rate = if feedback_required {
-        ((nominal * 110 + 99) / 100).min(768_000)
+        (nominal * 110 + 99) / 100
     } else {
         nominal
     };
@@ -877,6 +877,9 @@ mod tests {
         assert_eq!(required_isochronous_packet_capacity(48_000, 2, 2, 1_000, false).unwrap(), 192);
         assert_eq!(required_isochronous_packet_capacity(48_000, 2, 2, 1_000, true).unwrap(), 212);
         assert_eq!(required_isochronous_packet_capacity(48_000, 2, 2, 125, true).unwrap(), 28);
+        // A 768 kHz nominal stream reserves the full +10% accepted feedback
+        // rate instead of silently clipping its endpoint-capacity calculation.
+        assert_eq!(required_isochronous_packet_capacity(768_000, 2, 4, 125, true).unwrap(), 848);
     }
 
     #[test]
