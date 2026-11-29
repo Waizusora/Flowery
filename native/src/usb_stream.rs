@@ -1157,10 +1157,11 @@ fn run_worker(
     };
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
-        && crate::usb_feedback::audio_clock_is_ready(
-            feedback_slot.is_some(),
-            feedback_rate_hz.filter(|_| feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)),
-        )
+        && crate::usb_feedback::audio_clock_is_ready_with_lock(
+                feedback_slot.is_some(),
+                feedback_rate_hz,
+                feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES),
+            )
     {
         for slot in &mut slots {
             if eof || paused.load(Ordering::Acquire) { break; }
@@ -1339,9 +1340,10 @@ fn run_worker(
                 stop.load(Ordering::Acquire),
                 status.load(Ordering::Acquire) < 0,
             )
-            && crate::usb_feedback::audio_clock_is_ready(
+            && crate::usb_feedback::audio_clock_is_ready_with_lock(
                 feedback_slot.is_some(),
-                feedback_rate_hz.filter(|_| feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)),
+                feedback_rate_hz,
+                feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES),
             )
         {
             for slot in &mut slots {
