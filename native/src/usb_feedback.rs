@@ -222,6 +222,17 @@ pub fn feedback_clock_is_stale(age: Option<std::time::Duration>, timeout: std::t
     age.map(|elapsed| elapsed > timeout).unwrap_or(true)
 }
 
+/// A completed feedback transfer is re-armed only while its stream remains active.
+/// Cancellation, EOF, and terminal worker errors are absorbing shutdown barriers.
+pub fn feedback_transfer_should_resubmit(
+    cancelling: bool,
+    feedback_cancelling: bool,
+    eof: bool,
+    worker_status: i32,
+) -> bool {
+    !cancelling && !feedback_cancelling && !eof && worker_status >= 0
+}
+
 /// A bounded low-pass estimate used by the packet scheduler. The caller must
 /// validate each sample against the selected format before updating the tracker.
 #[derive(Debug, Clone, Copy)]
@@ -515,6 +526,16 @@ mod tests {
         assert!(!feedback_clock_is_stale(Some(timeout), timeout));
         assert!(feedback_clock_is_stale(Some(timeout + Duration::from_nanos(1)), timeout));
         assert!(!feedback_clock_is_stale(Some(Duration::from_millis(100)), timeout));
+    }
+
+    #[test]
+    fn feedback_transfer_rearm_respects_all_shutdown_barriers() {
+        assert!(feedback_transfer_should_resubmit(false, false, false, 0));
+        assert!(feedback_transfer_should_resubmit(false, false, false, 1));
+        assert!(!feedback_transfer_should_resubmit(true, false, false, 0));
+        assert!(!feedback_transfer_should_resubmit(false, true, false, 0));
+        assert!(!feedback_transfer_should_resubmit(false, false, true, 0));
+        assert!(!feedback_transfer_should_resubmit(false, false, false, -1));
     }
 
     #[test]
