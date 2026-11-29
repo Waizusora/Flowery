@@ -312,7 +312,7 @@ impl FeedbackRateTracker {
         if !max_relative_step.is_finite() || !(0.0..=1.0).contains(&max_relative_step) {
             return Err("Feedback outlier threshold must be in the interval [0, 1]".into());
         }
-        if !measured_hz.is_finite() || !(1_000.0..=768_000.0).contains(&measured_hz) {
+        if !measured_hz.is_finite() || !(1_000.0..=MAX_FEEDBACK_RATE_HZ).contains(&measured_hz) {
             return Err("Feedback rate is outside the supported USB audio range".into());
         }
         if let Some(previous) = self.estimate_hz {
@@ -476,6 +476,9 @@ mod tests {
 
     #[test]
     fn tracker_rejects_out_of_range_and_non_finite_samples_without_mutating_estimate() {
+        let mut upper_margin = FeedbackRateTracker::new(1.0).unwrap();
+        assert_eq!(upper_margin.update_checked(844_800.0, 0.02).unwrap(), Some(844_800.0));
+        assert!(PacketFrameScheduler::default().next_frames(844_800.0, 125).is_ok());
         let mut tracker = FeedbackRateTracker::new(0.5).unwrap();
         assert_eq!(tracker.update(48_000.0).unwrap(), 48_000.0);
         assert!(tracker.update(0.0).is_err());
