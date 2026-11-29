@@ -231,7 +231,7 @@ fn has_constant_packet_frames(sample_rate: u32, interval_us: u32) -> bool {
 /// Number of isochronous transfers to keep in flight for a stream, bounded to
 /// [`MIN_TRANSFER_RING_SIZE`]..=[`MAX_TRANSFER_RING_SIZE`].
 #[cfg(any(target_os = "android", test))]
-fn transfer_ring_size(sample_rate: u32, interval_us: u32) -> usize {
+fn transfer_ring_size(sample_rate: u32, interval_us: u32) -> Result<usize, String> {
     let target_us = if has_constant_packet_frames(sample_rate, interval_us) {
         CONSTANT_PACKET_RING_BUFFER_US
     } else {
@@ -240,17 +240,28 @@ fn transfer_ring_size(sample_rate: u32, interval_us: u32) -> usize {
     transfer_ring_size_for(target_us, sample_rate, interval_us)
 }
 
-/// Ring depth for an explicit buffering target. The ring is additionally limited so
-/// that it never holds more than half of the PCM queue, which keeps the producer
-/// ahead of the submitter at high sample rates.
+/// Ring depth for an explicit buffering target. Reject configurations where the
+/// minimum in-flight ring cannot fit within half of the bounded PCM queue.
 #[cfg(any(target_os = "android", test))]
-fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) -> usize {
-    let transfer_us = (PACKETS_PER_TRANSFER as u64).saturating_mul(u64::from(interval_us.max(1)));
-    let wanted = ((target_us + transfer_us - 1) / transfer_us)
+fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) -> Result<usize, String> {
+    let transfer_us = (PACKETS_PER_TRANSFER as u64)
+        .checked_mul(u64::from(interval_us.max(1)))
+        .ok_or("USB transfer duration overflow")?;
+    let wanted_numerator = target_us.checked_add(transfer_us - 1)
+        .ok_or("USB transfer ring target overflow")?;
+    let wanted = (wanted_numerator / transfer_us)
         .clamp(MIN_TRANSFER_RING_SIZE as u64, MAX_TRANSFER_RING_SIZE as u64) as usize;
-    let frames_per_transfer = ((u64::from(sample_rate) * transfer_us + 999_999) / 1_000_000).max(1) as usize;
+    let frame_numerator = u64::from(sample_rate).checked_mul(transfer_us)
+        .and_then(|value| value.checked_add(999_999))
+        .ok_or("USB transfer frame calculation overflow")?;
+    let frames_per_transfer = (frame_numerator / 1_000_000).max(1) as usize;
     let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES / 2) / frames_per_transfer;
-    wanted.min(queue_limited).max(MIN_TRANSFER_RING_SIZE)
+    if queue_limited < MIN_TRANSFER_RING_SIZE {
+        return Err(format!(
+            "USB transfer ring minimum of {MIN_TRANSFER_RING_SIZE} slots exceeds half of the PCM queue capacity"
+        ));
+    }
+    Ok(wanted.min(queue_limited).min(MAX_TRANSFER_RING_SIZE).max(MIN_TRANSFER_RING_SIZE))
 }
 
 /// Raises the scheduling priority of the calling thread (negative nice value).
@@ -1112,7 +1123,15 @@ fn run_worker(
             return;
         }
     };
-    let ring_size = transfer_ring_size(config.sample_rate, config.interval_us);
+    let ring_size = match transfer_ring_size(config.sample_rate, config.interval_us) {
+        Ok(size) => size,
+        Err(message) => {
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, format!("Unable to size USB transfer ring: {message}"));
+            return;
+        }
+    };
     log_usb_diagnostic(&format!(
         "USB_TRANSFER_RING slots={} packetsPerTransfer={} bufferedUs={}",
         ring_size, PACKETS_PER_TRANSFER,
@@ -2182,15 +2201,15 @@ mod tests {
 
     #[test]
     fn constant_packet_rates_keep_the_shallow_ring() {
-        assert_eq!(super::transfer_ring_size(48_000, 125), 4);
-        assert_eq!(super::transfer_ring_size(96_000, 125), 4);
-        assert_eq!(super::transfer_ring_size(192_000, 125), 4);
+        assert_eq!(super::transfer_ring_size(48_000, 125).unwrap(), 4);
+        assert_eq!(super::transfer_ring_size(96_000, 125).unwrap(), 4);
+        assert_eq!(super::transfer_ring_size(192_000, 125).unwrap(), 4);
     }
 
     #[test]
     fn fractional_packet_rates_use_the_smaller_experimental_ring() {
-        assert_eq!(super::transfer_ring_size(44_100, 125), 8);
-        assert_eq!(super::transfer_ring_size(88_200, 125), 8);
+        assert_eq!(super::transfer_ring_size(44_100, 125).unwrap(), 8);
+        assert_eq!(super::transfer_ring_size(88_200, 125).unwrap(), 8);
     }
 
     #[test]
@@ -2204,28 +2223,34 @@ mod tests {
     #[test]
     fn ring_depth_scales_with_buffering_target() {
         // 8 packets x 125 us = 1 ms per transfer.
-        assert_eq!(super::transfer_ring_size_for(32_000, 44_100, 125), 32);
-        assert_eq!(super::transfer_ring_size_for(8_000, 44_100, 125), 8);
+        assert_eq!(super::transfer_ring_size_for(32_000, 44_100, 125).unwrap(), 32);
+        assert_eq!(super::transfer_ring_size_for(8_000, 44_100, 125).unwrap(), 8);
     }
 
     #[test]
     fn full_speed_ring_keeps_minimum() {
         // 8 packets x 1000 us = 8 ms per transfer -> 4 transfers = 32 ms.
-        assert_eq!(super::transfer_ring_size_for(32_000, 44_100, 1_000), 4);
+        assert_eq!(super::transfer_ring_size_for(32_000, 44_100, 1_000).unwrap(), 4);
     }
 
     #[test]
     fn ring_is_limited_by_pcm_queue_at_high_sample_rates() {
         // 768 kHz: 768 frames per 1 ms transfer -> at most 8192 / 768 = 10 transfers.
-        assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125), 10);
+        assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125).unwrap(), 10);
         // 384 kHz: 384 frames per transfer -> 8192 / 384 = 21 transfers.
-        assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125), 21);
+        assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125).unwrap(), 21);
     }
 
     #[test]
     fn ring_never_drops_below_minimum_or_divides_by_zero() {
-        assert!(super::transfer_ring_size(44_100, 0) >= super::MIN_TRANSFER_RING_SIZE);
-        assert!(super::transfer_ring_size(u32::MAX, 125) >= super::MIN_TRANSFER_RING_SIZE);
+        assert!(super::transfer_ring_size(44_100, 0).unwrap() >= super::MIN_TRANSFER_RING_SIZE);
+        assert!(super::transfer_ring_size(u32::MAX, 125).is_err());
+    }
+
+    #[test]
+    fn ring_rejects_queue_capacity_conflict_and_arithmetic_overflow() {
+        assert!(super::transfer_ring_size_for(32_000, u32::MAX, 125).is_err());
+        assert!(super::transfer_ring_size_for(u64::MAX, 48_000, 125).is_err());
     }
 }
 
