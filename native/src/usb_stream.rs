@@ -2223,6 +2223,57 @@ mod pcm_queue_tests {
     }
 
     #[test]
+    fn pcm_queue_variable_chunks_preserve_frame_order_across_repeated_wraparound() {
+        let queue = Arc::new(PcmQueue::new(4).unwrap());
+        let frame_count = 32_768usize;
+        let expected: Vec<u8> = (0..frame_count * 4)
+            .map(|value| ((value * 37 + value / 11) % 251) as u8)
+            .collect();
+        let producer_queue = Arc::clone(&queue);
+        let producer_data = expected.clone();
+        let producer = std::thread::spawn(move || {
+            let chunk_frames = [1usize, 7, 31, 2, 127, 13, 64, 3, 251, 5, 19];
+            let mut offset = 0usize;
+            let mut index = 0usize;
+            while offset < frame_count {
+                let frames = chunk_frames[index % chunk_frames.len()]
+                    .min(frame_count - offset);
+                let start = offset * 4;
+                let end = start + frames * 4;
+                if producer_queue.push(&producer_data[start..end]).is_ok() {
+                    offset += frames;
+                    index += 1;
+                } else {
+                    std::thread::yield_now();
+                }
+            }
+            producer_queue.finish(None);
+        });
+
+        let mut received = Vec::with_capacity(expected.len());
+        let mut take_index = 0usize;
+        loop {
+            let (_, eof, _) = queue.occupancy();
+            let requested = [3usize, 29, 1, 113, 17, 64, 5][take_index % 7];
+            if let Some(chunk) = queue.take_frames(requested, eof) {
+                assert_eq!(chunk.len() % 4, 0);
+                received.extend_from_slice(&chunk);
+                take_index += 1;
+            } else {
+                std::thread::yield_now();
+            }
+            let (queued, eof, _) = queue.occupancy();
+            assert!(queued <= PCM_QUEUE_CAPACITY_FRAMES as u64);
+            if eof && queue.is_drained_eof() {
+                break;
+            }
+        }
+        producer.join().unwrap();
+        assert_eq!(received, expected);
+        assert_eq!(queue.metrics().3, 0);
+    }
+
+    #[test]
     fn delayed_decoder_read_observes_stop_and_retains_decoder_until_exit() {
         use std::sync::{
             atomic::{AtomicBool, Ordering},
