@@ -2263,7 +2263,7 @@ mod pcm_queue_tests {
                 std::thread::yield_now();
             }
             let (queued, eof, _) = queue.occupancy();
-            assert!(queued <= PCM_QUEUE_CAPACITY_FRAMES as u64);
+            assert!(queued <= PCM_QUEUE_CAPACITY_FRAMES);
             if eof && queue.is_drained_eof() {
                 break;
             }
