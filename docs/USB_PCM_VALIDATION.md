@@ -48,7 +48,9 @@ filtered estimate drives packet sizing; the raw decoded sample and packet
 bytes remain diagnostic observations, not proof of the DAC's physical clock.
 
 Native unit tests cover lock acquisition, outlier lock loss, and reacquisition.
-This is software policy validation only. Physical endpoint timing and clock
+The reacquisition simulation also requires the same three-sample lock as the
+runtime worker; one or two fresh packets must not move the lifecycle into
+re-priming or authorize audio submission. This is software policy validation only. Physical endpoint timing and clock
 behavior remain hardware-unverified until tested with a USB DAC and, where
 available, a USB bus trace.
 
