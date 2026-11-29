@@ -135,3 +135,15 @@ This matrix injects failures into the pure lifecycle and completion-policy
 helpers; it does not inject faults into a live libusb controller or emulate
 Android USB detach timing. Real disconnect, timeout, callback ordering, and
 reconnect behavior still require device-level testing.
+
+## USB PCM queue wraparound stress regression
+
+A host-side producer/consumer stress test transfers a deterministic PCM byte
+sequence through the bounded SPSC queue using varying producer chunk sizes and
+varying consumer read sizes. The sequence is long enough to exercise repeated
+ring wraparound. The test checks frame alignment, bounded occupancy, complete
+drain at EOF, and exact byte-for-byte ordering with no loss or duplication.
+
+This validates queue transport under concurrent host threads. It does not
+measure Android scheduler latency, decoder throughput under real workloads,
+or USB endpoint behavior; those remain separate runtime and hardware checks.
