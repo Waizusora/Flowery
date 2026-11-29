@@ -705,7 +705,7 @@ impl FeedbackTelemetry {
             self.last_interval_us.store(interval_us, Ordering::Release);
             self.max_interval_us.fetch_max(interval_us, Ordering::AcqRel);
             if expected_interval_us.is_some_and(|expected| {
-                interval_us > u64::from(expected).saturating_mul(2)
+                crate::usb_feedback::feedback_interval_is_delayed(interval_us, expected)
             }) {
                 self.delayed_intervals.fetch_add(1, Ordering::Relaxed);
             }
