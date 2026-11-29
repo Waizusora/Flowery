@@ -147,3 +147,16 @@ drain at EOF, and exact byte-for-byte ordering with no loss or duplication.
 This validates queue transport under concurrent host threads. It does not
 measure Android scheduler latency, decoder throughput under real workloads,
 or USB endpoint behavior; those remain separate runtime and hardware checks.
+
+
+## Explicit-feedback transfer re-arm policy
+
+The worker re-submits a completed explicit-feedback IN transfer only while the
+stream remains active. The shared policy gate rejects re-arming during stream
+cancellation, feedback-transfer cancellation, end-of-stream, or after a
+terminal worker status. A successful feedback sample may update the clock
+tracker before the next transfer is armed; malformed completions and decode or
+clock-validation failures set a terminal error and therefore cannot restart
+polling. Host-side regression tests exercise each shutdown barrier
+independently. This verifies the software re-arm decision, not the physical
+endpoint's polling cadence or host-controller behavior.
