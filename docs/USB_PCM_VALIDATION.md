@@ -193,3 +193,8 @@ clock-validation failures set a terminal error and therefore cannot restart
 polling. Host-side regression tests exercise each shutdown barrier
 independently. This verifies the software re-arm decision, not the physical
 endpoint's polling cadence or host-controller behavior.
+
+
+## Feedback callback dispatch latency validation
+
+Callback-to-worker dispatch latency is computed only when the worker timestamp is not earlier than the callback completion timestamp. Invalid or non-monotonic timestamp pairs are excluded from the average, maximum, and sample count instead of being converted into a misleading zero-latency sample. Host-side tests cover a valid interval, equal timestamps, and reversed timestamps. Runtime values still require measurement on Android hardware under USB playback load.
