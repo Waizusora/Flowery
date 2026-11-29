@@ -251,17 +251,22 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
         .ok_or("USB transfer ring target overflow")?;
     let wanted = (wanted_numerator / transfer_us)
         .clamp(MIN_TRANSFER_RING_SIZE as u64, MAX_TRANSFER_RING_SIZE as u64) as usize;
-    let frame_numerator = u64::from(sample_rate).checked_mul(transfer_us)
-        .and_then(|value| value.checked_add(999_999))
+    // Explicit feedback is accepted within ±10% of the nominal rate. Size
+    // the in-flight ring for the upper bound, not only the nominal rate, so
+    // actual packet scheduling cannot exceed the PCM queue budget.
+    // ceil(sample_rate * 1.10 * transfer_us / 1_000_000), kept integral.
+    let frame_numerator = u64::from(sample_rate).checked_mul(11)
+        .and_then(|rate_tenths| rate_tenths.checked_mul(transfer_us))
+        .and_then(|value| value.checked_add(9_999_999))
         .ok_or("USB transfer frame calculation overflow")?;
-    let frames_per_transfer = (frame_numerator / 1_000_000).max(1) as usize;
-    let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES / 2) / frames_per_transfer;
-    if queue_limited < MIN_TRANSFER_RING_SIZE {
+    let frames_per_transfer = (frame_numerator / 10_000_000).max(1);
+    let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES as u64 / 2) / frames_per_transfer;
+    if queue_limited < MIN_TRANSFER_RING_SIZE as u64 {
         return Err(format!(
             "USB transfer ring minimum of {MIN_TRANSFER_RING_SIZE} slots exceeds half of the PCM queue capacity"
         ));
     }
-    Ok(wanted.min(queue_limited).min(MAX_TRANSFER_RING_SIZE).max(MIN_TRANSFER_RING_SIZE))
+    Ok(wanted.min(queue_limited as usize).min(MAX_TRANSFER_RING_SIZE).max(MIN_TRANSFER_RING_SIZE))
 }
 
 /// Raises the scheduling priority of the calling thread (negative nice value).
@@ -2235,10 +2240,11 @@ mod tests {
 
     #[test]
     fn ring_is_limited_by_pcm_queue_at_high_sample_rates() {
-        // 768 kHz: 768 frames per 1 ms transfer -> at most 8192 / 768 = 10 transfers.
-        assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125).unwrap(), 10);
-        // 384 kHz: 384 frames per transfer -> 8192 / 384 = 21 transfers.
-        assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125).unwrap(), 21);
+        // Ring depth accounts for the +10% explicit-feedback acceptance bound.
+        // 768 kHz -> ceil(844.8 frames/transfer), so 8192 / 845 = 9 slots.
+        assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125).unwrap(), 9);
+        // 384 kHz -> ceil(422.4 frames/transfer), so 8192 / 423 = 19 slots.
+        assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125).unwrap(), 19);
     }
 
     #[test]
