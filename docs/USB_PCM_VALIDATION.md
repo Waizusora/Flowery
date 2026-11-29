@@ -198,3 +198,8 @@ endpoint's polling cadence or host-controller behavior.
 ## Feedback callback dispatch latency validation
 
 Callback-to-worker dispatch latency is computed only when the worker timestamp is not earlier than the callback completion timestamp. Invalid or non-monotonic timestamp pairs are excluded from the average, maximum, and sample count instead of being converted into a misleading zero-latency sample. Host-side tests cover a valid interval, equal timestamps, and reversed timestamps. Runtime values still require measurement on Android hardware under USB playback load.
+
+
+## Callback timestamp sentinel safety
+
+Transfer callback timestamps use zero as the unset sentinel. The monotonic callback clock therefore normalizes its first possible zero-microsecond reading to one, preventing a valid first completion from being mistaken for a missing timestamp or cadence baseline. This preserves elapsed intervals because the same normalized clock is used for callback and worker observations. A host regression test covers zero and nonzero values.
