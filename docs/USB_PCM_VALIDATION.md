@@ -214,6 +214,9 @@ cannot fit four complete transfers within the configured queue budget, stream
 startup fails closed before allocating or submitting USB transfers. Checked
 arithmetic rejects overflow in transfer-duration and frame-budget calculations.
 This prevents the ring planner from reporting a nominal queue bound that its
-minimum-depth fallback would silently violate. Host regression tests cover
-queue-budget conflicts and arithmetic overflow; physical endpoint scheduling
+minimum-depth fallback would silently violate. The frame budget uses the
+maximum accepted explicit-feedback rate (110% of nominal), rather than nominal
+sample rate alone, because feedback validation permits that upper bound to
+influence packet sizing. Host regression tests cover queue-budget conflicts,
+the feedback-rate margin, and arithmetic overflow; physical endpoint scheduling
 still requires DAC testing.
