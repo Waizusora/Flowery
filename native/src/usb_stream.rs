@@ -681,17 +681,46 @@ struct FeedbackTelemetry {
     estimated_rate_millihz: AtomicU64,
     observed_rate_millihz: AtomicU64,
     last_sample_at_us: AtomicU64,
+    last_interval_us: AtomicU64,
+    max_interval_us: AtomicU64,
+    delayed_intervals: AtomicU64,
     sample_count: AtomicU64,
     rejected_samples: AtomicU64,
 }
 
 #[cfg(target_os = "android")]
 impl FeedbackTelemetry {
-    fn record_accepted(&self, observed_hz: f64, estimated_hz: f64) {
+    fn record_accepted(
+        &self,
+        observed_hz: f64,
+        estimated_hz: f64,
+        expected_interval_us: Option<u32>,
+    ) {
         self.observed_rate_millihz.store((observed_hz * 1_000.0).round() as u64, Ordering::Release);
         self.estimated_rate_millihz.store((estimated_hz * 1_000.0).round() as u64, Ordering::Release);
-        self.last_sample_at_us.store(callback_clock_us(), Ordering::Release);
-        self.sample_count.fetch_add(1, Ordering::Relaxed);
+        let now = callback_clock_us();
+        let previous = self.last_sample_at_us.swap(now, Ordering::AcqRel);
+        if previous != 0 {
+            let interval_us = now.saturating_sub(previous);
+            self.last_interval_us.store(interval_us, Ordering::Release);
+            self.max_interval_us.fetch_max(interval_us, Ordering::AcqRel);
+            if expected_interval_us.is_some_and(|expected| {
+                interval_us > u64::from(expected).saturating_mul(2)
+            }) {
+                self.delayed_intervals.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let count = self.sample_count.fetch_add(1, Ordering::Relaxed) + 1;
+        if count % 64 == 0 {
+            log_usb_diagnostic(&format!(
+                "USB_FEEDBACK_CADENCE samples={} lastIntervalUs={} maxIntervalUs={} delayedIntervals={} expectedIntervalUs={}",
+                count,
+                self.last_interval_us.load(Ordering::Acquire),
+                self.max_interval_us.load(Ordering::Acquire),
+                self.delayed_intervals.load(Ordering::Relaxed),
+                expected_interval_us.map(u64::from).unwrap_or(0),
+            ));
+        }
     }
 
     fn record_rejected(&self) {
@@ -1469,7 +1498,7 @@ fn run_worker(
                                         Ok(Some(estimate)) => {
                                             feedback_rate_hz = Some(estimate);
                                             last_feedback_at = Some(Instant::now());
-                                            feedback_telemetry.record_accepted(measured, estimate);
+                                            feedback_telemetry.record_accepted(measured, estimate, config.feedback_interval_us);
                                             feedback_outlier_guard.record_accepted();
                                             if feedback_reacquisition == FeedbackReacquisitionState::AwaitingFreshFeedback
                                                 && feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)
