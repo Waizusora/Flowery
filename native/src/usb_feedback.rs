@@ -239,6 +239,11 @@ pub fn feedback_cadence_interval_us(previous_sample_at_us: Option<u64>, current_
         .map(|previous| current_sample_at_us - previous)
 }
 
+/// Measure callback-to-worker dispatch latency only for monotonic timestamps.
+pub fn feedback_callback_dispatch_latency_us(callback_at_us: u64, worker_at_us: u64) -> Option<u64> {
+    worker_at_us.checked_sub(callback_at_us)
+}
+
 pub fn feedback_interval_is_delayed(actual_interval_us: u64, expected_interval_us: u32) -> bool {
     expected_interval_us > 0
         && actual_interval_us > u64::from(expected_interval_us).saturating_mul(2)
@@ -337,6 +342,13 @@ impl FeedbackRateTracker {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn callback_dispatch_latency_requires_monotonic_timestamps() {
+        assert_eq!(feedback_callback_dispatch_latency_us(100, 145), Some(45));
+        assert_eq!(feedback_callback_dispatch_latency_us(0, 0), Some(0));
+        assert_eq!(feedback_callback_dispatch_latency_us(145, 100), None);
+    }
 
     #[test]
     fn feedback_reacquisition_requires_drain_then_fresh_sample_then_reprime() {
