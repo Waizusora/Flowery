@@ -640,11 +640,15 @@ mod reacquisition_integration_tests {
                 return Ok(());
             }
             if self.lifecycle == FeedbackReacquisitionState::AwaitingFreshFeedback {
-                if let Err(error) = self.tracker.update(measured) {
+                if let Err(error) = self.tracker.update_checked(measured, 0.02) {
                     self.lifecycle.fail();
                     return Err(error);
                 }
-                self.lifecycle.fresh_sample_accepted();
+                // Match the production worker: one valid packet is not enough
+                // to reopen audio submission after a stale-clock drain.
+                if self.tracker.is_locked(3) {
+                    self.lifecycle.fresh_sample_accepted();
+                }
                 return Ok(());
             }
             if let Err(error) = self.tracker.update_checked(measured, 0.02) {
@@ -693,9 +697,15 @@ mod reacquisition_integration_tests {
         assert_eq!(stream.tracker.estimate_hz(), None);
 
         // Only a fresh post-drain sample starts the new clock epoch.
-        let recovered = high_speed_feedback(48_050.0);
+        for rate in [48_050.0, 48_048.0] {
+            let sample = high_speed_feedback(rate);
+            stream.complete_feedback(0, 0, &sample, FeedbackBusSpeed::High).unwrap();
+            assert_eq!(stream.lifecycle, FeedbackReacquisitionState::AwaitingFreshFeedback);
+            assert!(stream.submit_audio().is_none());
+        }
+        let recovered = high_speed_feedback(48_052.0);
         stream.complete_feedback(0, 0, &recovered, FeedbackBusSpeed::High).unwrap();
-        assert!((stream.tracker.estimate_hz().unwrap() - 48_050.0).abs() < 1.0);
+        assert!(stream.tracker.is_locked(3));
         assert_eq!(stream.lifecycle, FeedbackReacquisitionState::Repriming);
         assert!(stream.submit_audio().is_some());
         assert_eq!(stream.lifecycle, FeedbackReacquisitionState::Running);
@@ -796,8 +806,15 @@ mod reacquisition_integration_tests {
         stream.complete_audio_transfer(a);
         assert_eq!(stream.lifecycle, FeedbackReacquisitionState::AwaitingFreshFeedback);
         assert_eq!(stream.tracker.estimate_hz(), None);
-        let recovered = high_speed_feedback(48_010.0);
+        for rate in [48_010.0, 48_008.0] {
+            let sample = high_speed_feedback(rate);
+            stream.complete_feedback(0, 0, &sample, FeedbackBusSpeed::High).unwrap();
+            assert_eq!(stream.lifecycle, FeedbackReacquisitionState::AwaitingFreshFeedback);
+            assert!(stream.submit_audio().is_none());
+        }
+        let recovered = high_speed_feedback(48_012.0);
         stream.complete_feedback(0, 0, &recovered, FeedbackBusSpeed::High).unwrap();
+        assert!(stream.tracker.is_locked(3));
         assert_eq!(stream.lifecycle, FeedbackReacquisitionState::Repriming);
     }
 
