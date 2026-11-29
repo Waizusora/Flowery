@@ -153,10 +153,13 @@ or USB endpoint behavior; those remain separate runtime and hardware checks.
 
 ## Explicit-feedback callback cadence diagnostics
 
-The worker records the interval between accepted feedback callbacks, the
-maximum observed interval, and the count of intervals exceeding twice the
-descriptor-advertised polling interval. A compact diagnostic is emitted every
-64 accepted samples. The two-period threshold is an observability heuristic
+The worker records the interval between accepted feedback callback completion
+timestamps (not worker processing timestamps), the maximum observed interval,
+and the count of intervals exceeding twice the descriptor-advertised polling
+interval. The periodic transfer summary also reports average and maximum
+feedback callback-to-worker dispatch latency and its sample count. This separates
+USB callback cadence from delays in the worker event loop. A compact cadence
+diagnostic is emitted every 64 accepted samples. The two-period threshold is an observability heuristic
 that tolerates ordinary host scheduling jitter; it is not a USB compliance
 verdict or proof of DAC clock quality. A zero/unknown expected interval does
 not classify a callback as delayed. When the worker detects a stale feedback
