@@ -155,9 +155,25 @@ impl PcmQueue {
             return Err("PCM producer attempted to write after terminal state".into());
         }
         let frames = (bytes.len() / self.frame_bytes) as u64;
-        // Publish occupancy before publishing ring slots so the consumer
-        // cannot decrement an as-yet-unaccounted frame.
-        self.queued_frames.fetch_add(frames, Ordering::AcqRel);
+        let capacity = PCM_QUEUE_CAPACITY_FRAMES as u64;
+        // Reserve bounded occupancy before publishing ring slots. A plain
+        // fetch_add can transiently report more than capacity while a push
+        // that the ring will reject is still being rolled back.
+        let mut queued = self.queued_frames.load(Ordering::Acquire);
+        loop {
+            if frames > capacity.saturating_sub(queued) {
+                return Err("PCM producer exceeded the bounded queue capacity".into());
+            }
+            match self.queued_frames.compare_exchange_weak(
+                queued,
+                queued + frames,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(observed) => queued = observed,
+            }
+        }
         let producer = unsafe { &mut *self.producer.get() };
         if producer.push_entire_slice(bytes).is_err() {
             self.queued_frames.fetch_sub(frames, Ordering::AcqRel);
