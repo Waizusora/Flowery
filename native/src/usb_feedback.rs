@@ -229,6 +229,13 @@ pub fn feedback_completion_timeout(interval_us: u32) -> std::time::Duration {
         .max(std::time::Duration::from_millis(500))
 }
 
+/// Classify a feedback callback interval as delayed relative to the descriptor
+/// polling interval. Two polling periods are allowed for host scheduling jitter.
+pub fn feedback_interval_is_delayed(actual_interval_us: u64, expected_interval_us: u32) -> bool {
+    expected_interval_us > 0
+        && actual_interval_us > u64::from(expected_interval_us).saturating_mul(2)
+}
+
 /// Missing feedback and feedback older than the timeout are both stale.
 pub fn feedback_clock_is_stale(age: Option<std::time::Duration>, timeout: std::time::Duration) -> bool {
     age.map(|elapsed| elapsed > timeout).unwrap_or(true)
@@ -450,6 +457,15 @@ mod tests {
         assert!(audio_clock_is_ready_with_lock(true, Some(48_000.0), true));
         assert!(!audio_clock_is_ready_with_lock(true, Some(f64::NAN), true));
         assert!(!audio_clock_is_ready_with_lock(true, Some(0.0), true));
+    }
+
+    #[test]
+    fn feedback_cadence_allows_two_periods_and_flags_longer_gaps() {
+        assert!(!feedback_interval_is_delayed(1_000, 1_000));
+        assert!(!feedback_interval_is_delayed(2_000, 1_000));
+        assert!(feedback_interval_is_delayed(2_001, 1_000));
+        assert!(!feedback_interval_is_delayed(u64::MAX, 0));
+        assert!(feedback_interval_is_delayed(u64::MAX, u32::MAX));
     }
 
     #[test]
