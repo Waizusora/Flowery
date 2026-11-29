@@ -1479,7 +1479,12 @@ fn run_worker(
                             }
                         }
                     }
-                    if status.load(Ordering::Acquire) >= 0 && !eof {
+                    if crate::usb_feedback::feedback_transfer_should_resubmit(
+                        cancelling,
+                        feedback_cancelling,
+                        eof,
+                        status.load(Ordering::Acquire),
+                    ) {
                         if let Err(message) = submit_feedback(feedback) {
                             set_error(&error, &status, message);
                         }
