@@ -695,13 +695,13 @@ impl FeedbackTelemetry {
         observed_hz: f64,
         estimated_hz: f64,
         expected_interval_us: Option<u32>,
+        callback_at_us: u64,
     ) {
         self.observed_rate_millihz.store((observed_hz * 1_000.0).round() as u64, Ordering::Release);
         self.estimated_rate_millihz.store((estimated_hz * 1_000.0).round() as u64, Ordering::Release);
-        let now = callback_clock_us();
-        let previous = self.last_sample_at_us.swap(now, Ordering::AcqRel);
+        let previous = self.last_sample_at_us.swap(callback_at_us, Ordering::AcqRel);
         if let Some(interval_us) = crate::usb_feedback::feedback_cadence_interval_us(
-            (previous != 0).then_some(previous), now,
+            (previous != 0).then_some(previous), callback_at_us,
         ) {
             self.last_interval_us.store(interval_us, Ordering::Release);
             self.max_interval_us.fetch_max(interval_us, Ordering::AcqRel);
@@ -1176,6 +1176,9 @@ fn run_worker(
     let mut idle_wait_log_count = 0u32;
     let mut length_mismatch_transfers = 0u64;
     let mut callback_dispatch_max_us = 0u64;
+    let mut feedback_callback_dispatch_max_us = 0u64;
+    let mut feedback_callback_dispatch_total_us = 0u64;
+    let mut feedback_callback_dispatch_count = 0u64;
     let mut callback_to_resubmit_max_us = 0u64;
     let mut callback_to_resubmit_total_us = 0u64;
     let mut callback_to_resubmit_count = 0u64;
@@ -1477,6 +1480,11 @@ fn run_worker(
             if feedback.submitted && feedback.signal.completed.swap(false, Ordering::AcqRel) {
                 feedback.submitted = false;
                 feedback.submitted_at = None;
+                let feedback_callback_at_us = feedback.signal.completed_at_us.load(Ordering::Acquire);
+                let feedback_dispatch_us = callback_clock_us().saturating_sub(feedback_callback_at_us);
+                feedback_callback_dispatch_max_us = feedback_callback_dispatch_max_us.max(feedback_dispatch_us);
+                feedback_callback_dispatch_total_us = feedback_callback_dispatch_total_us.saturating_add(feedback_dispatch_us);
+                feedback_callback_dispatch_count = feedback_callback_dispatch_count.saturating_add(1);
                 if !cancelling && !feedback_cancelling {
                     let transfer_status = unsafe { (*feedback.transfer).status };
                     let descriptor = unsafe { &*(*feedback.transfer).iso_packet_desc.as_ptr() };
@@ -1507,7 +1515,7 @@ fn run_worker(
                                         Ok(Some(estimate)) => {
                                             feedback_rate_hz = Some(estimate);
                                             last_feedback_at = Some(Instant::now());
-                                            feedback_telemetry.record_accepted(measured, estimate, config.feedback_interval_us);
+                                            feedback_telemetry.record_accepted(measured, estimate, config.feedback_interval_us, feedback_callback_at_us);
                                             feedback_outlier_guard.record_accepted();
                                             if feedback_reacquisition == FeedbackReacquisitionState::AwaitingFreshFeedback
                                                 && feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES)
@@ -1616,7 +1624,7 @@ fn run_worker(
             let (decoder_read_calls, decoder_read_avg_us, decoder_read_max_us,
                 pcm_starvation_count, pcm_queued_min_frames) = pcm_queue.metrics();
             log_usb_diagnostic(&format!(
-                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} transferErrors={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={} lengthMismatchTransfers={}",
+                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} transferErrors={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} feedbackCallbackDispatchAvgUs={} feedbackCallbackDispatchMaxUs={} feedbackCallbackDispatchCount={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={} lengthMismatchTransfers={}",
                 config.endpoint, config.sample_rate, config.channels, config.interval_us,
                 config.max_packet_bytes, config.feedback_speed, completed_transfers,
                 completed_frames, expected_bytes, actual_bytes, transfer_errors, packet_errors,
@@ -1630,6 +1638,9 @@ fn run_worker(
                 if pending_min == usize::MAX { 0 } else { pending_min },
                 if active_slots_min == usize::MAX { 0 } else { active_slots_min },
                 callback_dispatch_max_us,
+                if feedback_callback_dispatch_count == 0 { 0 } else { feedback_callback_dispatch_total_us / feedback_callback_dispatch_count },
+                feedback_callback_dispatch_max_us,
+                feedback_callback_dispatch_count,
                 if callback_to_resubmit_count == 0 { 0 } else { callback_to_resubmit_total_us / callback_to_resubmit_count },
                 callback_to_resubmit_max_us,
                 callback_to_resubmit_count,
