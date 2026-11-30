@@ -13,12 +13,17 @@ rejected rather than silently overwriting or ambiguously pairing endpoints.
 Feedback association remains governed by the data endpoint's `bSynchAddress`.
 For an explicit feedback endpoint, the parser requires an isochronous IN endpoint
 with synchronization type `00` (no synchronization), feedback usage `01`, and
-zero reserved high attribute bits. Playback OUT endpoints may use any defined
-synchronization type (asynchronous, adaptive, or synchronous); reserved high
-attribute bits are rejected. AudioStreaming endpoint descriptors must use the
-7-byte standard form or 9-byte audio extension form. An asynchronous data
-endpoint using the 7-byte form has no explicit `bSynchAddress` and is rejected
-by the planner because implicit feedback is not implemented.
+zero reserved high attribute bits. An asynchronous OUT endpoint with a nonzero
+`bSynchAddress` must resolve to exactly one feedback endpoint in the same
+alternate; dangling, mismatched, duplicate, or unreferenced feedback endpoints
+invalidate the alternate. Adaptive and synchronous OUT endpoints must have a
+zero `bSynchAddress` and cannot carry an explicit feedback endpoint in that
+alternate. Playback OUT endpoints may use any defined synchronization type
+(asynchronous, adaptive, or synchronous); reserved high attribute bits are
+rejected. AudioStreaming endpoint descriptors must use the 7-byte standard
+form or 9-byte audio extension form. An asynchronous data endpoint without an
+explicit feedback association is rejected by the planner because implicit
+feedback is not implemented.
 
 These checks are structural parser validation and do not replace device-level
 descriptor or USB bus-trace verification.
