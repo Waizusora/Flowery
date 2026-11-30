@@ -863,8 +863,10 @@ mod tests {
             7, 5, 0x81, 0x11, 0x03, 0x00, 1,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
-        let error = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap_err();
-        assert!(error.contains("no explicit feedback endpoint"));
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
     #[test]
@@ -877,8 +879,10 @@ mod tests {
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
-        let error = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap_err();
-        assert!(error.contains("no explicit feedback endpoint"));
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
     #[test]
