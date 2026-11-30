@@ -2,6 +2,18 @@
 
 This document separates byte-exact software evidence from formats and transport behavior that have not yet been verified.
 
+### Streaming interface endpoint-layout validation
+
+For each AudioStreaming alternate, the parser compares the interface descriptor's
+`bNumEndpoints` value with the number of standard endpoint descriptors observed
+in that alternate. A truncated endpoint descriptor invalidates that alternate.
+A playback alternate must resolve to exactly one isochronous OUT data endpoint;
+duplicate playback OUT endpoints and duplicate feedback endpoint addresses are
+rejected rather than silently overwriting or ambiguously pairing endpoints.
+Feedback association remains governed by the data endpoint's `bSynchAddress`.
+These checks are structural parser validation and do not replace device-level
+descriptor or USB bus-trace verification.
+
 ## Evidence levels
 
 - **CI byte-exact (previous passing test run):** the decoder-to-PCM-encoder test completed successfully in GitHub Actions. This is software evidence only; it is not a physical DAC or USB bus capture.
