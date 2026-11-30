@@ -54,10 +54,9 @@ const MAX_TRANSFER_RING_SIZE: usize = 32;
 const CONSTANT_PACKET_RING_BUFFER_US: u64 = 4_000;
 /// Buffering target for streams whose packets alternate between frame counts (44.1 kHz
 /// and 88.2 kHz). A 4 ms ring ran dry about once every 2.6 s at 44.1 kHz because the
-/// worker thread occasionally stalled for 4 to 8 ms. A 32 ms ring, however, failed on
-/// the same DAC at the 34th completed transfer with every packet reporting
-/// `actual_length != length`. This intermediate depth is an experiment; see
-/// [`transfer_length_mismatch_is_benign`].
+/// worker thread occasionally stalled for 4 to 8 ms. A 32 ms ring also exposed
+/// per-packet completion length mismatches on one observed DAC. Those completions
+/// are treated as transport failures; this intermediate depth remains an experiment.
 #[cfg(any(target_os = "android", test))]
 const FRACTIONAL_PACKET_RING_BUFFER_US: u64 = 8_000;
 /// Requested nice values for the USB submit and PCM decode threads (Android
@@ -531,27 +530,6 @@ fn transfer_packet_metrics(slot: &TransferSlot) -> (u64, u64, u32, i32) {
             }
         }
         (expected_bytes, actual_bytes, packet_errors, transfer_status)
-    }
-}
-
-/// True when a completed transfer succeeded at transfer and packet level and moved
-/// exactly the submitted number of bytes, yet individual packets report a different
-/// `actual_length` than their submitted `length`. The contiguous byte stream is then
-/// intact and only packet boundaries differ, so audio content is preserved.
-#[cfg(target_os = "android")]
-fn transfer_length_mismatch_is_benign(slot: &TransferSlot) -> bool {
-    unsafe {
-        if (*slot.transfer).status as i32 != 0 { return false; }
-        let descriptors = (*slot.transfer).iso_packet_desc.as_ptr();
-        let mut expected = 0u64;
-        let mut actual = 0u64;
-        for index in 0..PACKETS_PER_TRANSFER {
-            let descriptor = &*descriptors.add(index);
-            if descriptor.status != 0 { return false; }
-            expected = expected.saturating_add(u64::from(descriptor.length));
-            actual = actual.saturating_add(u64::from(descriptor.actual_length));
-        }
-        expected == actual
     }
 }
 
@@ -1200,7 +1178,6 @@ fn run_worker(
     let mut ring_dry_events = 0u64;
     let mut idle_wait_iterations = 0u64;
     let mut idle_wait_log_count = 0u32;
-    let mut length_mismatch_transfers = 0u64;
     let mut callback_dispatch_max_us = 0u64;
     let mut feedback_callback_dispatch_max_us = 0u64;
     let mut feedback_callback_dispatch_total_us = 0u64;
@@ -1607,35 +1584,18 @@ fn run_worker(
                     transfer_errors = transfer_errors.saturating_add(1);
                 }
                 if let Err(message) = transfer_packets_succeeded(slot) {
-                    // Strict validation applies to the minimum ring. With a deeper ring,
-                    // a length-only mismatch that preserves the byte total is counted and
-                    // logged instead of aborting playback.
-                    let tolerated = slots_len > MIN_TRANSFER_RING_SIZE
-                        && transfer_length_mismatch_is_benign(slot);
-                    if tolerated {
-                        length_mismatch_transfers = length_mismatch_transfers.saturating_add(1);
-                        if length_mismatch_transfers <= 10 {
-                            log_usb_diagnostic(&format!(
-                                "USB_PACKET_LENGTH_MISMATCH_TOLERATED event={} slot={} ringSize={} completedTransfers={} audioFrames={} packets(length/actual/status)={}",
-                                length_mismatch_transfers, slot_index, slots_len,
-                                completed_transfers, slot.audio_frames,
-                                describe_transfer_packets(slot)
-                            ));
-                        }
-                    } else {
-                        log_usb_diagnostic(&format!(
-                            "TRANSFER_INVALID endpoint=0x{:02x} transferStatus={} packetErrors={} expectedBytes={} actualBytes={}",
-                            config.endpoint, transfer_status, transfer_packet_errors,
-                            transfer_expected, transfer_actual
-                        ));
-                        log_usb_diagnostic(&format!(
-                            "USB_TRANSFER_INVALID_DETAIL slot={} ringSize={} completedTransfers={} audioFrames={} packets(length/actual/status)={}",
-                            slot_index, slots_len, completed_transfers, slot.audio_frames,
-                            describe_transfer_packets(slot)
-                        ));
-                        set_error(&error, &status, message);
-                        continue;
-                    }
+                    log_usb_diagnostic(&format!(
+                        "TRANSFER_INVALID endpoint=0x{:02x} transferStatus={} packetErrors={} expectedBytes={} actualBytes={}",
+                        config.endpoint, transfer_status, transfer_packet_errors,
+                        transfer_expected, transfer_actual
+                    ));
+                    log_usb_diagnostic(&format!(
+                        "USB_TRANSFER_INVALID_DETAIL slot={} ringSize={} completedTransfers={} audioFrames={} packets(length/actual/status)={}",
+                        slot_index, slots_len, completed_transfers, slot.audio_frames,
+                        describe_transfer_packets(slot)
+                    ));
+                    set_error(&error, &status, message);
+                    continue;
                 }
                 played_frames.fetch_add(slot.audio_frames, Ordering::AcqRel);
             }
@@ -1654,7 +1614,7 @@ fn run_worker(
             let (decoder_read_calls, decoder_read_avg_us, decoder_read_max_us,
                 pcm_starvation_count, pcm_queued_min_frames) = pcm_queue.metrics();
             log_usb_diagnostic(&format!(
-                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} transferErrors={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} feedbackCallbackDispatchAvgUs={} feedbackCallbackDispatchMaxUs={} feedbackCallbackDispatchCount={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={} lengthMismatchTransfers={}",
+                "TRANSFER_SUMMARY endpoint=0x{:02x} sampleRate={} channels={} intervalUs={} maxPacketBytes={} busSpeed={:?} completedTransfers={} completedFrames={} expectedBytes={} actualBytes={} transferErrors={} packetErrors={} feedbackSamples={} feedbackRaw={} feedbackRateHz={} playedFrames={} fillCalls={} fillAvgUs={} fillMaxUs={} submitGapMaxUs={} pendingMin={} activeSlotsMin={} callbackDispatchMaxUs={} feedbackCallbackDispatchAvgUs={} feedbackCallbackDispatchMaxUs={} feedbackCallbackDispatchCount={} callbackToResubmitAvgUs={} callbackToResubmitMaxUs={} callbackToResubmitCount={} zeroPaddedFrames={} eventLoopMaxUs={} decoderReadCalls={} decoderReadAvgUs={} decoderReadMaxUs={} pcmQueueWaits={} pcmQueuedMinFrames={} ringDryEvents={}",
                 config.endpoint, config.sample_rate, config.channels, config.interval_us,
                 config.max_packet_bytes, config.feedback_speed, completed_transfers,
                 completed_frames, expected_bytes, actual_bytes, transfer_errors, packet_errors,
@@ -1677,7 +1637,7 @@ fn run_worker(
                 zero_padded_frames,
                 event_loop_max_us,
                 decoder_read_calls, decoder_read_avg_us, decoder_read_max_us,
-                pcm_starvation_count, pcm_queued_min_frames, ring_dry_events, length_mismatch_transfers
+                pcm_starvation_count, pcm_queued_min_frames, ring_dry_events
             ));
             last_diagnostic_at = Instant::now();
         }
