@@ -39,6 +39,27 @@ truncated UAC2 format descriptors.
 These are deterministic host-side parser tests. They do not replace checking
 real device descriptors across full-speed, high-speed, and SuperSpeed hardware.
 
+## UAC2 clock topology descriptor validation
+
+The UAC2 clock-entity parser resolves the playback terminal's clock link through
+Clock Selector and Clock Multiplier entities to candidate Clock Sources. It
+rejects cycles, duplicate or zero clock entity IDs, dangling references,
+unreadable multiplier controls, and selectors whose input control encoding is
+absent or reserved. Selector control encodings are limited to 01 (read-only)
+and 11 (host-programmable); 10 is reserved and is not treated as usable.
+
+Clock Source and Clock Multiplier descriptors must have their defined fixed
+lengths; Clock Selector length must match its advertised input-pin count.
+Malformed short or overlong clock-entity descriptors fail closed. When a
+selector exposes multiple legal inputs, the parser preserves each possible
+clock path rather than silently selecting the first source. Runtime selection
+and GET_CUR/GET_RANGE/SET_CUR behavior must still be validated against the
+device's actual control responses.
+
+These are host-side descriptor and topology tests. They do not prove that a
+physical DAC's clock controls behave correctly or that a selected clock is
+stable during playback.
+
 ## Format matrix
 
 | Source format | Decoder representation under test | USB subslot | Status |
