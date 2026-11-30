@@ -340,12 +340,22 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
                         let is_input = d[2] & 0x80 != 0;
                         let usage = (d[3] >> 4) & 0x03;
+                        let synchronization_type = (d[3] >> 2) & 0x03;
+                        let endpoint_attributes_reserved = d[3] & 0xc0 != 0;
                         let address_valid = valid_endpoint_address(d[2], is_input);
                         let packet_size = u16::from_le_bytes([d[4], d[5]]);
                         // Bits 15..13 are reserved in wMaxPacketSize for
                         // isochronous endpoints at both Full- and High-Speed.
                         let packet_size_valid = packet_size & 0xe000 == 0;
-                        if is_input && usage == 0x01 && address_valid && packet_size_valid {
+                        // A feedback endpoint is an IN isochronous endpoint with
+                        // no synchronization type and feedback usage. Reserved
+                        // attribute bits and sync encodings are never accepted.
+                        let feedback_attributes_valid = synchronization_type == 0
+                            && !endpoint_attributes_reserved;
+                        let playback_attributes_valid = synchronization_type != 0x03
+                            && !endpoint_attributes_reserved;
+                        if is_input && usage == 0x01 && address_valid && packet_size_valid
+                            && feedback_attributes_valid {
                             if a.feedback_endpoints.iter().any(|(address, _, _)| *address == d[2]) {
                                 a.invalid_endpoint_layout = true;
                                 result.warnings.push(format!(
@@ -355,7 +365,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             } else {
                                 a.feedback_endpoints.push((d[2], packet_size, d[6]));
                             }
-                        } else if !is_input && usage == 0 && address_valid && packet_size_valid {
+                        } else if !is_input && usage == 0 && address_valid && packet_size_valid
+                            && playback_attributes_valid {
                             if a.endpoint_address.is_some() {
                                 a.invalid_endpoint_layout = true;
                                 result.warnings.push(format!(
@@ -368,7 +379,10 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             a.max_packet_size = Some(packet_size);
                             a.interval = Some(d[6]);
                             }
-                        } else if is_input || usage == 0 || !address_valid || !packet_size_valid {
+                        } else {
+                            if (is_input && usage == 0x01) || (!is_input && usage == 0) {
+                                a.invalid_endpoint_layout = true;
+                            }
                             result.warnings.push(format!(
                                 "Ignored invalid isochronous endpoint descriptor at byte {offset}"
                             ));
@@ -699,6 +713,37 @@ mod tests {
         assert_eq!(plan.feedback_max_packet_size, Some(3));
         assert_eq!(plan.feedback_interval, Some(4));
         assert_eq!(plan.synchronization_type, Some(1));
+    }
+
+    #[test]
+    fn rejects_feedback_endpoint_with_nonzero_synchronization_type() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
+            7, 5, 0x81, 0x15, 0x03, 0x00, 1,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+    }
+
+    #[test]
+    fn rejects_reserved_synchronization_type_on_playback_endpoint() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0x81,
+            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
     }
 
     #[test]
