@@ -337,7 +337,12 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
             0x05 => {
                 if let Some(a) = current.as_mut() {
                     a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
-                    if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
+                    if a.subclass == 0x02 && length != 7 && length != 9 {
+                        a.invalid_endpoint_layout = true;
+                        result.warnings.push(format!(
+                            "Invalid AudioStreaming endpoint descriptor length at byte {offset}: expected 7 or 9, got {length}"
+                        ));
+                    } else if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
                         let is_input = d[2] & 0x80 != 0;
                         let usage = (d[3] >> 4) & 0x03;
                         let synchronization_type = (d[3] >> 2) & 0x03;
@@ -714,6 +719,23 @@ mod tests {
         assert_eq!(plan.feedback_max_packet_size, Some(3));
         assert_eq!(plan.feedback_interval, Some(4));
         assert_eq!(plan.synchronization_type, Some(1));
+    }
+
+    #[test]
+    fn rejects_noncanonical_audio_endpoint_descriptor_lengths() {
+        for length in [8usize, 10usize] {
+            let mut descriptors = vec![
+                9, 4, 1, 0, 0, 1, 2, 0, 0,
+                9, 4, 2, 1, 1, 1, 2, 0, 0,
+                7, 0x24, 1, 1, 1, 1, 0,
+                14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            ];
+            descriptors.extend_from_slice(&[length as u8, 5, 0x01, 0x09, 0x00, 0x04, 1, 0, 0x00]);
+            descriptors.resize(descriptors.len() - (9 - length), 0);
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty(), "length={length}");
+            assert!(parsed.warnings.iter().any(|warning| warning.contains("endpoint descriptor length")));
+        }
     }
 
     #[test]
