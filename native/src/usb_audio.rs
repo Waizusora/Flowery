@@ -352,8 +352,9 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                         // attribute bits and sync encodings are never accepted.
                         let feedback_attributes_valid = synchronization_type == 0
                             && !endpoint_attributes_reserved;
-                        let playback_attributes_valid = synchronization_type != 0x03
-                            && !endpoint_attributes_reserved;
+                        // All three defined synchronization types (asynchronous,
+                        // adaptive, synchronous) are valid for a data endpoint.
+                        let playback_attributes_valid = !endpoint_attributes_reserved;
                         if is_input && usage == 0x01 && address_valid && packet_size_valid
                             && feedback_attributes_valid {
                             if a.feedback_endpoints.iter().any(|(address, _, _)| *address == d[2]) {
@@ -732,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_reserved_synchronization_type_on_playback_endpoint() {
+    fn accepts_synchronous_playback_endpoint() {
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
             9, 4, 2, 1, 2, 1, 2, 0, 0,
@@ -743,7 +744,8 @@ mod tests {
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
-        assert!(parsed.formats.is_empty());
+        assert_eq!(parsed.formats.len(), 1);
+        assert_eq!(parsed.formats[0].synchronization_type, Some(3));
     }
 
     #[test]
