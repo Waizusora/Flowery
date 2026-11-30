@@ -57,6 +57,30 @@ real device descriptors across full-speed, high-speed, and SuperSpeed hardware.
 | ALAC 32-bit | Must be confirmed against actual Symphonia decoder output | 4 bytes | Not verified |
 | Other Symphonia codecs / sample formats | Must be measured per codec and bit depth | — | Not verified |
 
+## USB 2.0 isochronous endpoint capacity boundaries
+
+The endpoint capacity helpers distinguish USB Full-Speed and High-Speed
+encodings. Full-Speed isochronous endpoints are limited to 1,023 payload bytes
+per service interval and do not permit transaction-multiplier bits in
+`wMaxPacketSize`. High-Speed endpoints permit up to 1,024 bytes per
+transaction and encode one, two, or three transactions per microframe in bits
+12:11; the reserved multiplier value and reserved upper bits are rejected.
+The service period uses the USB 2.0 exponential `bInterval` encoding, with
+1 ms frame units for Full-Speed and 125 us microframe units for High-Speed.
+Only values 1 through 16 are accepted.
+
+A combined endpoint-capacity validator checks the descriptor-derived interval
+and the maximum payload against the required bytes per service interval.
+Regression tests cover minimum/maximum interval exponents, reserved bits,
+all legal High-Speed transaction multipliers, and exact/over-capacity payloads.
+
+SuperSpeed is not treated as High-Speed. Its isochronous payload budget depends
+on the SuperSpeed Endpoint Companion Descriptor, including
+`wBytesPerInterval`; the USB 2.0 `wMaxPacketSize` calculation alone is
+insufficient. SuperSpeed descriptor parsing and runtime scheduling remain
+unsupported until companion-descriptor parsing and validation are implemented.
+These are host-side arithmetic tests, not physical controller or DAC validation.
+
 ## USB packet payload path
 
 The native worker now routes each decoded PCM chunk through `copy_pcm_into_packet` before submitting the libusb isochronous transfer. The helper validates whole-frame alignment, rejects chunks larger than the remaining packet capacity, and zero-pads a short final packet.
