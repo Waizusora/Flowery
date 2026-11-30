@@ -97,8 +97,11 @@ impl AudioControlInterface {
                 multipliers: multipliers.clone(),
             });
         } else if let Some((inputs, controls)) = self.clock_selectors.get(&entity_id) {
-            if inputs.is_empty() || (controls & 0x03) == 0 {
-                return Err(format!("UAC2 Clock Selector {entity_id} has no usable input control"));
+            // bmControls[1:0] uses the UAC2 two-bit control encoding:
+            // 00 = absent, 01 = present/read-only, 10 = reserved, 11 = present/read-write.
+            // A reserved encoding must not be treated as a usable selector control.
+            if inputs.is_empty() || !matches!(controls & 0x03, 0x01 | 0x03) {
+                return Err(format!("UAC2 Clock Selector {entity_id} has absent or reserved input control"));
             }
             for (index, &input_id) in inputs.iter().enumerate() {
                 selectors.push(Uac2SelectorStep {
@@ -347,7 +350,7 @@ mod tests {
     #[test]
     fn resolves_selector_multiplier_source_chain() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,7,0x05,0]);
         d.extend_from_slice(&[7,0x24,0x0C,11,8,0x05,0]);
         append_playback_terminal(&mut d, 9);
@@ -383,7 +386,7 @@ mod tests {
     #[test]
     fn resolves_multiple_selector_and_multiplier_hops() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,11,0x05,0]);
         d.extend_from_slice(&[7,0x24,0x0C,11,7,0x05,0]);
         append_playback_terminal(&mut d, 9);
@@ -395,9 +398,9 @@ mod tests {
     #[test]
     fn resolves_nested_selector_and_multiplier_entity_order() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,7,0x05,0]);
-        d.extend_from_slice(&[9,0x24,0x0B,12,2,9,8,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,12,2,9,8,1,0]);
         append_playback_terminal(&mut d, 12);
 
         let info = parse_playback_clock_info(&d).unwrap();
@@ -417,6 +420,29 @@ mod tests {
         d.extend_from_slice(&[7,0x24,0x0C,11,10,0x05,0]);
         append_playback_terminal(&mut d, 10);
         assert!(parse_playback_clock_info(&d).unwrap_err().contains("cycle"));
+    }
+
+    #[test]
+    fn rejects_absent_or_reserved_selector_controls() {
+        for controls in [0x00, 0x02] {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
+            append_playback_terminal(&mut d, 9);
+            let error = parse_playback_clock_info(&d).unwrap_err();
+            assert!(error.contains("absent or reserved"), "controls={controls:#04x}: {error}");
+        }
+    }
+
+    #[test]
+    fn accepts_read_only_and_host_programmable_selector_controls() {
+        for controls in [0x01, 0x03] {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
+            append_playback_terminal(&mut d, 9);
+            let info = parse_playback_clock_info(&d).unwrap();
+            assert_eq!(info.clock_paths.len(), 2, "controls={controls:#04x}");
+            assert_eq!(info.clock_paths[0].selectors[0].controls, controls);
+        }
     }
 
     #[test]
