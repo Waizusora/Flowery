@@ -154,8 +154,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     a.feedback_endpoints.iter().find(|(candidate, _, _)| *candidate == address)
                 ),
                 (0x20, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                    candidate & 0x0f == data_address & 0x0f
-                        && (candidate & 0x80) != (data_address & 0x80)
+                    *candidate & 0x0f == data_address & 0x0f
+                        && (*candidate & 0x80) != (data_address & 0x80)
                 ),
                 _ => None,
             };
