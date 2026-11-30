@@ -100,17 +100,35 @@ fn valid_endpoint_address(address: u8, input: bool) -> bool {
 /// feedback endpoint is present, it must be the one named by bSynchAddress.
 /// Adaptive and synchronous data endpoints must not advertise a feedback link.
 fn valid_feedback_association(
+    protocol: u8,
+    data_endpoint_address: Option<u8>,
     synchronization_type: Option<u8>,
     synchronization_address: Option<u8>,
     feedback_endpoints: &[(u8, u16, u8)],
 ) -> bool {
-    match synchronization_type {
-        Some(1) => match synchronization_address {
+    match (protocol, synchronization_type, data_endpoint_address) {
+        // UAC1 uses the 9-byte data endpoint's bSynchAddress field for an
+        // exact endpoint-address association with its 9-byte synch endpoint.
+        (0x00, Some(1), Some(_)) => match synchronization_address {
             Some(address) => feedback_endpoints.len() == 1
                 && feedback_endpoints.iter().filter(|(candidate, _, _)| *candidate == address).count() == 1,
-            None => feedback_endpoints.is_empty(),
+            None => false,
         },
-        Some(0 | 2 | 3) => synchronization_address.is_none() && feedback_endpoints.is_empty(),
+        (0x00, Some(0 | 2 | 3), Some(_)) => {
+            synchronization_address.is_none() && feedback_endpoints.is_empty()
+        }
+        // UAC2 has 7-byte standard endpoint descriptors and no bSynchAddress.
+        // USB 2.0 associates explicit feedback by endpoint-number matching,
+        // with the opposite direction, within the same alternate setting.
+        (0x20, Some(1), Some(data_address)) => {
+            synchronization_address.is_none()
+                && feedback_endpoints.len() == 1
+                && feedback_endpoints[0].0 & 0x0f == data_address & 0x0f
+                && (feedback_endpoints[0].0 & 0x80) != (data_address & 0x80)
+        }
+        (0x20, Some(0 | 2 | 3), Some(_)) => {
+            synchronization_address.is_none() && feedback_endpoints.is_empty()
+        }
         _ => false,
     }
 }
@@ -125,10 +143,22 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
     let finish = |alt: Option<Alternate>, output: &mut UsbAudioParseResult| {
         if let Some(a) = alt {
             let feedback_association_valid = valid_feedback_association(
+                a.protocol,
+                a.endpoint_address,
                 a.synchronization_type,
                 a.synchronization_address,
                 &a.feedback_endpoints,
             );
+            let associated_feedback = match (a.protocol, a.endpoint_address) {
+                (0x00, _) => a.synchronization_address.and_then(|address|
+                    a.feedback_endpoints.iter().find(|(candidate, _, _)| *candidate == address)
+                ),
+                (0x20, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
+                    candidate & 0x0f == data_address & 0x0f
+                        && (candidate & 0x80) != (data_address & 0x80)
+                ),
+                _ => None,
+            };
             if a.subclass == 0x02 && a.endpoint_address.is_some() && !feedback_association_valid {
                 output.warnings.push(format!(
                     "Invalid USB Audio feedback association in interface {} alternate {}",
@@ -162,23 +192,11 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     max_packet_size: a.max_packet_size,
                     interval: a.interval,
                     synchronization_type: a.synchronization_type,
-                    // The data endpoint's bSynchAddress is authoritative. Never
-                    // infer feedback pairing merely from alternate-setting proximity.
-                    feedback_endpoint_address: a.synchronization_address.and_then(|address|
-                        a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                            *candidate == address
-                        ).map(|(candidate, _, _)| *candidate)
-                    ),
-                    feedback_max_packet_size: a.synchronization_address.and_then(|address|
-                        a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                            *candidate == address
-                        ).map(|(_, packet, _)| *packet)
-                    ),
-                    feedback_interval: a.synchronization_address.and_then(|address|
-                        a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                            *candidate == address
-                        ).map(|(_, _, interval)| *interval)
-                    ),
+                    // UAC1 uses bSynchAddress; UAC2 uses USB endpoint-number
+                    // matching. Both associations are resolved within this alternate.
+                    feedback_endpoint_address: associated_feedback.map(|(address, _, _)| *address),
+                    feedback_max_packet_size: associated_feedback.map(|(_, packet, _)| *packet),
+                    feedback_interval: associated_feedback.map(|(_, _, interval)| *interval),
                 });
             }
         }
@@ -371,10 +389,17 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
             0x05 => {
                 if let Some(a) = current.as_mut() {
                     a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
-                    if a.subclass == 0x02 && length != 7 && length != 9 {
+                    let expected_length = match a.protocol {
+                        0x00 => 9,  // UAC1: bRefresh and bSynchAddress are present.
+                        0x20 => 7,  // UAC2: standard USB endpoint descriptor only.
+                        _ => 0,
+                    };
+                    if a.subclass == 0x02 && (expected_length == 0 || length != expected_length) {
                         a.invalid_endpoint_layout = true;
                         result.warnings.push(format!(
-                            "Invalid AudioStreaming endpoint descriptor length at byte {offset}: expected 7 or 9, got {length}"
+                            "Invalid UAC{} AudioStreaming endpoint descriptor length at byte {offset}: expected {}, got {length}",
+                            if a.protocol == 0x00 { "1" } else if a.protocol == 0x20 { "2" } else { "-unknown" },
+                            expected_length
                         ));
                     } else if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
                         let is_input = d[2] & 0x80 != 0;
@@ -390,12 +415,24 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                         // no synchronization type and feedback usage. Reserved
                         // attribute bits and sync encodings are never accepted.
                         let feedback_attributes_valid = synchronization_type == 0
-                            && !endpoint_attributes_reserved;
-                        // All three defined synchronization types (asynchronous,
-                        // adaptive, synchronous) are valid for a data endpoint.
-                        let playback_attributes_valid = !endpoint_attributes_reserved;
-                        if is_input && usage == 0x01 && address_valid && packet_size_valid
-                            && feedback_attributes_valid {
+                            && !endpoint_attributes_reserved
+                            && match a.protocol {
+                                // UAC1 synch endpoints have no usage-type bits;
+                                // bInterval is 1, bRefresh is 1..9, bSynchAddress is 0.
+                                0x00 => usage == 0 && length == 9 && d[6] == 1
+                                    && (1..=9).contains(&d[7]) && d[8] == 0,
+                                // UAC2 explicit feedback endpoints use Usage Type 01.
+                                0x20 => usage == 1 && length == 7,
+                                _ => false,
+                            };
+                        // All three defined synchronization types are valid for
+                        // a data endpoint; UAC1 data endpoints reset bRefresh to zero.
+                        let playback_attributes_valid = !endpoint_attributes_reserved
+                            && (a.protocol != 0x00 || d[7] == 0);
+                        let is_feedback_candidate = is_input
+                            && address_valid && packet_size_valid
+                            && feedback_attributes_valid;
+                        if is_feedback_candidate {
                             if a.feedback_endpoints.iter().any(|(address, _, _)| *address == d[2]) {
                                 a.invalid_endpoint_layout = true;
                                 result.warnings.push(format!(
