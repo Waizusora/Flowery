@@ -98,8 +98,17 @@ individual isochronous packets with a non-success status or a length mismatch.
 The two counters are intentionally independent because a transfer-level
 failure can occur even when packet descriptors do not report packet errors.
 
-Host-side tests cover transfer-status classification. Runtime counter values
-still require observation during physical playback with a USB audio device.
+Every isochronous OUT packet must report exactly its scheduled length. The
+worker does not accept a transfer merely because the sum of actual packet
+lengths equals the sum of requested lengths: each packet occupies a fixed
+buffer region, so an overlength report in one packet cannot repair a short
+neighboring packet. This rule applies regardless of transfer-ring depth.
+Host-side regression coverage includes equal aggregate byte totals with
+per-packet length mismatches and verifies that the transfer is rejected.
+
+Host-side tests cover transfer-status classification and per-packet integrity.
+Runtime counter values still require observation during physical playback
+with a USB audio device.
 
 ## USB packet/recovery regression matrix
 
