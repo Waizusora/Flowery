@@ -59,6 +59,23 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
 }
 
 
+/// Validate an endpoint's descriptor-derived service period and payload budget.
+pub fn validate_isochronous_endpoint_capacity(
+    raw_max_packet_size: u16,
+    b_interval: u8,
+    speed: UsbBusSpeed,
+    required_payload_bytes: u32,
+) -> Result<(u32, u32), String> {
+    let interval_us = isochronous_service_interval_us(b_interval, speed)?;
+    let max_payload = max_isochronous_payload(raw_max_packet_size, speed)?;
+    if required_payload_bytes > max_payload {
+        return Err(format!(
+            "Isochronous endpoint needs {required_payload_bytes} bytes per service interval, but descriptor permits {max_payload}"
+        ));
+    }
+    Ok((interval_us, max_payload))
+}
+
 /// Calculate the endpoint capacity required for one service interval.
 /// Explicit-feedback streams reserve room for the full accepted +10% clock
 /// deviation; measured feedback may reach 844.8 kHz for a 768 kHz nominal stream.
@@ -903,6 +920,51 @@ mod tests {
         assert!(required_isochronous_packet_capacity(999, 2, 2, 1_000, false).is_err());
         assert!(required_isochronous_packet_capacity(768_001, 2, 2, 1_000, false).is_err());
         assert!(required_isochronous_packet_capacity(48_000, 0, 2, 1_000, false).is_err());
+    }
+
+    #[test]
+    fn validates_endpoint_interval_and_packet_capacity_as_one_contract() {
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(0x03ff, 1, UsbBusSpeed::Full, 1023).unwrap(),
+            (1_000, 1023)
+        );
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(0x1400, 1, UsbBusSpeed::High, 3072).unwrap(),
+            (125, 3072)
+        );
+        assert!(validate_isochronous_endpoint_capacity(
+            0x03ff, 1, UsbBusSpeed::Full, 1024
+        ).unwrap_err().contains("descriptor permits 1023"));
+        assert!(validate_isochronous_endpoint_capacity(
+            0x0400, 1, UsbBusSpeed::High, 1025
+        ).unwrap_err().contains("descriptor permits 1024"));
+    }
+
+    #[test]
+    fn rejects_invalid_isochronous_interval_boundaries_for_both_usb2_speeds() {
+        for speed in [UsbBusSpeed::Full, UsbBusSpeed::High] {
+            assert!(isochronous_service_interval_us(0, speed).is_err());
+            assert!(isochronous_service_interval_us(17, speed).is_err());
+            assert!(isochronous_service_interval_us(1, speed).is_ok());
+            assert!(isochronous_service_interval_us(16, speed).is_ok());
+        }
+    }
+
+    #[test]
+    fn validates_high_speed_transaction_multiplier_boundaries() {
+        assert_eq!(max_isochronous_payload(0x0400, UsbBusSpeed::High).unwrap(), 1024);
+        assert_eq!(max_isochronous_payload(0x0c00, UsbBusSpeed::High).unwrap(), 2048);
+        assert_eq!(max_isochronous_payload(0x1400, UsbBusSpeed::High).unwrap(), 3072);
+        assert!(max_isochronous_payload(0x1800, UsbBusSpeed::High).is_err());
+        assert!(max_isochronous_payload(0x2000, UsbBusSpeed::High).is_err());
+    }
+
+    #[test]
+    fn rejects_full_speed_reserved_wmax_packet_size_bits() {
+        for raw in [0x0800, 0x1000, 0x2000, 0x8000, 0xfc00] {
+            assert!(max_isochronous_payload(raw, UsbBusSpeed::Full).is_err(), "raw={raw:#06x}");
+        }
+        assert_eq!(max_isochronous_payload(0x03ff, UsbBusSpeed::Full).unwrap(), 1023);
     }
 
     #[test]
