@@ -215,21 +215,32 @@ pub fn parse_playback_clock_info_for_interface(
                                 ac.input_terminal_type.insert(d[3], u16::from_le_bytes([d[4], d[5]]));
                                 ac.input_terminal_clock.insert(d[3], d[7]);
                             }
-                            0x0A if length >= 8 => {
+                            0x0A => {
+                                if length != 8 {
+                                    return Err(format!("Invalid UAC2 Clock Source descriptor length {length}; expected 8"));
+                                }
                                 if ac.clock_sources.insert(d[3], d[5]).is_some() {
                                     return Err(format!("Duplicate UAC2 Clock Source entity ID {}", d[3]));
                                 }
                             }
-                            0x0B if length >= 7 => {
+                            0x0B => {
+                                if length < 7 {
+                                    return Err(format!("Truncated UAC2 Clock Selector descriptor at byte {offset}"));
+                                }
                                 let count = d[4] as usize;
                                 let controls_index = 5 + count;
-                                if count > 0 && length >= controls_index + 2 {
-                                    if ac.clock_selectors.insert(d[3], (d[5..controls_index].to_vec(), d[controls_index])).is_some() {
-                                        return Err(format!("Duplicate UAC2 Clock Selector entity ID {}", d[3]));
-                                    }
+                                let expected_length = 7 + count;
+                                if count == 0 || length != expected_length {
+                                    return Err(format!("Invalid UAC2 Clock Selector descriptor length {length}; expected {expected_length}"));
+                                }
+                                if ac.clock_selectors.insert(d[3], (d[5..controls_index].to_vec(), d[controls_index])).is_some() {
+                                    return Err(format!("Duplicate UAC2 Clock Selector entity ID {}", d[3]));
                                 }
                             }
-                            0x0C if length >= 7 => {
+                            0x0C => {
+                                if length != 7 {
+                                    return Err(format!("Invalid UAC2 Clock Multiplier descriptor length {length}; expected 7"));
+                                }
                                 if ac.clock_multipliers.insert(d[3], (d[4], d[5])).is_some() {
                                     return Err(format!("Duplicate UAC2 Clock Multiplier entity ID {}", d[3]));
                                 }
@@ -458,6 +469,24 @@ mod tests {
         let mut d = descriptor_prefix();
         d.extend_from_slice(&[9,0x24,0x0C,10,7]);
         assert!(parse_playback_clock_info(&d).is_err());
+    }
+
+    #[test]
+    fn rejects_noncanonical_clock_entity_descriptor_lengths() {
+        let cases: [(&str, &[u8]); 6] = [
+            ("short source", &[7,0x24,0x0A,7,0x03,0x02,0]),
+            ("long source", &[9,0x24,0x0A,7,0x03,0x02,0,0,0]),
+            ("short multiplier", &[6,0x24,0x0C,10,7,0x05]),
+            ("long multiplier", &[8,0x24,0x0C,10,7,0x05,0,0]),
+            ("short selector", &[8,0x24,0x0B,9,2,10,11,1]),
+            ("long selector", &[10,0x24,0x0B,9,2,10,11,1,0,0]),
+        ];
+        for (label, descriptor) in cases {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(descriptor);
+            append_playback_terminal(&mut d, 7);
+            assert!(parse_playback_clock_info(&d).is_err(), "{label}");
+        }
     }
 
     #[test]
