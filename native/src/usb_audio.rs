@@ -457,7 +457,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             a.interval = Some(d[6]);
                             }
                         } else {
-                            if (is_input && usage == 0x01) || (!is_input && usage == 0) {
+                            if is_input || (!is_input && usage == 0) {
                                 a.invalid_endpoint_layout = true;
                             }
                             result.warnings.push(format!(
@@ -637,7 +637,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0, // AudioStreaming alt 1
             7, 0x24, 1, 1, 1, 1, 0, // AS_GENERAL, stereo
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00, // stereo, 16-bit, 44.1/48 kHz
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1, // Iso OUT
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0, // Iso OUT
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.uac_version, Some("UAC1"));
@@ -655,7 +655,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -671,7 +671,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             7, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00,
         ];
         let error = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap_err();
@@ -685,7 +685,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             11, 0x24, 2, 1, 2, 2, 16, 1, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         let plan = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
         assert!(!plan.requires_uac1_sample_rate_control);
@@ -696,7 +696,7 @@ mod tests {
         let descriptors = [
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
-            7, 5, 0x81, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x81, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         assert!(parse_configuration_descriptors(&descriptors).formats.is_empty());
     }
@@ -716,7 +716,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            9, 5, 0x81, 0x01, 0x03, 0x00, 1, 1, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
         let plan = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
@@ -739,7 +739,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
         let plan = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
@@ -761,7 +761,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
         let plan = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
@@ -781,20 +781,20 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 4,
+            9, 5, 0x81, 0x01, 0x03, 0x00, 1, 4, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
         let plan = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
         assert_eq!(plan.endpoint_address, 0x01);
         assert_eq!(plan.feedback_endpoint_address, Some(0x81));
         assert_eq!(plan.feedback_max_packet_size, Some(3));
-        assert_eq!(plan.feedback_interval, Some(4));
+        assert_eq!(plan.feedback_interval, Some(1));
         assert_eq!(plan.synchronization_type, Some(1));
     }
 
     #[test]
     fn rejects_noncanonical_audio_endpoint_descriptor_lengths() {
-        for length in [8usize, 10usize] {
+        for length in [7usize, 8usize, 10usize] {
             let mut descriptors = vec![
                 9, 4, 1, 0, 0, 1, 2, 0, 0,
                 9, 4, 2, 1, 1, 1, 2, 0, 0,
@@ -818,7 +818,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x81, 0x15, 0x03, 0x00, 1,
+            9, 5, 0x81, 0x05, 0x03, 0x00, 1, 1, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -849,7 +849,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x82,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            9, 5, 0x81, 0x01, 0x03, 0x00, 1, 1, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -867,7 +867,7 @@ mod tests {
                 7, 0x24, 1, 1, 1, 1, 0,
                 14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
                 9, 5, 0x01, attributes, 0x00, 0x04, 1, 0, 0x81,
-                7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+                9, 5, 0x81, 0x01, 0x03, 0x00, 1, 1, 0,
             ];
             let parsed = parse_configuration_descriptors(&descriptors);
             assert!(parsed.formats.is_empty(), "attributes={attributes:#04x}");
@@ -882,7 +882,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x00,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            9, 5, 0x81, 0x01, 0x03, 0x00, 1, 1, 0,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
@@ -922,6 +922,51 @@ mod tests {
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
+    
+    fn uac2_async_feedback_descriptors(feedback_address: u8) -> Vec<u8> {
+        vec![
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            9, 4, 1, 1, 2, 1, 2, 0x20, 0,
+            16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 2, 16,
+            7, 5, 0x01, 0x05, 0x00, 0x04, 1,
+            7, 5, feedback_address, 0x11, 0x04, 0x00, 1,
+        ]
+    }
+
+    #[test]
+    fn associates_uac2_explicit_feedback_by_endpoint_number() {
+        let descriptors = uac2_async_feedback_descriptors(0x81);
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, Some(0x81));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan.feedback_endpoint_address, Some(0x81));
+        assert_eq!(plan.feedback_max_packet_size, Some(4));
+        assert_eq!(plan.feedback_interval, Some(1));
+        assert!(plan.requires_uac2_clock_negotiation);
+    }
+
+    #[test]
+    fn rejects_uac2_feedback_with_mismatched_endpoint_number() {
+        let descriptors = uac2_async_feedback_descriptors(0x82);
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|w| w.contains("Invalid USB Audio feedback association")));
+        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 16).is_err());
+    }
+
+    #[test]
+    fn rejects_uac2_duplicate_feedback_candidates_in_one_alternate() {
+        let mut descriptors = uac2_async_feedback_descriptors(0x81);
+        // The interface now advertises one data endpoint and two feedback endpoints.
+        descriptors[9 + 4] = 3;
+        descriptors.extend_from_slice(&[7, 5, 0x82, 0x11, 0x04, 0x00, 1]);
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|w| w.contains("Invalid USB Audio feedback association")));
+    }
+
     #[test]
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {
         let descriptors = [
@@ -948,7 +993,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 3, 0, // wFormatTag = IEEE_FLOAT
             14, 0x24, 2, 1, 2, 4, 32, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, // Sampling-frequency control is advertised
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -985,7 +1030,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 2, 0,
             14, 0x24, 2, 1, 2, 4, 8, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         assert!(plan_pcm_playback_with_format(
             &pcm8_wrong_subslot, 48_000, 2, 8, UsbAudioDataFormat::Pcm8
@@ -996,7 +1041,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 3, 0,
             14, 0x24, 2, 1, 2, 3, 24, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         assert!(plan_pcm_playback_with_format(
             &float_wrong_width, 48_000, 2, 24, UsbAudioDataFormat::IeeeFloat
@@ -1083,9 +1128,9 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
             4, 4, 3, 0,
-            7, 5, 0x02, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x02, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1);
@@ -1107,7 +1152,7 @@ mod tests {
         ] {
             let mut descriptors = prefix.to_vec();
             descriptors.extend_from_slice(&format_descriptor);
-            descriptors.extend_from_slice(&[7, 5, 0x01, 0x01, 0x00, 0x04, 1]);
+            descriptors.extend_from_slice(&[9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0]);
             let parsed = parse_configuration_descriptors(&descriptors);
             assert!(parsed.formats.is_empty());
             assert!(parsed.warnings.iter().any(|warning| warning.contains("UAC1 FORMAT_TYPE_I length")));
@@ -1121,7 +1166,7 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 0, 0x80, 0xbb, 0x00, 0x44, 0xac, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
@@ -1137,7 +1182,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            9, 5, 0x81, 0x01, 0x03, 0x00, 1, 1, 0,
         ];
         assert_eq!(parse_configuration_descriptors(&descriptors).formats.len(), 1);
 
@@ -1154,8 +1199,8 @@ mod tests {
             9, 4, 2, 1, 2, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
-            7, 5, 0x02, 0x01, 0x00, 0x04, 1,
+            9, 5, 0x01, 0x01, 0x00, 0x04, 1, 0, 0,
+            9, 5, 0x02, 0x01, 0x00, 0x04, 1, 0, 0,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
