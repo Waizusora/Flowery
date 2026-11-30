@@ -964,7 +964,7 @@ mod tests {
         ];
         assert_eq!(parse_configuration_descriptors(&descriptors).formats.len(), 1);
 
-        // The interface advertises two endpoints but only one descriptor remains.
+        // The interface advertises one endpoint while two descriptors are present.
         descriptors[13] = 1;
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
