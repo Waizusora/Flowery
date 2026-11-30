@@ -437,6 +437,8 @@ mod tests {
     fn rejects_absent_or_reserved_selector_controls() {
         for controls in [0x00, 0x02] {
             let mut d = descriptor_prefix();
+            d.extend_from_slice(&[8,0x24,0x0A,10,0x03,0x03,0,0]);
+            d.extend_from_slice(&[8,0x24,0x0A,11,0x03,0x03,0,0]);
             d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
             append_playback_terminal(&mut d, 9);
             let error = parse_playback_clock_info(&d).unwrap_err();
@@ -448,6 +450,8 @@ mod tests {
     fn accepts_read_only_and_host_programmable_selector_controls() {
         for controls in [0x01, 0x03] {
             let mut d = descriptor_prefix();
+            d.extend_from_slice(&[8,0x24,0x0A,10,0x03,0x03,0,0]);
+            d.extend_from_slice(&[8,0x24,0x0A,11,0x03,0x03,0,0]);
             d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
             append_playback_terminal(&mut d, 9);
             let info = parse_playback_clock_info(&d).unwrap();
