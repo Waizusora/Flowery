@@ -93,6 +93,28 @@ fn valid_endpoint_address(address: u8, input: bool) -> bool {
         && (address & 0x80 != 0) == input
 }
 
+
+/// Validate the explicit-feedback relationship for the sole playback data endpoint.
+/// Asynchronous endpoints may omit bSynchAddress only when using an implicit
+/// feedback scheme (which the planner currently rejects). If an explicit
+/// feedback endpoint is present, it must be the one named by bSynchAddress.
+/// Adaptive and synchronous data endpoints must not advertise a feedback link.
+fn valid_feedback_association(
+    synchronization_type: Option<u8>,
+    synchronization_address: Option<u8>,
+    feedback_endpoints: &[(u8, u16, u8)],
+) -> bool {
+    match synchronization_type {
+        Some(1) => match synchronization_address {
+            Some(address) => feedback_endpoints.len() == 1
+                && feedback_endpoints.iter().filter(|(candidate, _, _)| *candidate == address).count() == 1,
+            None => feedback_endpoints.is_empty(),
+        },
+        Some(0 | 2 | 3) => synchronization_address.is_none() && feedback_endpoints.is_empty(),
+        _ => false,
+    }
+}
+
 /// Parse a USB configuration descriptor blob returned by UsbDeviceConnection.getRawDescriptors().
 /// Malformed/truncated descriptors stop parsing safely and are reported as warnings.
 pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
@@ -102,9 +124,21 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
 
     let finish = |alt: Option<Alternate>, output: &mut UsbAudioParseResult| {
         if let Some(a) = alt {
+            let feedback_association_valid = valid_feedback_association(
+                a.synchronization_type,
+                a.synchronization_address,
+                &a.feedback_endpoints,
+            );
+            if a.subclass == 0x02 && a.endpoint_address.is_some() && !feedback_association_valid {
+                output.warnings.push(format!(
+                    "Invalid USB Audio feedback association in interface {} alternate {}",
+                    a.interface_number, a.alternate_setting
+                ));
+            }
             if a.subclass == 0x02
                 && !a.invalid_format_descriptor
                 && !a.invalid_endpoint_layout
+                && feedback_association_valid
                 && a.observed_endpoint_count == a.advertised_endpoint_count
                 && a.alternate_setting > 0
                 && a.endpoint_address
@@ -781,8 +815,41 @@ mod tests {
             7, 5, 0x81, 0x11, 0x03, 0x00, 1,
             7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
         ];
-        let error = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap_err();
-        assert!(error.contains("no explicit feedback endpoint"));
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
+    }
+
+    #[test]
+    fn rejects_feedback_endpoint_on_synchronous_or_adaptive_data_endpoint() {
+        for attributes in [0x09u8, 0x0d] {
+            let descriptors = [
+                9, 4, 1, 0, 0, 1, 2, 0, 0,
+                9, 4, 2, 1, 2, 1, 2, 0, 0,
+                7, 0x24, 1, 1, 1, 1, 0,
+                14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+                9, 5, 0x01, attributes, 0x00, 0x04, 1, 0, 0x81,
+                7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+            ];
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty(), "attributes={attributes:#04x}");
+        }
+    }
+
+    #[test]
+    fn rejects_unreferenced_feedback_endpoint() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x00,
+            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
     }
 
     #[test]
