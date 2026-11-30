@@ -759,16 +759,15 @@ mod tests {
     fn accepts_synchronous_playback_endpoint() {
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
-            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
-            9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
-            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+            9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1);
         assert_eq!(parsed.formats[0].synchronization_type, Some(3));
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, None);
     }
 
     #[test]
