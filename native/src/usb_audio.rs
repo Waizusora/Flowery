@@ -60,6 +60,9 @@ struct Alternate {
     alternate_setting: u8,
     protocol: u8,
     subclass: u8,
+    advertised_endpoint_count: u8,
+    observed_endpoint_count: u8,
+    invalid_endpoint_layout: bool,
     channels: Option<u8>,
     subslot_bytes: Option<u8>,
     bit_resolution: Option<u8>,
@@ -101,6 +104,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
         if let Some(a) = alt {
             if a.subclass == 0x02
                 && !a.invalid_format_descriptor
+                && !a.invalid_endpoint_layout
+                && a.observed_endpoint_count == a.advertised_endpoint_count
                 && a.alternate_setting > 0
                 && a.endpoint_address
                     .map(|address| valid_endpoint_address(address, false))
@@ -183,6 +188,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     alternate_setting: d[3],
                     protocol,
                     subclass,
+                    advertised_endpoint_count: d[4],
                     ..Alternate::default()
                 });
             }
@@ -318,12 +324,19 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                 }
             }
             0x05 if length < 7 => {
+                if let Some(a) = current.as_mut() {
+                    a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
+                    if a.subclass == 0x02 {
+                        a.invalid_endpoint_layout = true;
+                    }
+                }
                 result.warnings.push(format!(
                     "Truncated endpoint descriptor at byte {offset}: expected at least 7 bytes, got {length}"
                 ));
             }
             0x05 => {
                 if let Some(a) = current.as_mut() {
+                    a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
                     if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
                         let is_input = d[2] & 0x80 != 0;
                         let usage = (d[3] >> 4) & 0x03;
@@ -333,13 +346,28 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                         // isochronous endpoints at both Full- and High-Speed.
                         let packet_size_valid = packet_size & 0xe000 == 0;
                         if is_input && usage == 0x01 && address_valid && packet_size_valid {
-                            a.feedback_endpoints.push((d[2], packet_size, d[6]));
+                            if a.feedback_endpoints.iter().any(|(address, _, _)| *address == d[2]) {
+                                a.invalid_endpoint_layout = true;
+                                result.warnings.push(format!(
+                                    "Duplicate feedback endpoint address {:#04x} at byte {offset}",
+                                    d[2]
+                                ));
+                            } else {
+                                a.feedback_endpoints.push((d[2], packet_size, d[6]));
+                            }
                         } else if !is_input && usage == 0 && address_valid && packet_size_valid {
+                            if a.endpoint_address.is_some() {
+                                a.invalid_endpoint_layout = true;
+                                result.warnings.push(format!(
+                                    "Multiple playback isochronous OUT endpoints in one alternate at byte {offset}"
+                                ));
+                            } else {
                             a.endpoint_address = Some(d[2]);
                             a.synchronization_type = Some((d[3] >> 2) & 0x03);
                             a.synchronization_address = d.get(8).copied().filter(|address| *address != 0);
                             a.max_packet_size = Some(packet_size);
                             a.interval = Some(d[6]);
+                            }
                         } else if is_input || usage == 0 || !address_valid || !packet_size_valid {
                             result.warnings.push(format!(
                                 "Ignored invalid isochronous endpoint descriptor at byte {offset}"
@@ -924,6 +952,53 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn rejects_interface_endpoint_count_mismatch() {
+        let mut descriptors = vec![
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
+            7, 5, 0x81, 0x11, 0x03, 0x00, 1,
+        ];
+        assert_eq!(parse_configuration_descriptors(&descriptors).formats.len(), 1);
+
+        // The interface advertises two endpoints but only one descriptor remains.
+        descriptors[13] = 1;
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+    }
+
+    #[test]
+    fn rejects_multiple_playback_endpoints_in_one_alternate() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 2, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+            7, 5, 0x02, 0x01, 0x00, 0x04, 1,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Multiple playback")));
+    }
+
+    #[test]
+    fn rejects_truncated_endpoint_descriptor_inside_streaming_alternate() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            6, 5, 0x01, 0x01, 0x00, 0x04,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Truncated endpoint")));
+    }
+
     fn rejects_truncated_uac2_audio_streaming_format_descriptors() {
         let cases = [
             vec![12, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3],
