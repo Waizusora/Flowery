@@ -1097,7 +1097,7 @@ mod tests {
         ];
         for address in [0x00, 0x10, 0x70] {
             let mut descriptors = prefix.to_vec();
-            descriptors.extend_from_slice(&[7, 5, address, 0x01, 0x00, 0x04, 1]);
+            descriptors.extend_from_slice(&[9, 5, address, 0x01, 0x00, 0x04, 1, 0, 0]);
             assert!(parse_configuration_descriptors(&descriptors).formats.is_empty());
         }
     }
@@ -1110,11 +1110,11 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x81,
-            7, 5, 0x91, 0x11, 0x03, 0x00, 1,
+            9, 5, 0x91, 0x01, 0x03, 0x00, 1, 1, 0,
         ];
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
 
-        let feedback_offset = descriptors.len() - 7;
+        let feedback_offset = descriptors.len() - 9;
         descriptors[feedback_offset + 2] = 0x81;
         descriptors[feedback_offset + 4] = 0x03;
         descriptors[feedback_offset + 5] = 0x20;
