@@ -726,6 +726,22 @@ mod tests {
     }
 
     #[test]
+    fn rejects_per_packet_length_mismatch_even_when_transfer_byte_total_matches() {
+        // Equal aggregate bytes do not repair the packet boundaries in the
+        // isochronous buffer: each descriptor owns a fixed payload region.
+        let packets = [
+            IsochronousPacketCompletion { status: 0, actual_length: 10, expected_length: 8 },
+            IsochronousPacketCompletion { status: 0, actual_length: 6, expected_length: 8 },
+        ];
+        assert_eq!(
+            packets.iter().map(|packet| packet.actual_length).sum::<u32>(),
+            packets.iter().map(|packet| packet.expected_length).sum::<u32>(),
+        );
+        let error = validate_isochronous_completion(0, &packets).unwrap_err();
+        assert!(error.contains("packet 0 was short: 10 of 8 bytes"));
+    }
+
+    #[test]
     fn rejects_transfer_and_individual_packet_completion_errors() {
         let packet = [IsochronousPacketCompletion { status: 0, actual_length: 8, expected_length: 8 }];
         assert!(validate_isochronous_completion(5, &packet).unwrap_err().contains("device disconnected"));
