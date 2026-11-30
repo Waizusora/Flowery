@@ -730,8 +730,9 @@ mod tests {
                 7, 0x24, 1, 1, 1, 1, 0,
                 14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             ];
-            descriptors.extend_from_slice(&[length as u8, 5, 0x01, 0x09, 0x00, 0x04, 1, 0, 0x00]);
-            descriptors.resize(descriptors.len() - (9 - length), 0);
+            let mut endpoint = vec![length as u8, 5, 0x01, 0x09, 0x00, 0x04, 1, 0, 0x00];
+            endpoint.resize(length, 0);
+            descriptors.extend_from_slice(&endpoint);
             let parsed = parse_configuration_descriptors(&descriptors);
             assert!(parsed.formats.is_empty(), "length={length}");
             assert!(parsed.warnings.iter().any(|warning| warning.contains("endpoint descriptor length")));
