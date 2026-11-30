@@ -94,22 +94,30 @@ analog output.
 
 ## Asynchronous playback feedback association
 
-- For asynchronous USB Audio OUT endpoints, the parser reads
-  `bSynchAddress` from the standard 9-byte endpoint descriptor. The explicit
-  feedback IN endpoint is accepted only when its endpoint address exactly
-  matches that value and its descriptor is present in the same alternate
-  setting.
+- UAC1 asynchronous OUT uses its 9-byte standard endpoint descriptor's
+  `bSynchAddress`; the referenced IN synch endpoint must have the exact
+  endpoint address and reside in the same alternate. UAC1 data and synch
+  endpoint descriptors are 9 bytes. The synch endpoint uses the UAC1
+  no-synchronization isochronous attributes, `bInterval=1`, a valid
+  `bRefresh` exponent, and zero `bSynchAddress`.
+- UAC2 asynchronous OUT uses 7-byte standard endpoint descriptors and has no
+  `bSynchAddress` field. Its explicit feedback IN endpoint is associated using
+  USB endpoint-number matching (same endpoint number, opposite direction) in
+  the same alternate setting; the feedback endpoint must advertise
+  isochronous, no-synchronization, Feedback usage attributes.
 - The feedback endpoint's address, maximum packet size, and service interval
   are carried into the stream plan only after that association succeeds.
   Merely finding an IN feedback endpoint in the same alternate setting is not
   sufficient.
-- An asynchronous OUT endpoint with no usable `bSynchAddress`, no matching
-  feedback endpoint, or invalid feedback parameters is rejected. Implicit
-  feedback is not implemented and is not advertised as supported.
-- Parser/planner regression tests cover a valid association, a mismatched
-  feedback address, and a legacy 7-byte OUT endpoint descriptor that cannot
-  provide the association. These tests validate descriptor handling, not
-  feedback timing on a physical DAC or host controller.
+- An asynchronous OUT endpoint with no protocol-valid explicit feedback
+  association or invalid feedback parameters is rejected. UAC1 and UAC2
+  association rules are not interchangeable. Implicit feedback is not
+  implemented and is not advertised as supported.
+- Parser/planner regression tests cover UAC1 exact-address association,
+  UAC2 endpoint-number association, mismatched and duplicate feedback
+  candidates, unreferenced feedback, and malformed protocol-specific endpoint
+  lengths. These tests validate descriptor handling, not feedback timing on a
+  physical DAC or host controller.
 
 ## Explicit feedback transfer lifecycle
 
