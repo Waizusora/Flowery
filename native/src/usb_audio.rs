@@ -75,6 +75,7 @@ struct Alternate {
     synchronization_type: Option<u8>,
     synchronization_address: Option<u8>,
     feedback_endpoints: Vec<(u8, u16, u8)>,
+    invalid_format_descriptor: bool,
 }
 
 fn le24(b: &[u8], i: usize) -> Option<u32> {
@@ -99,6 +100,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
     let finish = |alt: Option<Alternate>, output: &mut UsbAudioParseResult| {
         if let Some(a) = alt {
             if a.subclass == 0x02
+                && !a.invalid_format_descriptor
                 && a.alternate_setting > 0
                 && a.endpoint_address
                     .map(|address| valid_endpoint_address(address, false))
@@ -184,11 +186,23 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     ..Alternate::default()
                 });
             }
+            0x24 if length < 3 => {
+                if let Some(a) = current.as_mut() {
+                    if a.subclass == 0x02 {
+                        a.invalid_format_descriptor = true;
+                        result.warnings.push(format!("Truncated AudioStreaming class-specific descriptor at byte {offset}"));
+                    }
+                }
+            }
             0x24 if length >= 3 => {
                 if let Some(a) = current.as_mut() {
                     if a.subclass == 0x02 {
                         match d[2] {
                             // UAC1 AS_GENERAL carries the two-byte wFormatTag.
+                            0x01 if a.protocol == 0x00 && length < 7 => {
+                                a.invalid_format_descriptor = true;
+                                result.warnings.push(format!("Truncated UAC1 AS_GENERAL descriptor at byte {offset}"));
+                            }
                             0x01 if a.protocol == 0x00 && length >= 7 => {
                                 let format_tag = u16::from_le_bytes([d[5], d[6]]);
                                 a.data_format = match format_tag {
@@ -200,31 +214,55 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 a.supported_data_formats = a.data_format.into_iter().collect();
                             }
                             // FORMAT_TYPE_I: format, channels, subframe size, bit resolution, rate count.
+                            0x02 if a.protocol == 0x00 && length < 8 => {
+                                a.invalid_format_descriptor = true;
+                                result.warnings.push(format!("Truncated UAC1 FORMAT_TYPE_I descriptor at byte {offset}"));
+                            }
                             0x02 if a.protocol == 0x00 && length >= 8 => {
                                 a.format_type = Some(d[3]);
                                 a.channels = Some(d[4]);
                                 a.subslot_bytes = Some(d[5]);
                                 a.bit_resolution = Some(d[6]);
                                 let count = d[7] as usize;
-                                if count == 0 && length >= 14 {
+                                let expected_length = if count == 0 { 14 } else {
+                                    8usize.saturating_add(count.saturating_mul(3))
+                                };
+                                if length != expected_length {
+                                    a.invalid_format_descriptor = true;
+                                    result.warnings.push(format!(
+                                        "Invalid UAC1 FORMAT_TYPE_I length at byte {offset}: expected {expected_length}, got {length}"
+                                    ));
+                                } else if count == 0 {
                                     let min = le24(d, 8);
                                     let max = le24(d, 11);
-                                    if let (Some(min), Some(max)) = (min, max) {
-                                        a.continuous_rate_range = Some((min, max));
+                                    match (min, max) {
+                                        (Some(min), Some(max)) if min > 0 && min <= max => {
+                                            a.continuous_rate_range = Some((min, max));
+                                        }
+                                        _ => {
+                                            a.invalid_format_descriptor = true;
+                                            result.warnings.push(format!("Invalid UAC1 continuous sample-rate range at byte {offset}"));
+                                        }
                                     }
                                 } else {
                                     for index in 0..count {
-                                        if let Some(rate) = le24(d, 8 + index * 3) {
-                                            if rate > 0 { a.sample_rates.push(rate); }
-                                        } else {
-                                            result.warnings.push(format!("Truncated UAC1 sample-rate list at byte {offset}"));
-                                            break;
+                                        match le24(d, 8 + index * 3) {
+                                            Some(rate) if rate > 0 => a.sample_rates.push(rate),
+                                            _ => {
+                                                a.invalid_format_descriptor = true;
+                                                result.warnings.push(format!("Invalid UAC1 discrete sample rate at byte {offset}"));
+                                                break;
+                                            }
                                         }
                                     }
                                 }
                             }
                             // UAC2 AS_GENERAL: bmFormats is a 32-bit bitmap at bytes 6..10.
                             // Exactly one supported Type I format bit must be selected.
+                            0x01 if a.protocol == 0x20 && length < 16 => {
+                                a.invalid_format_descriptor = true;
+                                result.warnings.push(format!("Truncated UAC2 AS_GENERAL descriptor at byte {offset}"));
+                            }
                             0x01 if a.protocol == 0x20 && length >= 16 => {
                                 a.channels = Some(d[10]);
                                 let formats = u32::from_le_bytes([d[6], d[7], d[8], d[9]]);
@@ -244,6 +282,10 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 };
                             }
                             // UAC2 FORMAT_TYPE: Type I, subslot size and bit resolution.
+                            0x02 if a.protocol == 0x20 && length < 6 => {
+                                a.invalid_format_descriptor = true;
+                                result.warnings.push(format!("Truncated UAC2 FORMAT_TYPE descriptor at byte {offset}"));
+                            }
                             0x02 if a.protocol == 0x20 && length >= 6 => {
                                 a.format_type = Some(d[3]);
                                 a.subslot_bytes = Some(d[4]);
@@ -844,6 +886,60 @@ mod tests {
         assert_eq!(parsed.formats.len(), 1);
         assert_eq!(parsed.formats[0].endpoint_address, Some(0x01));
         assert!(parsed.warnings.iter().any(|warning| warning.contains("Truncated interface descriptor")));
+    }
+
+
+    #[test]
+    fn rejects_uac1_discrete_rate_list_with_truncated_or_extra_bytes() {
+        let prefix = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+        ];
+        for format_descriptor in [
+            vec![11, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00],
+            vec![17, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00, 0, 0, 0],
+        ] {
+            let mut descriptors = prefix.to_vec();
+            descriptors.extend_from_slice(&format_descriptor);
+            descriptors.extend_from_slice(&[7, 5, 0x01, 0x01, 0x00, 0x04, 1]);
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty());
+            assert!(parsed.warnings.iter().any(|warning| warning.contains("UAC1 FORMAT_TYPE_I length")));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_uac1_continuous_sample_rate_range() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 0, 0x80, 0xbb, 0x00, 0x44, 0xac, 0x00,
+            7, 5, 0x01, 0x01, 0x00, 0x04, 1,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("continuous sample-rate range")));
+    }
+
+    #[test]
+    fn rejects_truncated_uac2_audio_streaming_format_descriptors() {
+        let cases = [
+            vec![12, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3],
+            vec![5, 0x24, 0x02, 1, 4],
+        ];
+        for malformed in cases {
+            let mut descriptors = vec![
+                9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+                9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+            ];
+            descriptors.extend_from_slice(&malformed);
+            descriptors.extend_from_slice(&[7, 5, 0x01, 0x09, 0x00, 0x14, 1]);
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty());
+            assert!(!parsed.warnings.is_empty());
+        }
     }
 
 }
