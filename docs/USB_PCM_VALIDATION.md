@@ -10,20 +10,25 @@ in that alternate. A truncated endpoint descriptor invalidates that alternate.
 A playback alternate must resolve to exactly one isochronous OUT data endpoint;
 duplicate playback OUT endpoints and duplicate feedback endpoint addresses are
 rejected rather than silently overwriting or ambiguously pairing endpoints.
-Feedback association remains governed by the data endpoint's `bSynchAddress`.
-For an explicit feedback endpoint, the parser requires an isochronous IN endpoint
-with synchronization type `00` (no synchronization), feedback usage `01`, and
-zero reserved high attribute bits. An asynchronous OUT endpoint with a nonzero
-`bSynchAddress` must resolve to exactly one feedback endpoint in the same
-alternate; dangling, mismatched, duplicate, or unreferenced feedback endpoints
-invalidate the alternate. Adaptive and synchronous OUT endpoints must have a
-zero `bSynchAddress` and cannot carry an explicit feedback endpoint in that
-alternate. Playback OUT endpoints may use any defined synchronization type
-(asynchronous, adaptive, or synchronous); reserved high attribute bits are
-rejected. AudioStreaming endpoint descriptors must use the 7-byte standard
-form or 9-byte audio extension form. An asynchronous data endpoint without an
-explicit feedback association is rejected by the planner because implicit
-feedback is not implemented.
+Feedback association is protocol-specific. UAC1 AudioStreaming data and
+synch endpoint descriptors use the 9-byte form. For asynchronous OUT, the
+parser requires a nonzero `bSynchAddress` that exactly matches one IN synch
+endpoint address in the same alternate. The UAC1 synch endpoint must be
+isochronous with no synchronization type, zero `bSynchAddress`, `bInterval=1`,
+and `bRefresh` in the defined 1..9 range. UAC1 usage-type bits are reserved
+and must be zero.
+
+UAC2 AudioStreaming data and explicit-feedback endpoint descriptors use the
+7-byte standard form. UAC2 has no `bSynchAddress`; explicit feedback is paired
+using USB endpoint-number matching (same endpoint number, opposite direction)
+within the same alternate. The feedback endpoint must be isochronous, have no
+synchronization type, and use Feedback usage type `01`. Reserved attribute bits
+are rejected. In either protocol, an asynchronous OUT endpoint must resolve to
+exactly one explicit feedback endpoint; dangling, mismatched, duplicate, or
+unreferenced feedback endpoints invalidate the alternate. Adaptive and
+synchronous OUT endpoints cannot carry an explicit feedback endpoint in that
+alternate. Implicit feedback is not implemented and is not advertised as
+supported.
 
 These checks are structural parser validation and do not replace device-level
 descriptor or USB bus-trace verification.
