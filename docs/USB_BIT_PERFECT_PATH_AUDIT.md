@@ -94,25 +94,26 @@ analog output.
 
 ## Asynchronous playback feedback association
 
-- UAC1 asynchronous OUT uses its 9-byte standard endpoint descriptor's
-  `bSynchAddress`; the referenced IN synch endpoint must have the exact
-  endpoint address and reside in the same alternate. UAC1 data and synch
-  endpoint descriptors are 9 bytes. The synch endpoint uses the UAC1
-  no-synchronization isochronous attributes, `bInterval=1`, a valid
-  `bRefresh` exponent, and zero `bSynchAddress`.
+- UAC1 asynchronous OUT uses its 9-byte standard data endpoint descriptor's
+  `bSynchAddress`. The referenced IN synch endpoint must have the exact
+  endpoint address and reside in the same alternate setting. UAC1 data and
+  synch endpoint descriptors are 9 bytes. The synch endpoint uses isochronous
+  transfer type, no synchronization, `bInterval=1`, a `bRefresh` exponent
+  in the defined 1..9 range, and zero `bSynchAddress`. UAC1 usage-type bits
+  are reserved and must be zero.
 - UAC2 asynchronous OUT uses 7-byte standard endpoint descriptors and has no
   `bSynchAddress` field. Its explicit feedback IN endpoint is associated using
   USB endpoint-number matching (same endpoint number, opposite direction) in
-  the same alternate setting; the feedback endpoint must advertise
-  isochronous, no-synchronization, Feedback usage attributes.
-- The feedback endpoint's address, maximum packet size, and service interval
-  are carried into the stream plan only after that association succeeds.
-  Merely finding an IN feedback endpoint in the same alternate setting is not
-  sufficient.
+  the same alternate setting. The feedback endpoint must advertise
+  isochronous transfer, no synchronization, and Feedback usage type `01`.
 - An asynchronous OUT endpoint with no protocol-valid explicit feedback
   association or invalid feedback parameters is rejected. UAC1 and UAC2
   association rules are not interchangeable. Implicit feedback is not
   implemented and is not advertised as supported.
+- The feedback endpoint's address, maximum packet size, and service interval
+  are carried into the stream plan only after that association succeeds.
+  Merely finding an IN feedback endpoint in the same alternate setting is not
+  sufficient.
 - Parser/planner regression tests cover UAC1 exact-address association,
   UAC2 endpoint-number association, mismatched and duplicate feedback
   candidates, unreferenced feedback, and malformed protocol-specific endpoint
