@@ -9,6 +9,24 @@ This document separates byte-exact software evidence from formats and transport 
 - **Not verified:** no end-to-end byte-exact test currently proves the complete path.
 - **Hardware unverified:** no physical DAC validation or USB bus capture has been performed.
 
+## USB Audio descriptor parser hardening
+
+The UAC1/UAC2 AudioStreaming parser fails closed for malformed format
+descriptors. UAC1 Type I discrete-rate descriptors must have exactly
+8 + 3 * bSamFreqType bytes; continuous-rate descriptors must have the
+14-byte form and a non-zero minimum not greater than the maximum. A truncated
+or overlong rate list invalidates that AudioStreaming alternate rather than
+leaving a partially parsed rate set available to the planner.
+
+Truncated UAC1 AS_GENERAL, UAC2 AS_GENERAL, and UAC2 FORMAT_TYPE descriptors
+also invalidate the affected alternate. The parser emits a warning and does
+not expose that alternate as a playback candidate. Regression tests cover
+truncated and overlong UAC1 rate lists, an inverted continuous range, and
+truncated UAC2 format descriptors.
+
+These are deterministic host-side parser tests. They do not replace checking
+real device descriptors across full-speed, high-speed, and SuperSpeed hardware.
+
 ## Format matrix
 
 | Source format | Decoder representation under test | USB subslot | Status |
