@@ -902,7 +902,7 @@ mod tests {
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
-        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("UAC1 AudioStreaming endpoint descriptor length")));
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
