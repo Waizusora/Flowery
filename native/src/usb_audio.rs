@@ -366,6 +366,18 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     }
                 }
             }
+            0x25 if length > 7 => {
+                if let Some(a) = current.as_mut() {
+                    if a.subclass == 0x02 && a.protocol == 0x00
+                        && a.endpoint_address.is_some() && d[2] == 0x01
+                    {
+                        a.invalid_endpoint_layout = true;
+                        result.warnings.push(format!(
+                            "Invalid UAC1 class-specific endpoint descriptor length at byte {offset}: expected 7, got {length}"
+                        ));
+                    }
+                }
+            }
             0x25 => {
                 if let Some(a) = current.as_mut() {
                     if a.subclass == 0x02 && a.protocol == 0x00
@@ -1306,6 +1318,25 @@ mod tests {
             let result = std::panic::catch_unwind(|| parse_configuration_descriptors(&bytes));
             assert!(result.is_ok(), "parser panicked for deterministic malformed input of {length} bytes");
         }
+    }
+
+
+    #[test]
+    fn rejects_oversized_uac1_class_specific_endpoint_descriptor() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0, 0x80, 0xbb, 0,
+            9, 5, 0x01, 0x01, 0, 4, 1, 0, 0,
+            8, 0x25, 0x01, 0x01, 0, 0, 0, 0,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning|
+            warning.contains("Invalid UAC1 class-specific endpoint descriptor length")
+        ));
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
 }
