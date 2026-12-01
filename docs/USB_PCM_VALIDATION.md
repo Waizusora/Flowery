@@ -105,9 +105,10 @@ stable during playback.
 
 UAC1 synch endpoints have a 9-byte descriptor with `bInterval=1` and
 `bRefresh` in the range 1..9. The parser preserves `bRefresh` as the
-feedback update cadence exponent; runtime freshness and timeout calculations
-use `2^bRefresh` milliseconds (2 ms through 512 ms). It must not be
-confused with the endpoint's 1 ms polling interval.
+feedback update cadence exponent; runtime feedback-value freshness uses
+`2^bRefresh` milliseconds (2 ms through 512 ms). Transfer completion
+deadlines and callback cadence diagnostics continue to use the endpoint's
+1 ms polling interval. These are separate clocks and are not interchangeable.
 
 UAC2 explicit feedback endpoints use their 7-byte descriptor's `bInterval`
 instead. Runtime converts that USB 2.0 interval using the detected bus speed:
