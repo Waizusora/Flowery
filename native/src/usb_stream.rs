@@ -1847,6 +1847,7 @@ pub(super) fn start(
     feedback_endpoint: u8,
     feedback_max_packet_size: u16,
     feedback_interval: u8,
+    feedback_interval_mode: u8,
     initial_position_ms: u64,
 ) -> Result<(), String> {
     use crate::usb_isochronous::{max_isochronous_payload, UsbBusSpeed};
@@ -1925,13 +1926,19 @@ pub(super) fn start(
         if u32::from(feedback_max_packet_size) != expected {
             return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
         }
-        if !(1..=16).contains(&feedback_interval) {
-            return Err("Feedback endpoint bInterval must be between 1 and 16".into());
-        }
-        let interval_us = crate::usb_isochronous::isochronous_service_interval_us(feedback_interval, speed)?;
+        let interval_us = match feedback_interval_mode {
+            1 if (1..=9).contains(&feedback_interval) => 1_000u32
+                .checked_shl(u32::from(feedback_interval))
+                .ok_or("UAC1 feedback refresh interval overflow")?,
+            2 if (1..=16).contains(&feedback_interval) =>
+                crate::usb_isochronous::isochronous_service_interval_us(feedback_interval, speed)?,
+            1 => return Err("UAC1 feedback bRefresh must be between 1 and 9".into()),
+            2 => return Err("UAC2 feedback bInterval must be between 1 and 16".into()),
+            _ => return Err("Feedback endpoint interval mode must identify UAC1 refresh or UAC2 polling".into()),
+        };
         (Some(feedback_max_packet_size), Some(interval_us))
     } else {
-        if feedback_max_packet_size != 0 || feedback_interval != 0 {
+        if feedback_max_packet_size != 0 || feedback_interval != 0 || feedback_interval_mode != 0 {
             return Err("Feedback packet size/interval was provided without a feedback endpoint".into());
         }
         (None, None)
