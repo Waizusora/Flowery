@@ -723,12 +723,17 @@ mod tests {
         assert_eq!(plan.feedback_interval, Some(1));
 
         // bInterval is reserved when zero for an isochronous endpoint.
-        let feedback_descriptor_interval_offset = descriptors
-            .windows(7)
-            .position(|d| d[1] == 5 && d[2] == 0x81)
-            .expect("feedback endpoint descriptor")
-            + 6;
-        descriptors[feedback_descriptor_interval_offset] = 0;
+        let feedback_descriptor_offset = descriptors
+            .windows(9)
+            .position(|d| d[0] == 9 && d[1] == 5 && d[2] == 0x81)
+            .expect("UAC1 synch endpoint descriptor");
+        // bRefresh is the feedback update exponent and must be 1..9.
+        descriptors[feedback_descriptor_offset + 7] = 10;
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
+
+        // bInterval remains the mandatory 1 ms endpoint polling interval.
+        descriptors[feedback_descriptor_offset + 7] = 1;
+        descriptors[feedback_descriptor_offset + 6] = 0;
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
