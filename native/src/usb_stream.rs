@@ -1926,10 +1926,7 @@ pub(super) fn start(
     }
     let feedback_endpoint = if feedback_endpoint == 0 { None } else { Some(feedback_endpoint) };
     let (feedback_packet_bytes, feedback_interval_us, feedback_refresh_interval_us) = if feedback_endpoint.is_some() {
-        let expected = match speed { UsbBusSpeed::Full => 3, UsbBusSpeed::High => 4 };
-        if u32::from(feedback_max_packet_size) != expected {
-            return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
-        }
+        crate::usb_isochronous::validate_feedback_packet_size(feedback_max_packet_size, speed)?;
         let (poll_interval_us, refresh_interval_us) = match feedback_interval_mode {
             1 => (
                 crate::usb_isochronous::isochronous_service_interval_us(1, speed)?,
