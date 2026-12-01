@@ -113,11 +113,13 @@ analog output.
 - The feedback endpoint's address, maximum packet size, and protocol-specific
   cadence field are carried into the stream plan only after that association
   succeeds. For UAC1, the parser carries `bRefresh` (1..9), not `bInterval`
-  (which must be 1); runtime freshness/timeout cadence is `2^bRefresh` ms
-  (2..512 ms). For UAC2, `bInterval` is converted with the USB 2.0 service
-  interval encoding and the detected bus speed (Full-Speed frames or High-Speed
-  microframes). The JNI boundary carries an explicit cadence mode so these
-  descriptor fields cannot be interpreted interchangeably.
+  (which must be 1); the feedback-value freshness threshold uses
+  `2^bRefresh` ms (2..512 ms). Transfer completion deadlines and callback
+  cadence diagnostics continue to use the 1 ms endpoint polling interval.
+  UAC2 uses `bInterval` for both polling and freshness, converted with the
+  USB 2.0 service interval encoding and detected bus speed (Full-Speed frames
+  or High-Speed microframes). The JNI boundary carries an explicit cadence
+  mode so these descriptor fields cannot be interpreted interchangeably.
 - Merely finding an IN feedback endpoint in the same alternate setting is not
   sufficient. Regression coverage includes a UAC1 descriptor where `bRefresh=4`
   while `bInterval=1`, plus the UAC1 refresh exponent conversion boundaries.
