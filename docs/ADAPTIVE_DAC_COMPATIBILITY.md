@@ -135,3 +135,29 @@ Remaining work before considering adaptive playback production-ready:
   processing and transport invariants are checked. Hardware/analog output
   cannot be certified by software telemetry alone.
 No CI, log, or text-output files are created by this feature.
+
+
+## UAC1 continuous sample-rate ranges
+
+UAC1 Type I format descriptors may advertise a continuous sample-rate range
+(`bSamFreqType = 0`) instead of a discrete list. Flowery treats that range as
+authoritative only when the selected alternate also advertises endpoint
+sampling-frequency control (`bmAttributes` bit 0 in the class-specific
+endpoint descriptor). Planning then requires a UAC1 endpoint `SET_CUR` for the
+chosen rate; the session reports `rate_authority=descriptor_continuous` and
+`clockConfidence=set_without_readback` after a successful control transfer
+(UAC1 has no standard frequency readback on that path).
+
+Rates outside the advertised continuous range are rejected at planning time.
+Packet scheduling uses the selected integer sample rate and remains independent
+of whether the rate came from a discrete list or a continuous range.
+
+## Feedback association scope
+
+- Asynchronous OUT with a protocol-valid explicit feedback endpoint is supported
+  for UAC1 and UAC2.
+- Adaptive and synchronous OUT endpoints that correctly omit feedback remain
+  eligible; they rely on the host service interval rather than explicit feedback.
+- Asynchronous OUT without a valid explicit feedback association is rejected.
+  Host-only "implicit feedback" for asynchronous endpoints is not implemented
+  and must not be assumed from adaptive/synchronous support.

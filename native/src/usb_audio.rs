@@ -1220,6 +1220,63 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn parses_and_plans_uac1_continuous_sample_rate_range() {
+        // Continuous range 44.1 kHz .. 96 kHz with endpoint sampling-frequency control.
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 0, 0x44, 0xac, 0x00, 0x00, 0x77, 0x01,
+            9, 5, 0x01, 0x01, 0xc0, 0x03, 1, 0, 0,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        assert_eq!(parsed.formats[0].continuous_rate_range, Some((44_100, 96_000)));
+        assert!(parsed.formats[0].sample_rates.is_empty());
+        assert_eq!(parsed.formats[0].uac1_sampling_frequency_control, Some(true));
+
+        let plan_48 = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan_48.sample_rate, 48_000);
+        assert!(plan_48.requires_uac1_sample_rate_control);
+
+        let plan_min = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
+        assert_eq!(plan_min.sample_rate, 44_100);
+
+        let plan_max = plan_pcm_playback(&descriptors, 96_000, 2, 16).unwrap();
+        assert_eq!(plan_max.sample_rate, 96_000);
+    }
+
+    #[test]
+    fn rejects_uac1_continuous_rate_outside_advertised_range() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 0, 0x44, 0xac, 0x00, 0x00, 0x77, 0x01,
+            9, 5, 0x01, 0x01, 0xc0, 0x03, 1, 0, 0,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+        ];
+        assert!(plan_pcm_playback(&descriptors, 32_000, 2, 16).is_err());
+        assert!(plan_pcm_playback(&descriptors, 192_000, 2, 16).is_err());
+    }
+
+    #[test]
+    fn rejects_uac1_continuous_range_without_endpoint_sampling_frequency_control() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 0, 0x44, 0xac, 0x00, 0x00, 0x77, 0x01,
+            9, 5, 0x01, 0x01, 0xc0, 0x03, 1, 0, 0,
+            7, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let error = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap_err();
+        assert!(error.contains("does not advertise sampling-frequency control"));
+    }
+
     #[test]
     fn rejects_invalid_uac1_continuous_sample_rate_range() {
         let descriptors = [
@@ -1234,7 +1291,6 @@ mod tests {
         assert!(parsed.warnings.iter().any(|warning| warning.contains("continuous sample-rate range")));
     }
 
-    #[test]
     #[test]
     fn rejects_interface_endpoint_count_mismatch() {
         let mut descriptors = vec![
