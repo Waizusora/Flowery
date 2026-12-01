@@ -256,12 +256,14 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                 if let Some(a) = current.as_mut() {
                     if a.subclass == 0x02 {
                         match d[2] {
-                            // UAC1 AS_GENERAL carries the two-byte wFormatTag.
-                            0x01 if a.protocol == 0x00 && length < 7 => {
+                            // UAC1 AS_GENERAL has a fixed 7-byte layout.
+                            0x01 if a.protocol == 0x00 && length != 7 => {
                                 a.invalid_format_descriptor = true;
-                                result.warnings.push(format!("Truncated UAC1 AS_GENERAL descriptor at byte {offset}"));
+                                result.warnings.push(format!(
+                                    "Invalid UAC1 AS_GENERAL descriptor length at byte {offset}: expected 7, got {length}"
+                                ));
                             }
-                            0x01 if a.protocol == 0x00 && length >= 7 => {
+                            0x01 if a.protocol == 0x00 && length == 7 => {
                                 let format_tag = u16::from_le_bytes([d[5], d[6]]);
                                 a.data_format = match format_tag {
                                     0x0001 => Some(UsbAudioDataFormat::Pcm),
@@ -317,11 +319,13 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             }
                             // UAC2 AS_GENERAL: bmFormats is a 32-bit bitmap at bytes 6..10.
                             // Exactly one supported Type I format bit must be selected.
-                            0x01 if a.protocol == 0x20 && length < 16 => {
+                            0x01 if a.protocol == 0x20 && length != 16 => {
                                 a.invalid_format_descriptor = true;
-                                result.warnings.push(format!("Truncated UAC2 AS_GENERAL descriptor at byte {offset}"));
+                                result.warnings.push(format!(
+                                    "Invalid UAC2 AS_GENERAL descriptor length at byte {offset}: expected 16, got {length}"
+                                ));
                             }
-                            0x01 if a.protocol == 0x20 && length >= 16 => {
+                            0x01 if a.protocol == 0x20 && length == 16 => {
                                 a.channels = Some(d[10]);
                                 let formats = u32::from_le_bytes([d[6], d[7], d[8], d[9]]);
                                 a.supported_data_formats = [
@@ -340,11 +344,13 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 };
                             }
                             // UAC2 FORMAT_TYPE: Type I, subslot size and bit resolution.
-                            0x02 if a.protocol == 0x20 && length < 6 => {
+                            0x02 if a.protocol == 0x20 && length != 6 => {
                                 a.invalid_format_descriptor = true;
-                                result.warnings.push(format!("Truncated UAC2 FORMAT_TYPE descriptor at byte {offset}"));
+                                result.warnings.push(format!(
+                                    "Invalid UAC2 FORMAT_TYPE descriptor length at byte {offset}: expected 6, got {length}"
+                                ));
                             }
-                            0x02 if a.protocol == 0x20 && length >= 6 => {
+                            0x02 if a.protocol == 0x20 && length == 6 => {
                                 a.format_type = Some(d[3]);
                                 a.subslot_bytes = Some(d[4]);
                                 a.bit_resolution = Some(d[5]);
@@ -769,6 +775,43 @@ mod tests {
             + 6;
         descriptors[playback_interval_offset] = 0;
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
+    }
+
+    #[test]
+    fn rejects_overlong_fixed_length_uac1_and_uac2_format_descriptors() {
+        let uac1 = vec![
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x09, 0x00, 0x04, 1, 0, 0,
+        ];
+        let mut overlong_uac1_as_general = uac1.clone();
+        overlong_uac1_as_general.splice(25..25, [0]);
+        overlong_uac1_as_general[18] = 8;
+
+        let mut overlong_uac2_as_general = uac2_async_feedback_descriptors(0x81);
+        overlong_uac2_as_general.splice(34..34, [0]);
+        overlong_uac2_as_general[18] = 17;
+
+        let mut overlong_uac2_format_type = uac2_async_feedback_descriptors(0x81);
+        overlong_uac2_format_type.splice(40..40, [0]);
+        overlong_uac2_format_type[34] = 7;
+
+        for (name, descriptors, expected_warning) in [
+            ("UAC1 AS_GENERAL", overlong_uac1_as_general, "UAC1 AS_GENERAL descriptor length"),
+            ("UAC2 AS_GENERAL", overlong_uac2_as_general, "UAC2 AS_GENERAL descriptor length"),
+            ("UAC2 FORMAT_TYPE", overlong_uac2_format_type, "UAC2 FORMAT_TYPE descriptor length"),
+        ] {
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty(), "{name}");
+            assert!(
+                parsed.warnings.iter().any(|warning| warning.contains(expected_warning)),
+                "{name}: {:?}",
+                parsed.warnings
+            );
+            assert!(plan_pcm_playback(&descriptors, 48_000, 2, 16).is_err(), "{name}");
+        }
     }
 
     #[test]
