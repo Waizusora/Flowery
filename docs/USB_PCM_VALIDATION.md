@@ -62,6 +62,16 @@ truncated UAC2 format descriptors.
 These are deterministic host-side parser tests. They do not replace checking
 real device descriptors across full-speed, high-speed, and SuperSpeed hardware.
 
+### Fixed-length AudioStreaming format descriptors
+
+The parser requires the canonical fixed lengths for UAC1 AS_GENERAL (7 bytes),
+UAC2 AS_GENERAL (16 bytes), and UAC2 FORMAT_TYPE (6 bytes). Both truncated and
+overlong instances invalidate the affected alternate; trailing bytes are not
+silently ignored as though the descriptor were canonical. Regression coverage
+checks each overlong form and verifies that neither parsing nor PCM planning
+exposes it as a playback candidate. This is descriptor hardening only and does
+not replace inspection of descriptors emitted by physical DACs.
+
 ## UAC2 clock topology descriptor validation
 
 The UAC2 clock-entity parser resolves the playback terminal's clock link through
