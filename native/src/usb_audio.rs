@@ -440,7 +440,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                     d[2]
                                 ));
                             } else {
-                                a.feedback_endpoints.push((d[2], packet_size, d[6]));
+                                a.feedback_endpoints.push((d[2], packet_size, if a.protocol == 0x00 { d[7] } else { d[6] }));
                             }
                         } else if !is_input && usage == 0 && address_valid && packet_size_valid
                             && playback_attributes_valid {
@@ -575,7 +575,7 @@ pub fn plan_pcm_playback_with_format(
                     if valid_endpoint_address(address, true)
                         && packet_bytes > 0
                         && packet_bytes & 0xe000 == 0
-                        && (1..=16).contains(&feedback_interval)
+                        && (if format.protocol == 0x00 { (1..=9).contains(&feedback_interval) } else { (1..=16).contains(&feedback_interval) })
             );
             if !feedback_is_valid {
                 missing_async_feedback = true;
