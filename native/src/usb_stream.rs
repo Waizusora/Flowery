@@ -1927,9 +1927,7 @@ pub(super) fn start(
             return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
         }
         let interval_us = match feedback_interval_mode {
-            1 if (1..=9).contains(&feedback_interval) => 1_000u32
-                .checked_shl(u32::from(feedback_interval))
-                .ok_or("UAC1 feedback refresh interval overflow")?,
+            1 => crate::usb_isochronous::uac1_feedback_refresh_interval_us(feedback_interval)?,
             2 if (1..=16).contains(&feedback_interval) =>
                 crate::usb_isochronous::isochronous_service_interval_us(feedback_interval, speed)?,
             1 => return Err("UAC1 feedback bRefresh must be between 1 and 9".into()),
