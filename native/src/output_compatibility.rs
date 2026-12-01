@@ -79,6 +79,11 @@ pub struct OutputCompatibilityPlan {
     pub interface_number: Option<u8>,
     pub alternate_setting: Option<u8>,
     pub endpoint_address: Option<u8>,
+    /// Where the selected sample rate is authoritative before clock negotiation.
+    /// `descriptor_discrete` / `descriptor_continuous` for UAC1 lists or ranges;
+    /// `provisional_uac2_clock` when UAC2 AudioStreaming omits rates and the
+    /// Clock Source GET_RANGE must confirm the rate at startup.
+    pub rate_authority: Option<&'static str>,
     pub warnings: Vec<String>,
     pub error: Option<String>,
 }
@@ -107,6 +112,7 @@ impl OutputCompatibilityPlan {
             interface_number: None,
             alternate_setting: None,
             endpoint_address: None,
+            rate_authority: None,
             warnings: Vec::new(),
             error: Some(error.into()),
         }
@@ -267,7 +273,24 @@ fn plan_from_usb_formats(
         && !requires_sample_format_conversion
         && format.channels == Some(source.channels);
 
+    let rate_authority: &'static str = if format.protocol == 0x20
+        && format.sample_rates.is_empty()
+        && format.continuous_rate_range.is_none()
+    {
+        "provisional_uac2_clock"
+    } else if format.continuous_rate_range.is_some() && !format.sample_rates.contains(&output_rate) {
+        "descriptor_continuous"
+    } else {
+        "descriptor_discrete"
+    };
+
     let mut warnings = parser_warnings;
+    if rate_authority == "provisional_uac2_clock" {
+        warnings.push(
+            "UAC2 sample rate is provisional until Clock Source GET_RANGE confirms it during startup"
+                .into(),
+        );
+    }
     if requires_resampling {
         warnings.push("High-quality sample-rate conversion is required before USB packing".into());
     }
@@ -308,6 +331,7 @@ fn plan_from_usb_formats(
         interface_number: Some(format.interface_number),
         alternate_setting: Some(format.alternate_setting),
         endpoint_address: format.endpoint_address,
+        rate_authority: Some(rate_authority),
         warnings,
         error: None,
     }

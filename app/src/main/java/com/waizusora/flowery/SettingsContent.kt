@@ -379,11 +379,34 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val clockMode = usbStatus?.optString("clockNegotiationMode").orEmpty()
             val clockCompleted = usbBoolean("clockNegotiationCompleted") == true
             val clockVerified = usbBoolean("clockRateVerified") == true
-            val clockLabel = when {
-                !clockCompleted -> "Negotiation incomplete"
-                clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
-                clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
-                else -> "Negotiated · verification unavailable"
+            val clockConfidence = usbStatus?.optString("clockConfidence").orEmpty()
+            val uacVersion = usbStatus?.optString("uacVersion").orEmpty().ifBlank {
+                when {
+                    clockMode.startsWith("UAC2") -> "UAC2"
+                    clockMode.startsWith("UAC1") -> "UAC1"
+                    else -> ""
+                }
+            }
+            val rateConfirmation = usbStatus?.optString("rateConfirmation").orEmpty()
+            val rateAuthority = usbStatus?.optString("rateAuthority").orEmpty()
+            val requiredClockHz = usbNumber("requiredClockRateHz")?.toLong()
+            val negotiatedClockHz = usbNumber("negotiatedClockRateHz")?.toLong()
+            val transportConfidence = usbStatus?.optString("transportConfidence").orEmpty()
+            val feedbackConfidence = usbStatus?.optString("feedbackConfidence").orEmpty()
+            val interfaceNumber = usbNumber("interfaceNumber")?.toInt()
+            val alternateSetting = usbNumber("alternateSetting")?.toInt()
+            val clockLabel = when (clockConfidence) {
+                "verified" -> "UAC2 · GET_CUR / SET_CUR verified"
+                "read_only_matched" -> "UAC2 · read-only source matched GET_RANGE"
+                "set_without_readback" -> "UAC1 · SET_CUR, readback unavailable"
+                "descriptor_fixed" -> "UAC1 · fixed rate from descriptor"
+                "incomplete" -> "Negotiation incomplete"
+                else -> when {
+                    !clockCompleted -> "Negotiation incomplete"
+                    clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
+                    clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
+                    else -> "Negotiated · verification unavailable"
+                }
             }
             val feedbackConfigured = usbBoolean("feedbackEndpointConfigured") == true
             val feedbackStale = usbBoolean("feedbackStale") != false
@@ -392,6 +415,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val feedbackAge = usbNumber("feedbackAgeMs")
             val feedbackCount = usbNumber("feedbackSampleCount")?.toLong()
             val feedbackRejected = usbNumber("feedbackRejectedSamples")?.toLong()
+            val statusBitPerfect = usbBoolean("bitPerfectCandidate")
+            val effectiveBitPerfect = statusBitPerfect ?: outputBitPerfectCandidate
             Text(
                 if (active) "PLAYBACK ACTIVE" else "NO ACTIVE PLAYBACK",
                 color = if (active) MaterialTheme.colorScheme.primary else muted,
@@ -427,13 +452,68 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 AudioInfoRow("Output bit depth", outputBitDepth.takeIf { active && it > 0 }?.let { "$it-bit" } ?: "—", color, muted)
                 AudioInfoRow("Output format", outputPcmFormat.takeIf { active && it.isNotBlank() } ?: "—", color, muted)
                 if (usbDirect) {
-                    AudioInfoRow("USB Audio Class", when {
-                        clockMode.startsWith("UAC2") -> "UAC2"
-                        clockMode.startsWith("UAC1") -> "UAC1"
-                        else -> "—"
-                    }, color, muted)
+                    AudioInfoRow("USB Audio Class", uacVersion.ifBlank { "—" }, color, muted)
+                    AudioInfoRow(
+                        "Streaming alternate",
+                        if (interfaceNumber != null && alternateSetting != null) {
+                            "Interface $interfaceNumber · alternate $alternateSetting"
+                        } else "—",
+                        color, muted
+                    )
                     AudioInfoRow("Clock negotiation", clockLabel, color, muted)
+                    AudioInfoRow(
+                        "Clock confidence",
+                        when (clockConfidence) {
+                            "verified" -> "Verified"
+                            "read_only_matched" -> "Read-only matched"
+                            "set_without_readback" -> "Set without readback"
+                            "descriptor_fixed" -> "Descriptor fixed"
+                            "incomplete" -> "Incomplete"
+                            else -> clockConfidence.ifBlank { "—" }
+                        },
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Required clock rate",
+                        requiredClockHz?.let { "$it Hz" } ?: "—",
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Negotiated clock rate",
+                        negotiatedClockHz?.let { "$it Hz" } ?: "—",
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Rate confirmation",
+                        when (rateConfirmation) {
+                            "confirmed" -> "Confirmed"
+                            "set_without_readback" -> "Set without readback"
+                            "pending" -> "Pending"
+                            "unconfirmed" -> "Unconfirmed"
+                            else -> rateConfirmation.ifBlank { "—" }
+                        } + if (rateAuthority.isNotBlank()) " · $rateAuthority" else "",
+                        color, muted
+                    )
                     AudioInfoRow("Feedback endpoint", if (feedbackConfigured) "Configured" else "Not configured", color, muted)
+                    AudioInfoRow(
+                        "Feedback confidence",
+                        when (feedbackConfidence) {
+                            "locked" -> "Locked"
+                            "acquiring" -> "Acquiring"
+                            "stale" -> "Stale"
+                            "not_configured" -> "Not configured"
+                            "failed" -> "Failed"
+                            else -> feedbackConfidence.ifBlank {
+                                when {
+                                    !feedbackConfigured -> "Not configured"
+                                    feedbackCount == null || feedbackCount == 0L -> "Acquiring"
+                                    feedbackStale -> "Stale"
+                                    else -> "Locked"
+                                }
+                            }
+                        },
+                        color, muted
+                    )
                     AudioInfoRow("Feedback estimate", feedbackEstimate?.let { "%.3f Hz".format(java.util.Locale.ROOT, it) } ?: "No sample", color, muted)
                     AudioInfoRow("Last feedback observation", feedbackObserved?.let { "%.3f Hz".format(java.util.Locale.ROOT, it) } ?: "—", color, muted)
                     AudioInfoRow("Feedback telemetry", when {
@@ -443,17 +523,28 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         else -> "Fresh · " + (feedbackAge?.toLong() ?: 0L) + " ms old"
                     }, color, muted)
                     AudioInfoRow("Feedback samples", "${feedbackCount ?: 0} accepted · ${feedbackRejected ?: 0} rejected", color, muted)
+                    AudioInfoRow(
+                        "Transport confidence",
+                        when (transportConfidence) {
+                            "high" -> "High"
+                            "medium" -> "Medium"
+                            "low" -> "Low"
+                            "incomplete" -> "Incomplete"
+                            else -> transportConfidence.ifBlank { "—" }
+                        },
+                        color, muted
+                    )
                     AudioInfoRow("Transfer type", "— · not exposed", color, muted)
                     AudioInfoRow(
                         "Bit-perfect",
-                        if (outputBitPerfectCandidate) "Candidate · not verified" else "Not bit-perfect",
+                        if (effectiveBitPerfect) "Candidate · not verified" else "Not bit-perfect",
                         color, muted
                     )
                 }
             }
             Text(
                 if (usbDirect) {
-                    "Feedback observations describe the USB feedback endpoint, not the negotiated clock or analog output rate. UAC2 clock verification uses GET_CUR / SET_CUR; UAC1 SET_CUR has no readback here. Transfer type is not exposed. Bit-perfect is only a candidate until end-to-end verification."
+                    "Clock confidence and negotiated rate are separate from the selected output tuple. Feedback observations describe the explicit-feedback endpoint only. UAC2 rates remain provisional until clock negotiation confirms them. Bit-perfect stays a software candidate until end-to-end hardware verification."
                 } else {
                     "Values marked — are not exposed by the active AAudio telemetry. AAudio uses Android-managed audio output; bit-perfect assessment is not part of this route."
                 },
