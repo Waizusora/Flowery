@@ -1245,4 +1245,67 @@ mod tests {
         }
     }
 
+    #[test]
+    fn descriptor_parser_never_panics_for_every_prefix_of_valid_uac1_and_uac2_blobs() {
+        let fixtures: [&[u8]; 2] = [
+            &[
+                9, 4, 1, 0, 0, 1, 1, 0, 0,
+                9, 4, 2, 1, 1, 1, 2, 0, 0,
+                7, 0x24, 1, 1, 1, 1, 0,
+                14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0, 0x80, 0xbb, 0,
+                9, 5, 0x01, 0x01, 0, 4, 1, 0, 0,
+            ],
+            &[
+                9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+                9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+                16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+                6, 0x24, 2, 1, 4, 24,
+                7, 5, 0x01, 0x09, 0, 0x14, 1,
+            ],
+        ];
+
+        for fixture in fixtures {
+            for end in 0..=fixture.len() {
+                let result = std::panic::catch_unwind(|| parse_configuration_descriptors(&fixture[..end]));
+                assert!(result.is_ok(), "parser panicked for descriptor prefix ending at {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn descriptor_parser_never_panics_when_descriptor_lengths_are_corrupted() {
+        let fixture = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0, 0x80, 0xbb, 0,
+            9, 5, 0x01, 0x01, 0, 4, 1, 0, 0,
+        ];
+
+        for offset in (0..fixture.len()).step_by(1) {
+            for invalid_length in [0u8, 1, 2, 255] {
+                let mut corrupted = fixture;
+                corrupted[offset] = invalid_length;
+                let result = std::panic::catch_unwind(|| parse_configuration_descriptors(&corrupted));
+                assert!(result.is_ok(), "parser panicked at byte {offset} with length {invalid_length}");
+            }
+        }
+    }
+
+    #[test]
+    fn descriptor_parser_never_panics_on_deterministic_malformed_byte_sequences() {
+        let mut state = 0x6d2b_79f5u32;
+        for length in 0..=256usize {
+            let mut bytes = Vec::with_capacity(length);
+            for _ in 0..length {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                bytes.push((state >> 24) as u8);
+            }
+            let result = std::panic::catch_unwind(|| parse_configuration_descriptors(&bytes));
+            assert!(result.is_ok(), "parser panicked for deterministic malformed input of {length} bytes");
+        }
+    }
+
 }
