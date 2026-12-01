@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(plan.endpoint_address, 0x01);
         assert_eq!(plan.feedback_endpoint_address, Some(0x81));
         assert_eq!(plan.feedback_max_packet_size, Some(3));
-        assert_eq!(plan.feedback_interval, Some(1));
+        assert_eq!(plan.feedback_interval, Some(4)); // UAC1 bRefresh, distinct from bInterval=1.
         assert_eq!(plan.synchronization_type, Some(1));
     }
 
