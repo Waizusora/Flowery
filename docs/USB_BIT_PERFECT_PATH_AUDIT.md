@@ -304,3 +304,14 @@ certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
 payload comparison, negotiated-clock observation, and Android host-controller
 stress testing remain outstanding. SuperSpeed and implicit feedback remain
 unsupported and must continue to fail closed.
+
+
+## Stage 36 descriptor parser hardening
+
+The descriptor parser is covered by prefix-truncation checks for UAC1 and UAC2
+fixtures, malformed descriptor-length mutations, and deterministic malformed
+byte sequences. The parser must return a result or warning without panicking.
+UAC1 AudioStreaming class-specific endpoint descriptors (EP_GENERAL) are
+required to use their canonical seven-byte length; oversized descriptors are
+rejected instead of being partially interpreted. These are host-side software
+regressions and do not replace testing against physical DAC descriptors.
