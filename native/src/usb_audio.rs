@@ -746,8 +746,8 @@ mod tests {
         assert_eq!(plan.interval, 1);
 
         let playback_interval_offset = descriptors
-            .windows(7)
-            .position(|d| d[0] == 7 && d[1] == 5 && d[2] == 0x01)
+            .windows(9)
+            .position(|d| d[0] == 9 && d[1] == 5 && d[2] == 0x01)
             .expect("playback endpoint descriptor")
             + 6;
         descriptors[playback_interval_offset] = 0;
