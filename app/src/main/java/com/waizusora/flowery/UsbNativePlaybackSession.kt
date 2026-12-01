@@ -134,6 +134,7 @@ internal class UsbNativePlaybackSession private constructor(
     private val feedbackEndpoint: Int,
     private val feedbackMaxPacketSize: Int,
     private val feedbackInterval: Int,
+    private val feedbackIntervalMode: Int,
     private val uac1SampleRateControlAdvertised: Boolean,
     private val uac2ControlInterface: Int?,
     private val uac2ClockSourceEntity: Int?,
@@ -217,7 +218,7 @@ internal class UsbNativePlaybackSession private constructor(
                 usb.startPlayback(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
-                    feedbackMaxPacketSize, feedbackInterval, initialPositionMs
+                    feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
                 )
             },
             rollbackClock = { usb.rollbackClockNegotiation() },
@@ -716,7 +717,7 @@ internal class UsbNativePlaybackSession private constructor(
                     endpoint !in 1..127 || packet <= 0 || interval !in 1..16 ||
                     subslot !in 1..4 || bits != outputBits || subslot != outputSubslot ||
                     planDataFormat != expectedDataFormat ||
-                    (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4 || feedbackInterval !in 1..16)) ||
+                    (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4 || (if (isUac2) feedbackInterval !in 1..16 else feedbackInterval !in 1..9))) ||
                     (feedbackEndpoint == 0 && (feedbackPacket != 0 || feedbackInterval != 0)) ||
                     invalidUac2ClockPlan
                 ) {
@@ -760,6 +761,7 @@ internal class UsbNativePlaybackSession private constructor(
                     UsbNativePlaybackSession(
                         native, decoderHandle, outputRate, endpoint, packet,
                         interval, channels, bits, subslot, outputDataFormat, feedbackEndpoint, feedbackPacket, feedbackInterval,
+                        if (feedbackEndpoint == 0) 0 else if (isUac2) 2 else 1,
                         uac1SampleRateControlAdvertised,
                         if (isUac2) clockControlInterface else null,
                         if (isUac2) clockSourceEntity else null,
