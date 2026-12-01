@@ -668,6 +668,7 @@ struct StreamConfig {
     feedback_endpoint: Option<u8>,
     feedback_packet_bytes: Option<u16>,
     feedback_interval_us: Option<u32>,
+    feedback_refresh_interval_us: Option<u32>,
     feedback_speed: FeedbackBusSpeed,
 }
 
@@ -1261,6 +1262,9 @@ fn run_worker(
             let audio_timed_out = slots.iter().any(|slot| {
                 slot.submitted_at.map(|submitted| submitted.elapsed() > TRANSFER_COMPLETION_TIMEOUT).unwrap_or(false)
             });
+            // Transfer completion follows endpoint polling cadence. UAC1's
+            // bRefresh controls how often the feedback value is refreshed,
+            // not how often the host polls the synch endpoint.
             let feedback_timeout = config.feedback_interval_us
                 .map(crate::usb_feedback::feedback_completion_timeout)
                 .unwrap_or(TRANSFER_COMPLETION_TIMEOUT);
@@ -1277,7 +1281,7 @@ fn run_worker(
             let clock_stale = feedback_rate_hz.is_some()
                 && crate::usb_feedback::feedback_clock_is_stale(
                     last_feedback_at.map(|received| received.elapsed()),
-                    config.feedback_interval_us
+                    config.feedback_refresh_interval_us
                         .map(crate::usb_feedback::feedback_clock_stale_timeout)
                         .unwrap_or(FEEDBACK_CLOCK_STALE_TIMEOUT),
                 );
@@ -1921,25 +1925,30 @@ pub(super) fn start(
         return Err("USB feedback endpoint must be a non-zero IN endpoint".into());
     }
     let feedback_endpoint = if feedback_endpoint == 0 { None } else { Some(feedback_endpoint) };
-    let (feedback_packet_bytes, feedback_interval_us) = if feedback_endpoint.is_some() {
+    let (feedback_packet_bytes, feedback_interval_us, feedback_refresh_interval_us) = if feedback_endpoint.is_some() {
         let expected = match speed { UsbBusSpeed::Full => 3, UsbBusSpeed::High => 4 };
         if u32::from(feedback_max_packet_size) != expected {
             return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
         }
-        let interval_us = match feedback_interval_mode {
-            1 => crate::usb_isochronous::uac1_feedback_refresh_interval_us(feedback_interval)?,
-            2 if (1..=16).contains(&feedback_interval) =>
-                crate::usb_isochronous::isochronous_service_interval_us(feedback_interval, speed)?,
-            1 => return Err("UAC1 feedback bRefresh must be between 1 and 9".into()),
+        let (poll_interval_us, refresh_interval_us) = match feedback_interval_mode {
+            1 => (
+                crate::usb_isochronous::isochronous_service_interval_us(1, speed)?,
+                crate::usb_isochronous::uac1_feedback_refresh_interval_us(feedback_interval)?,
+            ),
+            2 if (1..=16).contains(&feedback_interval) => {
+                let interval_us =
+                    crate::usb_isochronous::isochronous_service_interval_us(feedback_interval, speed)?;
+                (interval_us, interval_us)
+            }
             2 => return Err("UAC2 feedback bInterval must be between 1 and 16".into()),
             _ => return Err("Feedback endpoint interval mode must identify UAC1 refresh or UAC2 polling".into()),
         };
-        (Some(feedback_max_packet_size), Some(interval_us))
+        (Some(feedback_max_packet_size), Some(poll_interval_us), Some(refresh_interval_us))
     } else {
         if feedback_max_packet_size != 0 || feedback_interval != 0 || feedback_interval_mode != 0 {
             return Err("Feedback packet size/interval was provided without a feedback endpoint".into());
         }
-        (None, None)
+        (None, None, None)
     };
     let required_packet_bytes = crate::usb_isochronous::required_isochronous_packet_capacity(
         sample_rate,
@@ -1956,7 +1965,7 @@ pub(super) fn start(
     let config = StreamConfig {
         endpoint, sample_rate, channels, valid_bits, subslot_bytes, data_format,
         max_packet_bytes, interval_us, feedback_endpoint, feedback_packet_bytes,
-        feedback_interval_us,
+        feedback_interval_us, feedback_refresh_interval_us,
         feedback_speed: match speed {
             UsbBusSpeed::Full => FeedbackBusSpeed::Full,
             UsbBusSpeed::High => FeedbackBusSpeed::High,
