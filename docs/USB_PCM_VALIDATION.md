@@ -370,3 +370,15 @@ same pure validator is covered by native unit tests so the Android-only stream
 startup path does not contain an untested duplicate rule. SuperSpeed remains
 rejected until its endpoint companion descriptor and service-interval payload
 rules are implemented.
+
+
+## Stage 35 CI verification
+
+The current software baseline on branch `try` is commit
+`87f509a3414033cb422879f3e81c359b098eeb7a`. GitHub Actions run
+`46608756783` completed successfully: native unit tests, Kotlin/JNI contract
+validation, Android native target compilation, Android unit tests, and debug /
+release APK builds all passed. This result does not substitute for physical
+UAC1/UAC2 DAC testing or USB payload capture. SuperSpeed remains unsupported
+until endpoint companion descriptor handling and service-interval payload
+validation are implemented.
