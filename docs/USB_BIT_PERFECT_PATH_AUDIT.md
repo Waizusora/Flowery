@@ -239,8 +239,10 @@ resampler is present in this path.
 This is not yet a complete end-to-end bit-perfect certification. Remaining
 work includes:
 
-- Confirm the current CI run completes successfully, including Rust tests,
-  Kotlin unit tests, JNI contract validation, and Android native builds.
+- Software CI is green on commit `87f509a3414033cb422879f3e81c359b098eeb7a`
+  (GitHub Actions run `46608756783`): native Rust tests, Kotlin/JNI contract
+  validation, Android native target compilation, Android unit tests, and debug /
+  release APK builds all passed.
 - Exercise real UAC1/UAC2 DACs at multiple rates and bit depths, including
   asynchronous feedback, and capture/compare USB payloads against source PCM.
 - Confirm the DAC's negotiated clock, accepted format, and downstream DSP
@@ -285,3 +287,20 @@ requires device-level validation.
 ### Cancellation callback drain ordering
 
 The runtime now uses one shared `all_transfer_callbacks_observed` gate before treating the audio/feedback transfer set as drained. A successful `libusb_cancel_transfer` request and `LIBUSB_ERROR_NOT_FOUND` are both requests/results, not proof that the callback has been observed. Each slot remains marked submitted until its callback signal is consumed by the worker. The drain gate therefore remains closed while any audio or feedback slot is still submitted, independent of callback completion order. Deterministic unit tests cover out-of-order audio completions, a pending feedback callback after all audio callbacks, and cancellation results that must not be mistaken for completion. This is software-level lifecycle validation, not physical USB hardware validation. The worker now classifies the drain as `Draining`, `Drained`, or `TimedOutRetain`; observing every callback takes precedence even if the deadline has elapsed. A timeout with any callback outstanding enters a distinct terminal status and exits through slot drop guards, which intentionally retain the transfer allocation, callback-visible buffer and signal, and an `Arc` reference to the libusb session. Tests cover the timeout boundary, callback completion at/after the deadline, and drop probes proving those allocations remain alive after the timeout decision. This validates the software ownership policy only; it does not emulate a real libusb host-controller callback that never arrives. The lifecycle guard is sticky: a worker join timeout, worker panic, transfer-drain timeout, or previously unsafe session all classify the Android USB connection as requiring retention. `stop_worker_locked` keeps the libusb registry entry and Java-owned fd in that state; repeated `close_session` calls continue to fail without removing the session, and restart/seek are rejected. Unit tests exercise the sticky classification across initial stop and repeated close conditions. This remains a pure lifecycle-policy test rather than an Android fd or physical-device integration test.
+
+
+## Stage 35 software verification snapshot
+
+The USB software validation suite is green on branch `try` at commit
+`87f509a3414033cb422879f3e81c359b098eeb7a` (Actions run
+`46608756783`). This includes Full-Speed / High-Speed service interval and
+wMaxPacketSize boundaries, explicit-feedback packet lengths, UAC1 bRefresh
+cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
+negotiation tests, native stream lifecycle tests, Kotlin control-transfer
+fakes, JNI contract checks, and Android debug / release builds.
+
+This snapshot is software-CI evidence only. Stage 35 is not a hardware
+certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
+payload comparison, negotiated-clock observation, and Android host-controller
+stress testing remain outstanding. SuperSpeed and implicit feedback remain
+unsupported and must continue to fail closed.
