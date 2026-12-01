@@ -43,6 +43,15 @@ analog output.
   values. It is deliberately separate from the audio sample buffer and does not
   imply Float64 PCM support.
 
+## UAC1 continuous sample rates
+
+When a UAC1 alternate advertises a continuous sample-rate range, Flowery selects
+a rate inside that range only if endpoint sampling-frequency control is present,
+issues UAC1 endpoint `SET_CUR` for that rate, and schedules isochronous packets
+at the selected rate. This path does not resample inside the USB transport; any
+source-to-output rate change is performed by the adaptive PCM pipeline before
+packing.
+
 ## USB format and clock negotiation
 
 - UAC1 format tags are treated as a single advertised Type I format. UAC2

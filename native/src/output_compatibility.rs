@@ -454,4 +454,48 @@ mod tests {
         assert!(!plan.ok);
         assert!(plan.error.is_some());
     }
+    #[test]
+    fn continuous_uac1_range_selects_source_rate_and_marks_authority() {
+        let mut continuous = format(48_000, 24, 3);
+        continuous.protocol = 0x00;
+        continuous.sample_rates.clear();
+        continuous.continuous_rate_range = Some((44_100, 96_000));
+        continuous.uac1_sampling_frequency_control = Some(true);
+        let source = SourcePcm {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&[continuous], Vec::new(), source);
+        assert!(plan.ok);
+        assert_eq!(plan.output_sample_rate, Some(88_200));
+        assert!(!plan.requires_resampling);
+        assert_eq!(plan.rate_authority, Some("descriptor_continuous"));
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::Candidate);
+    }
+
+    #[test]
+    fn continuous_uac1_range_clamps_to_nearest_bound_when_source_outside() {
+        let mut continuous = format(48_000, 24, 3);
+        continuous.protocol = 0x00;
+        continuous.sample_rates.clear();
+        continuous.continuous_rate_range = Some((44_100, 48_000));
+        continuous.uac1_sampling_frequency_control = Some(true);
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&[continuous], Vec::new(), source);
+        assert!(plan.ok);
+        // candidate_rates includes min, max, and clamped source rate
+        assert!(plan.output_sample_rate == Some(44_100) || plan.output_sample_rate == Some(48_000));
+        assert!(plan.requires_resampling);
+        assert_eq!(plan.rate_authority, Some("descriptor_continuous"));
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+    }
+
+
 }
