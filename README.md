@@ -94,6 +94,8 @@ See [BUILDING.md](docs/BUILDING.md) for setup and build instructions.
 
 GitHub Actions runs native Rust tests, the Kotlin/Rust JNI contract check, Android JVM unit tests, native Android library builds, and debug/release APK packaging. Passing CI does not establish real-device AAudio stability or device-specific PCM format support.
 
+AI Assist is used for Development
+
 ## License
 
 See [LICENSE](LICENSE) and the applicable third-party licenses. Dependency and font notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

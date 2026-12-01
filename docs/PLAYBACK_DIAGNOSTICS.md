@@ -61,3 +61,17 @@ adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics
 ## AAudio performance mode
 
 AAudio requests `AAUDIO_PERFORMANCE_MODE_NONE` (Balanced) for every Android-managed output stream. Flowery does not expose Low Latency, Power Saving, or Adaptive performance profiles. The stream's actual performance mode is available in the native output diagnostics (`AAudioStream_getPerformanceMode`); Android may negotiate a mode different from the request. Sharing mode (Exclusive or Shared) is a separate property and must not be interpreted as a performance profile.
+
+
+## USB Direct confidence and clock diagnostics
+
+When USB Direct is active, Info Audio and `usbPlaybackStatusJson()` expose a structured confidence summary in addition to the existing feedback telemetry:
+
+- `uacVersion`: `UAC1` or `UAC2` for the negotiated path.
+- `clockConfidence`: outcome of clock negotiation (`verified` for host-programmable UAC2 with GET_CUR confirmation, `read_only_matched` when a read-only UAC2 source already matches, `set_without_readback` for UAC1 endpoint SET_CUR, `descriptor_fixed` when the alternate advertises a fixed rate).
+- `requiredClockRateHz` / `negotiatedClockRateHz`: the rate demanded by the selected alternate versus the rate observed or programmed on the device.
+- `rateConfirmation`: whether the planned rate was confirmed after negotiation.
+- `feedbackConfidence`: state of the explicit-feedback endpoint (`locked`, `acquiring`, `stale`, `not_configured`).
+- `transportConfidence`: coarse aggregate of clock and feedback confidence for diagnostics only.
+
+These fields describe Flowery-side negotiation and feedback observation. They do not certify DAC analog output or host-controller timing.

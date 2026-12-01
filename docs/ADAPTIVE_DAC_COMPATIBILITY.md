@@ -94,6 +94,34 @@ stateful 64-tap windowed-sinc resampler, bit-depth reduction uses TPDF dither,
 and the resampler tail is flushed at EOF. A new pipeline is created after seek,
 resetting filter history and dither state.
 
+## Rate authority and confirmation
+
+The compatibility planner records a `rate_authority` for the selected output rate:
+
+| Authority | Meaning |
+| --- | --- |
+| `descriptor_discrete` | The rate appears in a UAC1 discrete sample-rate list or an equivalent advertised list. |
+| `descriptor_continuous` | The rate lies in a UAC1 continuous sample-rate range. |
+| `provisional_uac2_clock` | UAC2 AudioStreaming descriptors do not carry sample rates. The planner accepts the source rate provisionally; USB Direct startup must confirm it through the resolved Clock Source `GET_RANGE` (and `SET_CUR`/`GET_CUR` when the source is host-programmable). |
+
+A UAC2 provisional plan may still report `bit_perfect=candidate` when channels, valid bits, and sample representation match. After clock negotiation completes, the session status demotes the candidate when the active source rate does not equal the selected output rate or when confirmation did not reach a verified or read-only-matched confidence level.
+
+## Session confidence model
+
+USB Direct session status exposes structured confidence fields separate from the selected PCM tuple:
+
+| Field | Role |
+| --- | --- |
+| `uacVersion` / `uacProtocol` | Protocol of the active path (`UAC1` / `0x00` or `UAC2` / `0x20`). |
+| `interfaceNumber` / `alternateSetting` | Descriptor-selected streaming alternate. |
+| `clockConfidence` | `verified`, `read_only_matched`, `set_without_readback`, `descriptor_fixed`, or `incomplete`. |
+| `requiredClockRateHz` / `negotiatedClockRateHz` | Required source rate versus the rate observed or programmed after negotiation. |
+| `rateConfirmation` | `pending`, `confirmed`, `set_without_readback`, or `unconfirmed`. |
+| `feedbackConfidence` | `not_configured`, `acquiring`, `locked`, `stale`, or `failed`. |
+| `transportConfidence` | Aggregate of clock and feedback confidence (`high`, `medium`, `low`, `incomplete`). |
+
+Info Audio reads these fields from the live session status JSON. Logcat continues to emit `UAC2_CLOCK_READY`, `PLAYBACK_START_SUCCESS`, and feedback telemetry under `FloweryUsbNative`.
+
 Remaining work before considering adaptive playback production-ready:
 
 - Add frequency-response, alias-rejection, latency, CPU, seek-reset, and

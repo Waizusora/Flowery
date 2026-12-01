@@ -147,10 +147,13 @@ internal class UsbNativePlaybackSession private constructor(
     private val uac2ClockMultiplierControls: Int?,
     private val uac2ClockPaths: List<Uac2ClockPath>,
     private val uacVolumeControl: UacVolumeControl?,
+    private val interfaceNumber: Int,
+    private val alternateSetting: Int,
     private val requiresResampling: Boolean,
     private val requiresBitDepthConversion: Boolean,
     private val requiresSampleFormatConversion: Boolean,
-    private val bitPerfectCandidate: Boolean
+    private val bitPerfectCandidate: Boolean,
+    private val rateAuthority: String
 ) : Closeable {
     internal val outputSampleRateHz: Int get() = sampleRate
     internal val outputBitDepth: Int get() = validBits
@@ -174,6 +177,7 @@ internal class UsbNativePlaybackSession private constructor(
     internal val feedbackEndpointConfigured: Boolean get() = feedbackEndpoint != 0
 
     private var clockNegotiationCompleted = false
+    @Volatile private var clockSnapshot: UacClockNegotiationSnapshot? = null
     private var closed = false
     @Volatile private var cachedVolumeSnapshot: UacVolumeSnapshot? = null
     @Volatile private var volumeWriteVerified = false
@@ -227,7 +231,29 @@ internal class UsbNativePlaybackSession private constructor(
         )
         if (result.isSuccess) {
             clockNegotiationCompleted = true
-            Log.i("FloweryUsbNative", "PLAYBACK_START_SUCCESS sampleRate=$sampleRate clockVerification=$clockNegotiationMode busSpeed=${usb.busSpeed()} status=${usb.playbackStatus()}")
+            clockSnapshot = usb.lastClockNegotiationSnapshot() ?: when {
+                uac2ClockSourceEntity != null -> null
+                uac1SampleRateControlAdvertised -> null
+                else -> UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sampleRate,
+                    activeSourceHz = sampleRate,
+                    previousSourceHz = null,
+                    sourceWritable = false,
+                    confidence = "descriptor_fixed",
+                    sourceEntityId = null,
+                    pathEntityCount = 0,
+                    protocol = 0x00
+                )
+            }
+            Log.i(
+                "FloweryUsbNative",
+                "PLAYBACK_START_SUCCESS sampleRate=$sampleRate clockVerification=$clockNegotiationMode " +
+                    "clockConfidence=${clockSnapshot?.confidence ?: "incomplete"} " +
+                    "requiredSourceHz=${clockSnapshot?.requiredSourceHz} " +
+                    "activeSourceHz=${clockSnapshot?.activeSourceHz} " +
+                    "busSpeed=${usb.busSpeed()} status=${usb.playbackStatus()}"
+            )
             Log.i(
                 "FloweryUsbNative",
                 "USB_VOLUME_CAPABILITY detected=${uacVolumeControl?.supportsRead == true} " +
@@ -355,23 +381,95 @@ internal class UsbNativePlaybackSession private constructor(
 
     @Synchronized
     fun status(): JSONObject = JSONObject(usb.playbackStatus()).apply {
+        val snapshot = clockSnapshot
+        val feedbackConfigured = feedbackEndpointConfigured
+        val feedbackEstimate = optDouble("feedbackEstimatedRateHz", Double.NaN).takeIf { it.isFinite() }
+        val feedbackObserved = optDouble("feedbackLastObservedRateHz", Double.NaN).takeIf { it.isFinite() }
+        val feedbackAge = optLong("feedbackAgeMs", -1L).takeIf { it >= 0L }
+        val feedbackCount = optLong("feedbackSampleCount", 0L)
+        val feedbackRejected = optLong("feedbackRejectedSamples", 0L)
+        val feedbackStale = optBoolean("feedbackStale", true)
+        val feedbackConfidence = when {
+            !feedbackConfigured -> "not_configured"
+            feedbackCount == 0L -> "acquiring"
+            feedbackStale -> "stale"
+            feedbackEstimate != null -> "locked"
+            else -> "acquiring"
+        }
+        val clockConfidence = when {
+            !clockNegotiationCompleted -> "incomplete"
+            snapshot != null -> snapshot.confidence
+            uac2ClockSourceEntity != null -> "incomplete"
+            uac1SampleRateControlAdvertised -> "set_without_readback"
+            else -> "descriptor_fixed"
+        }
+        val rateConfirmed = clockNegotiationCompleted && when (clockConfidence) {
+            "verified", "read_only_matched", "descriptor_fixed" -> true
+            else -> false
+        }
+        // Bit-perfect remains a candidate only when the planner said so and the
+        // negotiated (or fixed) clock still matches the selected output rate.
+        val clockMatchesOutput = snapshot?.activeSourceHz?.let { it == sampleRate }
+            ?: snapshot?.requiredSourceHz?.let { it == sampleRate }
+            ?: (clockConfidence == "descriptor_fixed" || clockConfidence == "set_without_readback")
+        val effectiveBitPerfectCandidate = bitPerfectCandidate && rateConfirmed && clockMatchesOutput
+
         put("outputSampleRateHz", sampleRate)
         put("outputValidBits", validBits)
         put("outputDataFormat", dataFormat)
+        put("interfaceNumber", interfaceNumber)
+        put("alternateSetting", alternateSetting)
+        put("uacVersion", when {
+            uac2ClockSourceEntity != null || snapshot?.protocol == 0x20 -> "UAC2"
+            else -> "UAC1"
+        })
+        put("uacProtocol", if (uac2ClockSourceEntity != null || snapshot?.protocol == 0x20) 0x20 else 0x00)
+        put("rateAuthority", rateAuthority)
+        put("rateConfirmation", when {
+            !clockNegotiationCompleted -> "pending"
+            rateConfirmed -> "confirmed"
+            clockConfidence == "set_without_readback" -> "set_without_readback"
+            else -> "unconfirmed"
+        })
         put("clockNegotiationMode", clockNegotiationMode)
         put("clockNegotiationCompleted", clockNegotiationCompleted)
-        put("clockRateVerified", clockNegotiationCompleted && uac2ClockSourceEntity != null)
+        put("clockRateVerified", clockConfidence == "verified")
+        put("clockConfidence", clockConfidence)
+        put("requiredClockRateHz", snapshot?.requiredSourceHz ?: sampleRate)
+        put("negotiatedClockRateHz", snapshot?.activeSourceHz ?: JSONObject.NULL)
+        put("previousClockRateHz", snapshot?.previousSourceHz ?: JSONObject.NULL)
+        put("clockSourceWritable", snapshot?.sourceWritable ?: JSONObject.NULL)
+        put("clockSourceEntityId", snapshot?.sourceEntityId ?: JSONObject.NULL)
+        put("clockPathEntityCount", snapshot?.pathEntityCount ?: 0)
         put("uac1RateReadbackAvailable", false)
-        put("feedbackEndpointConfigured", feedbackEndpointConfigured)
-        put("feedbackRateTelemetryAvailable", optDouble("feedbackEstimatedRateHz", Double.NaN).isFinite())
-        put("feedbackEstimatedRateHz", optDouble("feedbackEstimatedRateHz", Double.NaN).takeIf { it.isFinite() } ?: JSONObject.NULL)
-        put("feedbackLastObservedRateHz", optDouble("feedbackLastObservedRateHz", Double.NaN).takeIf { it.isFinite() } ?: JSONObject.NULL)
-        put("feedbackAgeMs", optLong("feedbackAgeMs", -1L).takeIf { it >= 0L } ?: JSONObject.NULL)
-        put("feedbackSampleCount", optLong("feedbackSampleCount", 0L))
-        put("feedbackRejectedSamples", optLong("feedbackRejectedSamples", 0L))
-        put("feedbackStale", optBoolean("feedbackStale", true))
+        put("feedbackEndpointConfigured", feedbackConfigured)
+        put("feedbackConfidence", feedbackConfidence)
+        put("feedbackRateTelemetryAvailable", feedbackEstimate != null)
+        put("feedbackEstimatedRateHz", feedbackEstimate ?: JSONObject.NULL)
+        put("feedbackLastObservedRateHz", feedbackObserved ?: JSONObject.NULL)
+        put("feedbackAgeMs", feedbackAge ?: JSONObject.NULL)
+        put("feedbackSampleCount", feedbackCount)
+        put("feedbackRejectedSamples", feedbackRejected)
+        put("feedbackStale", feedbackStale)
         put("feedbackRateIsClockObservation", true)
-        put("bitPerfectCandidate", bitPerfectCandidate)
+        put("bitPerfectCandidate", effectiveBitPerfectCandidate)
+        put("bitPerfectPlannerCandidate", bitPerfectCandidate)
+        put("requiresResampling", requiresResampling)
+        put("requiresBitDepthConversion", requiresBitDepthConversion)
+        put("requiresSampleFormatConversion", requiresSampleFormatConversion)
+        put(
+            "transportConfidence",
+            when {
+                !clockNegotiationCompleted -> "incomplete"
+                clockConfidence == "verified" && feedbackConfidence == "locked" -> "high"
+                clockConfidence == "verified" && feedbackConfidence == "not_configured" -> "high"
+                clockConfidence in setOf("verified", "read_only_matched", "descriptor_fixed") &&
+                    feedbackConfidence in setOf("locked", "not_configured", "acquiring") -> "medium"
+                clockConfidence == "set_without_readback" -> "medium"
+                feedbackConfidence == "stale" -> "low"
+                else -> "low"
+            }
+        )
     }
 
     @Synchronized
@@ -757,6 +855,13 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=${native.busSpeed()} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
+                val rateAuthority = compatibilityJson.optString("rate_authority").ifBlank {
+                    when {
+                        isUac2 -> "provisional_uac2_clock"
+                        plan.optJSONArray("sample_rates")?.length()?.let { it > 0 } == true -> "descriptor_discrete"
+                        else -> "descriptor_fixed"
+                    }
+                }
                 return Result.success(
                     UsbNativePlaybackSession(
                         native, decoderHandle, outputRate, endpoint, packet,
@@ -774,10 +879,13 @@ internal class UsbNativePlaybackSession private constructor(
                         if (isUac2) clockMultiplierControls else null,
                         clockPaths,
                         volumeControl,
+                        interfaceNumber,
+                        alternate,
                         compatibilityJson.optBoolean("requires_resampling"),
                         compatibilityJson.optBoolean("requires_bit_depth_conversion"),
                         compatibilityJson.optBoolean("requires_sample_format_conversion"),
-                        compatibilityJson.optString("bit_perfect") == "candidate"
+                        compatibilityJson.optString("bit_perfect") == "candidate",
+                        rateAuthority
                     )
                 )
             }
