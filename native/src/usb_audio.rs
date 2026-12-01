@@ -1081,9 +1081,10 @@ mod tests {
             9, 4, 2, 1, 1, 1, 2, 0x20, 0,
             16, 0x24, 1, 1, 1, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0,
             6, 0x24, 2, 1, 4, 24,
-            7, 5, 0x01, 0x05, 0x00, 0x14, 1,
+            7, 5, 0x01, 0x09, 0x00, 0x14, 1,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
         assert_eq!(parsed.formats[0].max_packet_size, Some(0x1400));
     }
 
