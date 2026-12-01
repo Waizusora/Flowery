@@ -44,6 +44,15 @@ pub fn uac1_feedback_refresh_interval_us(b_refresh: u8) -> Result<u32, String> {
         .ok_or_else(|| "UAC1 feedback refresh interval overflow".into())
 }
 
+/// Validate the fixed-size USB 2.0 explicit-feedback payload for the negotiated bus speed.
+pub fn validate_feedback_packet_size(packet_size: u16, speed: UsbBusSpeed) -> Result<(), String> {
+    let expected = match speed { UsbBusSpeed::Full => 3, UsbBusSpeed::High => 4 };
+    if u32::from(packet_size) != expected {
+        return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
+    }
+    Ok(())
+}
+
 /// Decode wMaxPacketSize into the maximum payload per service interval.
 pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, String> {
     let payload = u32::from(raw & 0x07ff);
@@ -914,6 +923,15 @@ mod tests {
         assert!(s.packets.iter().any(|p| p.sample_frames == 45));
     }
 
+
+    #[test]
+    fn validates_feedback_packet_size_for_full_and_high_speed() {
+        assert!(validate_feedback_packet_size(3, UsbBusSpeed::Full).is_ok());
+        assert!(validate_feedback_packet_size(4, UsbBusSpeed::High).is_ok());
+        assert!(validate_feedback_packet_size(4, UsbBusSpeed::Full).is_err());
+        assert!(validate_feedback_packet_size(3, UsbBusSpeed::High).is_err());
+        assert!(validate_feedback_packet_size(0x0804, UsbBusSpeed::High).is_err());
+    }
 
     #[test]
     fn feedback_packet_capacity_reserves_the_accepted_clock_tolerance() {
