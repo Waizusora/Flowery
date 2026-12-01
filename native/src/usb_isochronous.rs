@@ -34,6 +34,16 @@ pub fn isochronous_service_interval_us(b_interval: u8, speed: UsbBusSpeed) -> Re
     period.checked_mul(unit_us).ok_or_else(|| "USB service interval overflow".into())
 }
 
+/// Convert the UAC1 synch endpoint bRefresh exponent into its feedback update period.
+/// UAC1 defines bRefresh=1 as 2 ms and bRefresh=9 as 512 ms.
+pub fn uac1_feedback_refresh_interval_us(b_refresh: u8) -> Result<u32, String> {
+    if !(1..=9).contains(&b_refresh) {
+        return Err("UAC1 feedback bRefresh must be between 1 and 9".into());
+    }
+    1_000u32.checked_shl(u32::from(b_refresh))
+        .ok_or_else(|| "UAC1 feedback refresh interval overflow".into())
+}
+
 /// Decode wMaxPacketSize into the maximum payload per service interval.
 pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, String> {
     let payload = u32::from(raw & 0x07ff);
@@ -948,6 +958,15 @@ mod tests {
             assert!(isochronous_service_interval_us(1, speed).is_ok());
             assert!(isochronous_service_interval_us(16, speed).is_ok());
         }
+    }
+
+    #[test]
+    fn uac1_feedback_refresh_exponent_maps_to_milliseconds() {
+        assert_eq!(uac1_feedback_refresh_interval_us(1).unwrap(), 2_000);
+        assert_eq!(uac1_feedback_refresh_interval_us(4).unwrap(), 16_000);
+        assert_eq!(uac1_feedback_refresh_interval_us(9).unwrap(), 512_000);
+        assert!(uac1_feedback_refresh_interval_us(0).is_err());
+        assert!(uac1_feedback_refresh_interval_us(10).is_err());
     }
 
     #[test]
