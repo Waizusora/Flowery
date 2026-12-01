@@ -101,6 +101,25 @@ stable during playback.
 | ALAC 32-bit | Must be confirmed against actual Symphonia decoder output | 4 bytes | Not verified |
 | Other Symphonia codecs / sample formats | Must be measured per codec and bit depth | — | Not verified |
 
+## Explicit feedback cadence
+
+UAC1 synch endpoints have a 9-byte descriptor with `bInterval=1` and
+`bRefresh` in the range 1..9. The parser preserves `bRefresh` as the
+feedback update cadence exponent; runtime freshness and timeout calculations
+use `2^bRefresh` milliseconds (2 ms through 512 ms). It must not be
+confused with the endpoint's 1 ms polling interval.
+
+UAC2 explicit feedback endpoints use their 7-byte descriptor's `bInterval`
+instead. Runtime converts that USB 2.0 interval using the detected bus speed:
+1 ms frame units at Full-Speed and 125 us microframe units at High-Speed.
+The JNI contract carries an explicit protocol cadence mode and rejects
+out-of-range or inconsistent mode/value combinations.
+
+Native regression tests verify UAC1 `bRefresh=4` is retained when
+`bInterval=1`, reject refresh values outside 1..9, and check conversion
+boundaries at 2 ms and 512 ms. These tests validate host-side interpretation;
+real feedback cadence still requires a physical DAC and controller test.
+
 ## USB 2.0 isochronous endpoint capacity boundaries
 
 The endpoint capacity helpers distinguish USB Full-Speed and High-Speed
