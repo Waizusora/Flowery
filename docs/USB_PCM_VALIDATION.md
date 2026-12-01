@@ -358,3 +358,15 @@ sample rate alone, because feedback validation permits that upper bound to
 influence packet sizing. Host regression tests cover queue-budget conflicts,
 the feedback-rate margin, and arithmetic overflow; physical endpoint scheduling
 still requires DAC testing.
+
+
+## Explicit-feedback packet-size boundary regression
+
+The negotiated USB bus speed determines the exact explicit-feedback payload
+size: 3 bytes at Full-Speed and 4 bytes at High-Speed. The runtime validates
+this independently of the playback OUT endpoint's packet capacity and rejects
+mismatched sizes, including High-Speed transaction-multiplier encodings. The
+same pure validator is covered by native unit tests so the Android-only stream
+startup path does not contain an untested duplicate rule. SuperSpeed remains
+rejected until its endpoint companion descriptor and service-interval payload
+rules are implemented.
