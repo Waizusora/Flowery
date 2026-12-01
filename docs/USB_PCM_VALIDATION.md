@@ -382,3 +382,13 @@ release APK builds all passed. This result does not substitute for physical
 UAC1/UAC2 DAC testing or USB payload capture. SuperSpeed remains unsupported
 until endpoint companion descriptor handling and service-interval payload
 validation are implemented.
+
+
+## Stage 36 malformed descriptor regression
+
+Native tests exercise every truncated prefix of representative UAC1 and UAC2
+descriptor streams, mutated descriptor length fields, and deterministic
+malformed byte sequences. They assert parser panic-safety. UAC1 EP_GENERAL
+class-specific endpoint descriptors must have exactly seven bytes; oversized
+forms are rejected and cannot produce a playback plan. CI validates this
+software behavior only; physical-device descriptor captures remain outstanding.
