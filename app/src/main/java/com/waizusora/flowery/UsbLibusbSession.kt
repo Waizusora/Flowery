@@ -727,9 +727,9 @@ internal class UsbLibusbSession internal constructor(
                     safeUsbLogI("FloweryUsbNative", "UAC2_CLOCK_READY controlInterface=$controlInterfaceNumber sourceEntity=${path.sourceEntityId} requestedOutputHz=$sampleRate sourceRequiredHz=$sourceRate sourceCurrentHz=$oldSourceRate sourceActiveHz=$sourceActiveRate sourceWritable=$sourceHostProgrammable selectors=${path.selectors.size} multipliers=${path.multipliers.size}")
                     lastClockNegotiation = UacClockNegotiationSnapshot(
                         requiredOutputHz = sampleRate,
-                        requiredSourceHz = sourceRate,
-                        activeSourceHz = sourceActiveRate,
-                        previousSourceHz = oldSourceRate,
+                        requiredSourceHz = sourceRate.toInt(),
+                        activeSourceHz = sourceActiveRate.toInt(),
+                        previousSourceHz = oldSourceRate.toInt(),
                         sourceWritable = sourceHostProgrammable,
                         confidence = if (sourceHostProgrammable) "verified" else "read_only_matched",
                         sourceEntityId = path.sourceEntityId,
