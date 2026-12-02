@@ -93,3 +93,10 @@ When `USB_COMPATIBILITY_REJECTED` is logged, Flowery also emits:
 - `parsedFormatCount` and each `USB_PARSE_WARNING` / `USB_PARSE_FORMAT` entry from the native parser
 
 A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected during descriptor parse (for example invalid feedback association or endpoint layout), not merely that the source PCM tuple was unmatched.
+
+### USB stream terminal errors
+
+- `USB_STREAM_ERROR <message>` is logged when the isochronous worker records a terminal failure.
+- `USB_STREAM_END` includes the same `error=` field (or `none` on clean EOF/stop).
+- `USB_FEEDBACK_ACQUIRE_RETRY` records non-terminal feedback transfer failures while
+  the host is still priming OUT at the nominal rate before the feedback clock locks.

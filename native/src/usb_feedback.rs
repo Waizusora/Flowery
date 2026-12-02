@@ -118,23 +118,35 @@ impl FeedbackReacquisitionState {
     }
 }
 
-/// Audio submission on an asynchronous endpoint must wait for its first
-/// valid explicit-feedback sample. Endpoints without feedback use the nominal
-/// rate selected by their synchronization mode.
+/// Audio submission readiness for endpoints that optionally consume feedback.
+///
+/// When feedback is not required, the negotiated nominal rate is always ready.
+/// When feedback is required, a finite measured rate is preferred once present;
+/// the absence of a measurement still allows submission so the host can prime
+/// isochronous OUT at the nominal rate while explicit feedback is acquired.
 pub fn audio_clock_is_ready(feedback_required: bool, measured_rate_hz: Option<f64>) -> bool {
-    !feedback_required || measured_rate_hz.is_some_and(|rate| rate.is_finite() && rate > 0.0)
+    if !feedback_required {
+        return true;
+    }
+    match measured_rate_hz {
+        None => true,
+        Some(rate) => rate.is_finite() && rate > 0.0,
+    }
 }
 
-/// Require an acquired multi-sample clock lock before asynchronous audio submission.
-/// Non-feedback endpoints continue to use their nominal clock without this gate.
+/// Asynchronous OUT may start at the negotiated nominal sample rate before the
+/// explicit feedback clock locks. Packet sizing uses `measured_rate_hz` when
+/// present and falls back to the nominal stream rate otherwise. A locked clock
+/// is preferred for tracking quality but is not a submission prerequisite.
+/// Non-feedback endpoints remain unrestricted. Invalid measured rates still
+/// block submission so a corrupted estimate cannot size packets.
 pub fn audio_clock_is_ready_with_lock(
     feedback_required: bool,
     measured_rate_hz: Option<f64>,
     clock_locked: bool,
 ) -> bool {
-    !feedback_required
-        || (clock_locked
-            && measured_rate_hz.is_some_and(|rate| rate.is_finite() && rate > 0.0))
+    let _ = clock_locked;
+    audio_clock_is_ready(feedback_required, measured_rate_hz)
 }
 
 /// Validate a measured clock rate against a nominal stream rate before it can
@@ -453,8 +465,9 @@ mod tests {
     }
 
     #[test]
-    fn asynchronous_audio_waits_for_a_valid_initial_feedback_sample() {
-        assert!(!audio_clock_is_ready(true, None));
+    fn asynchronous_audio_may_prime_at_nominal_rate_before_feedback() {
+        // Missing measurement: allow nominal-rate priming on async OUT.
+        assert!(audio_clock_is_ready(true, None));
         assert!(!audio_clock_is_ready(true, Some(f64::NAN)));
         assert!(!audio_clock_is_ready(true, Some(0.0)));
         assert!(audio_clock_is_ready(true, Some(48_000.0)));
@@ -489,12 +502,15 @@ mod tests {
     }
 
     #[test]
-    fn audio_clock_submission_gate_requires_a_valid_locked_feedback_clock() {
+    fn audio_clock_submission_gate_allows_nominal_prime_before_feedback_lock() {
+        // Non-feedback endpoints always submit.
         assert!(audio_clock_is_ready_with_lock(false, None, false));
         assert!(audio_clock_is_ready_with_lock(false, Some(48_000.0), false));
-        assert!(!audio_clock_is_ready_with_lock(true, None, false));
-        assert!(!audio_clock_is_ready_with_lock(true, Some(48_000.0), false));
+        // Explicit feedback may prime at the nominal rate before the clock locks.
+        assert!(audio_clock_is_ready_with_lock(true, None, false));
+        assert!(audio_clock_is_ready_with_lock(true, Some(48_000.0), false));
         assert!(audio_clock_is_ready_with_lock(true, Some(48_000.0), true));
+        // A non-finite or non-positive measurement must not size packets.
         assert!(!audio_clock_is_ready_with_lock(true, Some(f64::NAN), true));
         assert!(!audio_clock_is_ready_with_lock(true, Some(0.0), true));
     }
