@@ -155,8 +155,10 @@ of whether the rate came from a discrete list or a continuous range.
 ## Feedback association scope
 
 - Asynchronous OUT with a protocol-valid explicit feedback endpoint is supported
-  for UAC1 and UAC2. Session status reports `feedbackConfidence=locked` once
-  samples are accepted.
+  for UAC1 and UAC2. On UAC2, a single IN feedback endpoint in the same alternate
+  is associated even when its endpoint number differs from the data OUT endpoint
+  (common on dual-path class-compliant DACs). Session status reports
+  `feedbackConfidence=locked` once samples are accepted.
 - Asynchronous OUT without an explicit feedback endpoint uses **implicit
   feedback**: packets are scheduled at the negotiated nominal sample rate and
   no device feedback clock is read. UAC1 requires `bSynchAddress = 0` with no

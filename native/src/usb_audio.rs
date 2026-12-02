@@ -122,17 +122,20 @@ fn valid_feedback_association(
             synchronization_address.is_none() && feedback_endpoints.is_empty()
         }
         // UAC2 has 7-byte standard endpoint descriptors and no bSynchAddress.
-        // Explicit feedback matches endpoint number with opposite direction.
+        // Explicit feedback is an IN isochronous endpoint in the same alternate.
+        // Matching endpoint numbers are preferred; a single opposite-direction
+        // feedback candidate is still accepted because many class-compliant DACs
+        // pair distinct endpoint numbers (for example OUT 0x04 with IN 0x85).
         // Zero feedback endpoints is implicit feedback at the nominal rate.
         (0x20, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
                 && match feedback_endpoints {
                     [] => true,
-                    [(candidate, _, _)] => {
+                    [(candidate, _, _)] => (candidate & 0x80) != (data_address & 0x80),
+                    _ => feedback_endpoints.iter().any(|(candidate, _, _)| {
                         candidate & 0x0f == data_address & 0x0f
                             && (candidate & 0x80) != (data_address & 0x80)
-                    }
-                    _ => false,
+                    }),
                 }
         }
         (0x20, Some(0 | 2 | 3), Some(_)) => {
@@ -163,8 +166,9 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     a.feedback_endpoints.iter().find(|(candidate, _, _)| *candidate == address)
                 ),
                 (0x20, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                    *candidate & 0x0f == data_address & 0x0f
-                        && (*candidate & 0x80) != (data_address & 0x80)
+                    (*candidate & 0x80) != (data_address & 0x80)
+                        && (*candidate & 0x0f == data_address & 0x0f
+                            || a.feedback_endpoints.len() == 1)
                 ),
                 _ => None,
             };
@@ -1056,6 +1060,27 @@ mod tests {
     }
 
     #[test]
+    fn associates_uac2_explicit_feedback_with_distinct_endpoint_numbers() {
+        // Real dual-path DAC topology: asynchronous OUT 0x04 with feedback IN 0x85.
+        let descriptors = [
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            9, 4, 2, 1, 2, 1, 2, 0x20, 0,
+            16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 3, 24,
+            7, 5, 0x04, 0x05, 0xc4, 0x00, 1,
+            7, 5, 0x85, 0x11, 0x04, 0x00, 4,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].endpoint_address, Some(0x04));
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, Some(0x85));
+        assert_eq!(parsed.formats[0].synchronization_type, Some(1));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 24).unwrap();
+        assert!(!plan.uses_implicit_feedback);
+        assert_eq!(plan.feedback_endpoint_address, Some(0x85));
+    }
+
+    #[test]
     fn associates_uac2_explicit_feedback_by_endpoint_number() {
         let descriptors = uac2_async_feedback_descriptors(0x81);
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -1069,12 +1094,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_uac2_feedback_with_mismatched_endpoint_number() {
+    fn accepts_uac2_feedback_when_sole_feedback_endpoint_number_differs() {
+        // OUT 0x01 with a single feedback at 0x82 (distinct endpoint number).
         let descriptors = uac2_async_feedback_descriptors(0x82);
         let parsed = parse_configuration_descriptors(&descriptors);
-        assert!(parsed.formats.is_empty());
-        assert!(parsed.warnings.iter().any(|w| w.contains("Invalid USB Audio feedback association")));
-        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 16).is_err());
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, Some(0x82));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan.feedback_endpoint_address, Some(0x82));
     }
 
     #[test]
