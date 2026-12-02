@@ -155,9 +155,17 @@ of whether the rate came from a discrete list or a continuous range.
 ## Feedback association scope
 
 - Asynchronous OUT with a protocol-valid explicit feedback endpoint is supported
-  for UAC1 and UAC2.
+  for UAC1 and UAC2. Session status reports `feedbackConfidence=locked` once
+  samples are accepted.
+- Asynchronous OUT without an explicit feedback endpoint uses **implicit
+  feedback**: packets are scheduled at the negotiated nominal sample rate and
+  no device feedback clock is read. UAC1 requires `bSynchAddress = 0` with no
+  feedback endpoint; UAC2 requires no feedback endpoint in the alternate.
+  Status reports `usesImplicitFeedback=true` and
+  `feedbackConfidence=implicit_nominal`.
 - Adaptive and synchronous OUT endpoints that correctly omit feedback remain
-  eligible; they rely on the host service interval rather than explicit feedback.
-- Asynchronous OUT without a valid explicit feedback association is rejected.
-  Host-only "implicit feedback" for asynchronous endpoints is not implemented
-  and must not be assumed from adaptive/synchronous support.
+  eligible; they rely on the host service interval rather than feedback.
+- Asynchronous OUT that names a missing or invalid explicit feedback association
+  (for example a non-zero UAC1 `bSynchAddress` without that endpoint) is still
+  rejected.
+

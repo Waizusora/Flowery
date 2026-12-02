@@ -501,6 +501,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             "locked" -> "Locked"
                             "acquiring" -> "Acquiring"
                             "stale" -> "Stale"
+                            "implicit_nominal" -> "Implicit · nominal rate"
                             "not_configured" -> "Not configured"
                             "failed" -> "Failed"
                             else -> feedbackConfidence.ifBlank {
