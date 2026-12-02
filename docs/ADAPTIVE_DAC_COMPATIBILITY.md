@@ -171,3 +171,10 @@ of whether the rate came from a discrete list or a continuous range.
   (for example a non-zero UAC1 `bSynchAddress` without that endpoint) is still
   rejected.
 
+### Asynchronous feedback priming
+
+UAC1/UAC2 asynchronous OUT with an explicit feedback endpoint may begin isochronous
+OUT transfers at the negotiated nominal sample rate while the feedback clock is
+still acquiring. Packet sizing switches to the measured feedback estimate once the
+tracker locks. Feedback completion failures before lock are retried without failing
+the stream; failures after lock remain terminal.

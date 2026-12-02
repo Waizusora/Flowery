@@ -817,6 +817,7 @@ fn lifecycle() -> &'static Mutex<()> {
 
 #[cfg(any(target_os = "android", test))]
 fn record_terminal_stream_error(error: &Mutex<String>, status: &AtomicI32, message: String) {
+    log_usb_diagnostic(&format!("USB_STREAM_ERROR {message}"));
     crate::usb_isochronous::preserve_first_error(
         &mut error.lock().unwrap_or_else(|e| e.into_inner()),
         message,
@@ -1505,7 +1506,17 @@ fn run_worker(
                         descriptor.actual_length,
                         feedback.buffer.len() as u32,
                     ) {
-                        set_error(&error, &status, message);
+                        // Before the feedback clock locks, keep the IN endpoint
+                        // alive and continue priming OUT at the nominal rate.
+                        // A hard failure after lock remains terminal.
+                        if feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES) {
+                            set_error(&error, &status, message);
+                        } else {
+                            feedback_telemetry.record_rejected();
+                            log_usb_diagnostic(&format!(
+                                "USB_FEEDBACK_ACQUIRE_RETRY reason={message}"
+                            ));
+                        }
                     } else {
                         match crate::usb_feedback::decode_feedback_rate_hz(&feedback.buffer, config.feedback_speed) {
                             Ok(measured) => {
@@ -1683,10 +1694,12 @@ fn run_worker(
     // implementations free only unsubmitted transfers and retain submitted ones.
     drop(feedback_slot);
     drop(slots);
+    let terminal_error = error.lock().unwrap_or_else(|e| e.into_inner()).clone();
     log_usb_diagnostic(&format!(
-        "USB_STREAM_END eof={} stopRequested={} status={} completedTransfers={} playedFrames={}",
+        "USB_STREAM_END eof={} stopRequested={} status={} completedTransfers={} playedFrames={} error={}",
         eof, stop.load(Ordering::Acquire), status.load(Ordering::Acquire),
-        completed_transfers, played_frames.load(Ordering::Acquire)
+        completed_transfers, played_frames.load(Ordering::Acquire),
+        if terminal_error.is_empty() { "none" } else { terminal_error.as_str() }
     ));
     if status.load(Ordering::Acquire) >= 0 {
         status.store(if stop.load(Ordering::Acquire) { 2 } else { 1 }, Ordering::Release);
