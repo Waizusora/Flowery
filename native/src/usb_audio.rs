@@ -1025,19 +1025,20 @@ mod tests {
 
     #[test]
     fn accepts_uac2_asynchronous_implicit_feedback() {
+        // Mirror the explicit-feedback UAC2 fixture without a feedback endpoint.
+        // Subslot size must hold the valid bit width (2 bytes / 16-bit PCM).
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0,
             9, 4, 1, 1, 1, 1, 2, 0x20, 0,
             16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
-            6, 0x24, 2, 1, 2, 32,
+            6, 0x24, 2, 1, 2, 16,
             7, 5, 0x01, 0x05, 0x00, 0x04, 1,
-            8, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
         assert_eq!(parsed.formats[0].synchronization_type, Some(1));
         assert!(parsed.formats[0].feedback_endpoint_address.is_none());
-        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 32).unwrap();
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
         assert!(plan.uses_implicit_feedback);
         assert!(plan.requires_uac2_clock_negotiation);
     }
