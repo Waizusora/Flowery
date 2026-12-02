@@ -507,6 +507,13 @@ fn log_usb_diagnostic(message: &str) {
     }
 }
 
+// Host-side unit tests compile the USB stream state machine without Android's
+// liblog. Keep diagnostic call sites available while avoiding an Android link.
+#[cfg(all(test, not(target_os = "android")))]
+fn log_usb_diagnostic(message: &str) {
+    eprintln!("{message}");
+}
+
 /// Whether a libusb transfer completion reports a transport-level failure.
 #[cfg(any(target_os = "android", test))]
 fn transfer_status_failed(status: i32) -> bool {
