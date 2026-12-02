@@ -130,12 +130,14 @@ fn valid_feedback_association(
         (0x20, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
                 && match feedback_endpoints {
+                    // Implicit feedback: schedule at the negotiated nominal rate.
                     [] => true,
+                    // Single explicit feedback IN endpoint in this alternate.
+                    // Endpoint numbers may differ from the data OUT endpoint.
                     [(candidate, _, _)] => (candidate & 0x80) != (data_address & 0x80),
-                    _ => feedback_endpoints.iter().any(|(candidate, _, _)| {
-                        candidate & 0x0f == data_address & 0x0f
-                            && (candidate & 0x80) != (data_address & 0x80)
-                    }),
+                    // Multiple feedback candidates are ambiguous without a unique
+                    // pairing, so reject the alternate.
+                    _ => false,
                 }
         }
         (0x20, Some(0 | 2 | 3), Some(_)) => {
