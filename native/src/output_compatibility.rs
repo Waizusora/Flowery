@@ -84,6 +84,9 @@ pub struct OutputCompatibilityPlan {
     /// `provisional_uac2_clock` when UAC2 AudioStreaming omits rates and the
     /// Clock Source GET_RANGE must confirm the rate at startup.
     pub rate_authority: Option<&'static str>,
+    /// Number of playback alternates accepted by the descriptor parser.
+    /// Zero usually means every AudioStreaming candidate was rejected during parse.
+    pub parsed_format_count: usize,
     pub warnings: Vec<String>,
     pub error: Option<String>,
 }
@@ -113,6 +116,7 @@ impl OutputCompatibilityPlan {
             alternate_setting: None,
             endpoint_address: None,
             rate_authority: None,
+            parsed_format_count: 0,
             warnings: Vec::new(),
             error: Some(error.into()),
         }
@@ -249,6 +253,7 @@ fn plan_from_usb_formats(
             source,
             "No USB playback alternate supports the source channel count and a compatible PCM encoding",
         );
+        failure.parsed_format_count = formats.len();
         failure.warnings = parser_warnings;
         return failure;
     };
@@ -332,6 +337,7 @@ fn plan_from_usb_formats(
         alternate_setting: Some(format.alternate_setting),
         endpoint_address: format.endpoint_address,
         rate_authority: Some(rate_authority),
+        parsed_format_count: formats.len(),
         warnings,
         error: None,
     }
