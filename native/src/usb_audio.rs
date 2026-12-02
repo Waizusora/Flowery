@@ -94,11 +94,15 @@ fn valid_endpoint_address(address: u8, input: bool) -> bool {
 }
 
 
-/// Validate the explicit-feedback relationship for the sole playback data endpoint.
-/// Asynchronous endpoints may omit bSynchAddress only when using an implicit
-/// feedback scheme (which the planner currently rejects). If an explicit
-/// feedback endpoint is present, it must be the one named by bSynchAddress.
-/// Adaptive and synchronous data endpoints must not advertise a feedback link.
+/// Validate the feedback relationship for the sole playback data endpoint.
+///
+/// Asynchronous endpoints may use either:
+/// - explicit feedback: a single associated IN feedback endpoint, or
+/// - implicit feedback: no feedback endpoint (and no UAC1 bSynchAddress).
+///
+/// Implicit feedback is scheduled at the negotiated nominal sample rate. The
+/// host does not observe a device feedback clock on that path. Adaptive and
+/// synchronous data endpoints must not advertise a feedback link.
 fn valid_feedback_association(
     protocol: u8,
     data_endpoint_address: Option<u8>,
@@ -112,19 +116,24 @@ fn valid_feedback_association(
         (0x00, Some(1), Some(_)) => match synchronization_address {
             Some(address) => feedback_endpoints.len() == 1
                 && feedback_endpoints.iter().filter(|(candidate, _, _)| *candidate == address).count() == 1,
-            None => false,
+            None => feedback_endpoints.is_empty(),
         },
         (0x00, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
         }
         // UAC2 has 7-byte standard endpoint descriptors and no bSynchAddress.
-        // USB 2.0 associates explicit feedback by endpoint-number matching,
-        // with the opposite direction, within the same alternate setting.
+        // Explicit feedback matches endpoint number with opposite direction.
+        // Zero feedback endpoints is implicit feedback at the nominal rate.
         (0x20, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
-                && feedback_endpoints.len() == 1
-                && feedback_endpoints[0].0 & 0x0f == data_address & 0x0f
-                && (feedback_endpoints[0].0 & 0x80) != (data_address & 0x80)
+                && match feedback_endpoints {
+                    [] => true,
+                    [(candidate, _, _)] => {
+                        candidate & 0x0f == data_address & 0x0f
+                            && (candidate & 0x80) != (data_address & 0x80)
+                    }
+                    _ => false,
+                }
         }
         (0x20, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
@@ -517,6 +526,9 @@ pub struct UsbAudioStreamPlan {
     pub feedback_endpoint_address: Option<u8>,
     pub feedback_max_packet_size: Option<u16>,
     pub feedback_interval: Option<u8>,
+    /// Asynchronous OUT without an explicit feedback endpoint. Packet timing
+    /// uses the negotiated nominal sample rate; no device feedback clock is read.
+    pub uses_implicit_feedback: bool,
 }
 
 pub fn plan_pcm_playback(
@@ -583,22 +595,28 @@ pub fn plan_pcm_playback_with_format(
             continue;
         }
         if format.synchronization_type == Some(1) {
-            let feedback_is_valid = matches!(
-                (
-                    format.feedback_endpoint_address,
-                    format.feedback_max_packet_size,
-                    format.feedback_interval,
-                ),
-                (Some(address), Some(packet_bytes), Some(feedback_interval))
-                    if valid_endpoint_address(address, true)
-                        && packet_bytes > 0
-                        && packet_bytes & 0xe000 == 0
-                        && (if format.protocol == 0x00 { (1..=9).contains(&feedback_interval) } else { (1..=16).contains(&feedback_interval) })
-            );
-            if !feedback_is_valid {
-                missing_async_feedback = true;
-                continue;
+            let explicit_feedback = format.feedback_endpoint_address.is_some()
+                || format.feedback_max_packet_size.is_some()
+                || format.feedback_interval.is_some();
+            if explicit_feedback {
+                let feedback_is_valid = matches!(
+                    (
+                        format.feedback_endpoint_address,
+                        format.feedback_max_packet_size,
+                        format.feedback_interval,
+                    ),
+                    (Some(address), Some(packet_bytes), Some(feedback_interval))
+                        if valid_endpoint_address(address, true)
+                            && packet_bytes > 0
+                            && packet_bytes & 0xe000 == 0
+                            && (if format.protocol == 0x00 { (1..=9).contains(&feedback_interval) } else { (1..=16).contains(&feedback_interval) })
+                );
+                if !feedback_is_valid {
+                    missing_async_feedback = true;
+                    continue;
+                }
             }
+            // Implicit feedback: no explicit feedback endpoint fields on the format.
         }
 
         return Ok(UsbAudioStreamPlan {
@@ -631,10 +649,12 @@ pub fn plan_pcm_playback_with_format(
             } else {
                 None
             },
+            uses_implicit_feedback: format.synchronization_type == Some(1)
+                && format.feedback_endpoint_address.is_none(),
         });
     }
     if missing_async_feedback {
-        return Err("The matching asynchronous USB Audio OUT endpoint has no explicit feedback endpoint; implicit feedback is not supported yet".into());
+        return Err("The matching asynchronous USB Audio OUT endpoint advertises an incomplete or invalid explicit feedback association".into());
     }
     if missing_uac1_rate_control {
         return Err("The UAC1 alternate advertises multiple or continuous sample rates but its class-specific endpoint descriptor does not advertise sampling-frequency control".into());
@@ -967,7 +987,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_asynchronous_out_without_explicit_feedback() {
+    fn rejects_asynchronous_out_with_dangling_bsynchaddress() {
+        // bSynchAddress names 0x81 but no feedback endpoint is present — not implicit.
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
             9, 4, 2, 1, 1, 1, 2, 0, 0,
@@ -980,6 +1001,45 @@ mod tests {
         assert!(parsed.formats.is_empty());
         assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
+    }
+
+    #[test]
+    fn accepts_uac1_asynchronous_implicit_feedback() {
+        // Async OUT, bSynchAddress = 0, no feedback endpoint → implicit feedback.
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x05, 0x00, 0x04, 1, 0, 0x00,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        assert_eq!(parsed.formats[0].synchronization_type, Some(1));
+        assert!(parsed.formats[0].feedback_endpoint_address.is_none());
+        let plan = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
+        assert!(plan.uses_implicit_feedback);
+        assert!(plan.feedback_endpoint_address.is_none());
+    }
+
+    #[test]
+    fn accepts_uac2_asynchronous_implicit_feedback() {
+        let descriptors = [
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 2, 32,
+            7, 5, 0x01, 0x05, 0x00, 0x04, 1,
+            8, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].synchronization_type, Some(1));
+        assert!(parsed.formats[0].feedback_endpoint_address.is_none());
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 32).unwrap();
+        assert!(plan.uses_implicit_feedback);
+        assert!(plan.requires_uac2_clock_negotiation);
     }
 
     

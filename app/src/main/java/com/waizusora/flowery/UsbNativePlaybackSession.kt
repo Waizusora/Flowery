@@ -135,6 +135,8 @@ internal class UsbNativePlaybackSession private constructor(
     private val feedbackMaxPacketSize: Int,
     private val feedbackInterval: Int,
     private val feedbackIntervalMode: Int,
+    private val synchronizationType: Int,
+    private val usesImplicitFeedback: Boolean,
     private val uac1SampleRateControlAdvertised: Boolean,
     private val uac2ControlInterface: Int?,
     private val uac2ClockSourceEntity: Int?,
@@ -390,6 +392,7 @@ internal class UsbNativePlaybackSession private constructor(
         val feedbackRejected = optLong("feedbackRejectedSamples", 0L)
         val feedbackStale = optBoolean("feedbackStale", true)
         val feedbackConfidence = when {
+            usesImplicitFeedback -> "implicit_nominal"
             !feedbackConfigured -> "not_configured"
             feedbackCount == 0L -> "acquiring"
             feedbackStale -> "stale"
@@ -443,6 +446,8 @@ internal class UsbNativePlaybackSession private constructor(
         put("clockPathEntityCount", snapshot?.pathEntityCount ?: 0)
         put("uac1RateReadbackAvailable", false)
         put("feedbackEndpointConfigured", feedbackConfigured)
+        put("usesImplicitFeedback", usesImplicitFeedback)
+        put("synchronizationType", if (synchronizationType >= 0) synchronizationType else JSONObject.NULL)
         put("feedbackConfidence", feedbackConfidence)
         put("feedbackRateTelemetryAvailable", feedbackEstimate != null)
         put("feedbackEstimatedRateHz", feedbackEstimate ?: JSONObject.NULL)
@@ -462,9 +467,9 @@ internal class UsbNativePlaybackSession private constructor(
             when {
                 !clockNegotiationCompleted -> "incomplete"
                 clockConfidence == "verified" && feedbackConfidence == "locked" -> "high"
-                clockConfidence == "verified" && feedbackConfidence == "not_configured" -> "high"
-                clockConfidence in setOf("verified", "read_only_matched", "descriptor_fixed") &&
-                    feedbackConfidence in setOf("locked", "not_configured", "acquiring") -> "medium"
+                clockConfidence == "verified" && feedbackConfidence in setOf("not_configured", "implicit_nominal") -> "high"
+                clockConfidence in setOf("verified", "read_only_matched", "descriptor_fixed", "set_without_readback") &&
+                    feedbackConfidence in setOf("locked", "not_configured", "acquiring", "implicit_nominal") -> "medium"
                 clockConfidence == "set_without_readback" -> "medium"
                 feedbackConfidence == "stale" -> "low"
                 else -> "low"
@@ -733,6 +738,8 @@ internal class UsbNativePlaybackSession private constructor(
                 val feedbackPacket = plan.optInt("feedback_max_packet_size", 0)
                 val feedbackInterval = plan.optInt("feedback_interval", 0)
                 val synchronizationType = plan.optInt("synchronization_type", -1)
+                val usesImplicitFeedback = plan.optBoolean("uses_implicit_feedback")
+                    || (synchronizationType == 1 && feedbackEndpoint == 0)
                 val synchronizationName = when (synchronizationType) {
                     1 -> "asynchronous"
                     2 -> "adaptive"
@@ -867,6 +874,8 @@ internal class UsbNativePlaybackSession private constructor(
                         native, decoderHandle, outputRate, endpoint, packet,
                         interval, channels, bits, subslot, outputDataFormat, feedbackEndpoint, feedbackPacket, feedbackInterval,
                         if (feedbackEndpoint == 0) 0 else if (isUac2) 2 else 1,
+                        synchronizationType,
+                        usesImplicitFeedback,
                         uac1SampleRateControlAdvertised,
                         if (isUac2) clockControlInterface else null,
                         if (isUac2) clockSourceEntity else null,
