@@ -618,6 +618,9 @@ internal class UsbNativePlaybackSession private constructor(
                 var descriptorInterfaceClass = -1
                 var descriptorInterfaceSubclass = -1
                 var audioControlDescriptorsLogged = 0
+                var audioStreamingDescriptorsLogged = 0
+                var audioEndpointDescriptorsLogged = 0
+                var audioInterfaceDescriptorsLogged = 0
                 while (descriptorOffset + 2 <= rawDescriptors.size) {
                     val descriptorLength = rawDescriptors[descriptorOffset].toInt() and 0xff
                     val descriptorType = rawDescriptors[descriptorOffset + 1].toInt() and 0xff
@@ -628,6 +631,21 @@ internal class UsbNativePlaybackSession private constructor(
                     if (descriptorType == 0x04 && descriptorLength >= 9) {
                         descriptorInterfaceClass = rawDescriptors[descriptorOffset + 5].toInt() and 0xff
                         descriptorInterfaceSubclass = rawDescriptors[descriptorOffset + 6].toInt() and 0xff
+                        val descriptorProtocol = rawDescriptors[descriptorOffset + 7].toInt() and 0xff
+                        if (descriptorInterfaceClass == 0x01 && audioInterfaceDescriptorsLogged < 32) {
+                            val descriptorHex = rawDescriptors.copyOfRange(
+                                descriptorOffset, descriptorOffset + descriptorLength
+                            ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                            Log.i(
+                                "FloweryUsbNative",
+                                "USB_AUDIO_INTERFACE offset=$descriptorOffset " +
+                                    "iface=${rawDescriptors[descriptorOffset + 2].toInt() and 0xff} " +
+                                    "alt=${rawDescriptors[descriptorOffset + 3].toInt() and 0xff} " +
+                                    "endpoints=${rawDescriptors[descriptorOffset + 4].toInt() and 0xff} " +
+                                    "subclass=$descriptorInterfaceSubclass protocol=$descriptorProtocol bytes=$descriptorHex"
+                            )
+                            audioInterfaceDescriptorsLogged++
+                        }
                     } else if (descriptorType == 0x24 &&
                         descriptorInterfaceClass == 0x01 && descriptorInterfaceSubclass == 0x01 &&
                         audioControlDescriptorsLogged < 64
@@ -637,10 +655,40 @@ internal class UsbNativePlaybackSession private constructor(
                         ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
                         Log.i("FloweryUsbNative", "USB_AC_DESCRIPTOR offset=$descriptorOffset bytes=$descriptorHex")
                         audioControlDescriptorsLogged++
+                    } else if (descriptorType == 0x24 &&
+                        descriptorInterfaceClass == 0x01 && descriptorInterfaceSubclass == 0x02 &&
+                        audioStreamingDescriptorsLogged < 64
+                    ) {
+                        val descriptorHex = rawDescriptors.copyOfRange(
+                            descriptorOffset, descriptorOffset + descriptorLength
+                        ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                        Log.i("FloweryUsbNative", "USB_AS_DESCRIPTOR offset=$descriptorOffset bytes=$descriptorHex")
+                        audioStreamingDescriptorsLogged++
+                    } else if (descriptorType == 0x05 &&
+                        descriptorInterfaceClass == 0x01 &&
+                        audioEndpointDescriptorsLogged < 64
+                    ) {
+                        val descriptorHex = rawDescriptors.copyOfRange(
+                            descriptorOffset, descriptorOffset + descriptorLength
+                        ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                        Log.i("FloweryUsbNative", "USB_AUDIO_ENDPOINT offset=$descriptorOffset bytes=$descriptorHex")
+                        audioEndpointDescriptorsLogged++
                     }
                     descriptorOffset += descriptorLength
                 }
-                Log.i("FloweryUsbNative", "USB_AC_DESCRIPTOR_SUMMARY count=$audioControlDescriptorsLogged rawBytes=${rawDescriptors.size}")
+                Log.i(
+                    "FloweryUsbNative",
+                    "USB_DESCRIPTOR_SUMMARY rawBytes=${rawDescriptors.size} " +
+                        "audioInterfaces=$audioInterfaceDescriptorsLogged " +
+                        "ac=$audioControlDescriptorsLogged " +
+                        "as=$audioStreamingDescriptorsLogged " +
+                        "endpoints=$audioEndpointDescriptorsLogged"
+                )
+                // Bounded config dump for offline reconstruction when the parser accepts no alternates.
+                if (rawDescriptors.size in 1..2048) {
+                    val configHex = rawDescriptors.joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                    Log.i("FloweryUsbNative", "USB_CONFIG_DESCRIPTOR_HEX bytes=${rawDescriptors.size} hex=$configHex")
+                }
                 val volumeControl = UsbAudioVolumeDescriptorParser.parse(rawDescriptors)
                 Log.i(
                     "FloweryUsbNative",
@@ -662,11 +710,71 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 if (!compatibilityJson.optBoolean("ok")) {
-                    probe.close()
-                    lastError = IllegalStateException(
-                        compatibilityJson.optString("error", "No compatible DAC output tuple")
+                    val rejectError = compatibilityJson.optString("error", "No compatible DAC output tuple")
+                    val parsedFormatCount = compatibilityJson.optInt("parsed_format_count", -1)
+                    val warningArray = compatibilityJson.optJSONArray("warnings")
+                    val warningCount = warningArray?.length() ?: 0
+                    Log.w(
+                        "FloweryUsbNative",
+                        "USB_COMPATIBILITY_REJECTED device=${device.deviceName} error=$rejectError " +
+                            "parsedFormatCount=$parsedFormatCount warningCount=$warningCount " +
+                            "sourceRate=$sampleRate channels=$channels sourceBits=$sourceBits sourceFormat=$sourceDataFormat"
                     )
-                    Log.w("FloweryUsbNative", "USB_COMPATIBILITY_REJECTED device=${device.deviceName} error=${lastError?.message}")
+                    if (warningArray != null) {
+                        for (warningIndex in 0 until warningArray.length()) {
+                            Log.w(
+                                "FloweryUsbNative",
+                                "USB_PARSE_WARNING device=${device.deviceName} index=$warningIndex " +
+                                    "message=${warningArray.optString(warningIndex)}"
+                            )
+                        }
+                    }
+                    try {
+                        val parseJson = JSONObject(NativeAudio.nativeParseUsbAudioDescriptors(rawDescriptors))
+                        val formats = parseJson.optJSONArray("formats")
+                        val formatCount = formats?.length() ?: 0
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_PARSE_SUMMARY device=${device.deviceName} uacVersion=${parseJson.optString("uac_version", "none")} " +
+                                "formatCount=$formatCount"
+                        )
+                        if (formats != null) {
+                            for (formatIndex in 0 until formats.length()) {
+                                val format = formats.optJSONObject(formatIndex) ?: continue
+                                Log.w(
+                                    "FloweryUsbNative",
+                                    "USB_PARSE_FORMAT index=$formatIndex " +
+                                        "iface=${format.optInt("interface_number")} " +
+                                        "alt=${format.optInt("alternate_setting")} " +
+                                        "protocol=${format.optInt("protocol")} " +
+                                        "channels=${format.opt("channels")} " +
+                                        "bits=${format.opt("bit_resolution")} " +
+                                        "subslot=${format.opt("subslot_bytes")} " +
+                                        "sync=${format.opt("synchronization_type")} " +
+                                        "endpoint=${format.opt("endpoint_address")} " +
+                                        "feedback=${format.opt("feedback_endpoint_address")} " +
+                                        "rates=${format.optJSONArray("sample_rates")}"
+                                )
+                            }
+                        }
+                        val parseWarnings = parseJson.optJSONArray("warnings")
+                        if (parseWarnings != null) {
+                            for (warningIndex in 0 until parseWarnings.length()) {
+                                Log.w(
+                                    "FloweryUsbNative",
+                                    "USB_PARSE_WARNING device=${device.deviceName} source=parse index=$warningIndex " +
+                                        "message=${parseWarnings.optString(warningIndex)}"
+                                )
+                            }
+                        }
+                    } catch (parseError: Throwable) {
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_PARSE_SUMMARY_FAILED device=${device.deviceName} error=${parseError.message}"
+                        )
+                    }
+                    probe.close()
+                    lastError = IllegalStateException(rejectError)
                     continue
                 }
                 val outputRate = compatibilityJson.optInt("output_sample_rate", -1)

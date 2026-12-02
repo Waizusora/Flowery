@@ -81,3 +81,15 @@ These fields describe Flowery-side negotiation and feedback observation. They do
 When the USB plan sets `uses_implicit_feedback`, Info Audio reports
 `feedbackConfidence=implicit_nominal` and does not open a feedback endpoint.
 Isochronous scheduling uses the negotiated nominal sample rate.
+
+
+### USB compatibility rejection diagnostics
+
+When `USB_COMPATIBILITY_REJECTED` is logged, Flowery also emits:
+
+- `USB_AUDIO_INTERFACE` / `USB_AC_DESCRIPTOR` / `USB_AS_DESCRIPTOR` / `USB_AUDIO_ENDPOINT` — raw descriptor slices for Audio class interfaces
+- `USB_DESCRIPTOR_SUMMARY` — counts of those slices and total configuration size
+- `USB_CONFIG_DESCRIPTOR_HEX` — full configuration blob (up to 2048 bytes) for offline reconstruction
+- `parsedFormatCount` and each `USB_PARSE_WARNING` / `USB_PARSE_FORMAT` entry from the native parser
+
+A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected during descriptor parse (for example invalid feedback association or endpoint layout), not merely that the source PCM tuple was unmatched.
