@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +32,7 @@ internal fun ShootingStarSeekBar(
 ) {
     val trackColor = MaterialTheme.colorScheme.outlineVariant
     val progressColor = MaterialTheme.colorScheme.primary
+    val starCoreColor = MaterialTheme.colorScheme.onPrimary
     val safeDuration = durationMs.coerceAtLeast(0L)
     val fraction = if (safeDuration > 0L) {
         positionMs.coerceIn(0L, safeDuration).toFloat() / safeDuration.toFloat()
@@ -119,7 +119,7 @@ internal fun ShootingStarSeekBar(
         }
         drawPath(star, progressColor)
         drawCircle(
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = starCoreColor,
             radius = 1.25.dp.toPx(),
             center = starCenter
         )
