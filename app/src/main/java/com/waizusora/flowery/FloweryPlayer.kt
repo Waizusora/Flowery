@@ -198,7 +198,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 decoderHandle = handle
                 nativeSessionHandle = sessionHandle
                 if (stopped.get() || playbackGeneration.get() != generation) return@thread
-                usbRouteActive = AndroidOutputRouteResolver(context).preferredTarget(OutputRoutePreferences.read(context)) == AndroidOutputTarget.USB
+                usbRouteActive = AndroidOutputRouteResolver(context).detectCurrent() == AndroidOutputTarget.USB
                 decodedSampleRate = sourceRate
                 decodedPcmFormat = pcmFormatLabel(sourceBits, sourceDataFormat)
                 check(sourceRate > 0 && channels in 1..8) {
@@ -209,10 +209,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 }
                 if (stopped.get() || playbackGeneration.get() != generation) return@thread
                 val routeResolver = AndroidOutputRouteResolver(context)
-                // AUTO follows the newest attached external route; explicit preferences
-                // force USB / AUX / Speaker / Bluetooth even when another device is present.
-                val routePreference = OutputRoutePreferences.read(context)
-                val selectedTarget = routeResolver.preferredTarget(routePreference)
+                // Android's connected output-device inventory is the sole routing authority.
+                val selectedTarget = routeResolver.detectCurrent()
+                val openedUsbDeviceId = routeResolver.resolve(selectedTarget).deviceId
                 usbRouteActive = selectedTarget == AndroidOutputTarget.USB
                 if (selectedTarget == AndroidOutputTarget.USB && aaudioQueueOutputOwner.phase() != AAudioQueueOutputOwner.Phase.CLOSED) {
                     // A retained Android-managed stream must not remain open during USB Direct playback.
@@ -274,9 +273,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         }
                         routeWatchTicks += 1
                         if (routeWatchTicks % 25 == 0 && !paused) {
-                            val latestPreference = OutputRoutePreferences.read(context)
-                            val latestTarget = routeResolver.preferredTarget(latestPreference)
-                            if (latestTarget != openedUsbTarget) {
+                            val latestTarget = routeResolver.detectCurrent()
+                            val latestRoute = routeResolver.resolve(latestTarget)
+                            if (latestTarget != openedUsbTarget || latestRoute.deviceId != openedUsbDeviceId) {
                                 if (directUsb.pause().isSuccess) {
                                     paused = true
                                     onState("Paused · output route changed")
@@ -523,12 +522,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 while (!stopped.get() && playbackGeneration.get() == generation) {
                     routeWatchTicksAaudio += 1
                     if (routeWatchTicksAaudio % 25 == 0 && !paused) {
-                        val latestPreference = OutputRoutePreferences.read(context)
-                        val latestTarget = routeResolver.preferredTarget(latestPreference)
+                        val latestTarget = routeResolver.detectCurrent()
                         val latestRoute = routeResolver.resolve(latestTarget)
-                        val deviceChanged = latestTarget != AndroidOutputTarget.SPEAKER &&
-                            latestRoute.deviceId > 0 &&
-                            latestRoute.deviceId != openedRouteDeviceId
+                        val deviceChanged = latestRoute.deviceId != openedRouteDeviceId
                         if (latestTarget != openedRouteTarget || deviceChanged) {
                             if (NativeAudio.nativePlaybackSessionCommand(sessionHandle, 3).toInt() == 0) {
                                 paused = true
