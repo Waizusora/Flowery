@@ -551,8 +551,16 @@ class MainActivity : ComponentActivity() {
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }.onFailure { error ->
+                Log.i("FloweryDiagnostics", "SAF_FOLDER_WRITE_GRANT_UNAVAILABLE uri=$uri", error)
+            }
         }.onFailure { error ->
             Log.w("FloweryDiagnostics", "SAF_PERSIST_READ_GRANT_FAILURE uri=$uri", error)
         }
