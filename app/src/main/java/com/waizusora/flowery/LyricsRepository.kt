@@ -6,12 +6,6 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 internal object LyricsRepository {
-    private fun privateFileFor(context: Context, track: AudioTrackItem, extension: String): File {
-        val directory = File(context.filesDir, "lyrics").apply { mkdirs() }
-        val stableId = track.uri.toString().hashCode().toUInt().toString(16)
-        return File(directory, "$stableId.$extension")
-    }
-
     private fun audioStem(track: AudioTrackItem): String {
         val name = Uri.decode(track.uri.lastPathSegment.orEmpty()).substringAfterLast('/')
         return name.substringBeforeLast('.', name)
