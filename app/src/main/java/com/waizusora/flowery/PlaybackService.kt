@@ -210,6 +210,9 @@ class PlaybackService : Service() {
                 else "Output changed to $outputLabel · paused · press Play")
                 io.execute {
                     runCatching {
+                        // Stop the old output immediately; the replacement session is also
+                        // opened paused so no route transition can resume without user input.
+                        if (wasPlaying) player.pause()
                         player.reopenOutputRoute(
                             Uri.parse(uriText), segmentStartMs, segmentEndMs,
                             restartPositionMs, startPaused = transition.startPaused
@@ -340,8 +343,10 @@ class PlaybackService : Service() {
             if (message.startsWith("Playing") || message.startsWith("Paused")) {
                 enginePositionAvailable = true
             }
-            if (message.startsWith("Playing") || message.startsWith("Paused") ||
-                message.startsWith("Playback error")) {
+            val outputRestartReady = message.startsWith("Playing") ||
+                message == "Paused · native USB audio" ||
+                message == "Paused · audio output changed"
+            if (outputRestartReady || message.startsWith("Playback error")) {
                 val wasSwitchingOutput = outputRouteRestartPending
                 outputRouteRestartPending = false
                 if (wasSwitchingOutput) mainHandler.postDelayed(outputRouteCheck, 100L)
