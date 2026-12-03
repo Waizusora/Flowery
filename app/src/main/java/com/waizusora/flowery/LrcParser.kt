@@ -32,7 +32,7 @@ object LrcParser {
 
     fun activeLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
         if (lines.isEmpty()) return -1
-        return lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+        return lines.indexOfLast { it.timeMs <= positionMs }
     }
 
     private fun parseEncoded(encoded: String): List<LyricLine> {
