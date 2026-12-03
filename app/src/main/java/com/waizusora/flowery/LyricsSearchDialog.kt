@@ -50,6 +50,48 @@ private data class LyricsSearchHit(
     val hasWordSync: Boolean
 )
 
+private val enhancedWordMarker = Regex("""<\\d{1,3}:\\d{2}\\.\\d{1,3}>""")
+
+private fun hasEnhancedWordMarkers(content: String): Boolean =
+    enhancedWordMarker.containsMatchIn(content)
+
+private fun formatLrcTime(timeMs: Long): String {
+    val safe = timeMs.coerceAtLeast(0L)
+    val minutes = safe / 60_000L
+    val seconds = (safe % 60_000L) / 1_000L
+    val millis = safe % 1_000L
+    return "%02d:%02d.%03d".format(java.util.Locale.ROOT, minutes, seconds, millis)
+}
+
+private fun renderLrc(lines: List<LyricLine>, enhanced: Boolean): String =
+    lines.joinToString("\\n") { line ->
+        buildString {
+            append('[').append(formatLrcTime(line.timeMs)).append(']')
+            if (enhanced && line.words.isNotEmpty()) {
+                line.words.forEach { word ->
+                    append('<').append(formatLrcTime(word.timeMs)).append('>').append(word.text)
+                }
+            } else {
+                append(line.text)
+            }
+        }
+    }
+
+private fun enhancedLyrics(record: JSONObject): String {
+    val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
+    if (hasEnhancedWordMarkers(synced)) return synced
+    val yaml = record.optString("lyricsfile").takeUnless { it == "null" }.orEmpty()
+    if (yaml.isBlank()) return ""
+    val lines = runCatching { LrcParser.parseLyricsFile(yaml) }.getOrDefault(emptyList())
+    return if (lines.any { it.words.isNotEmpty() }) renderLrc(lines, enhanced = true) else ""
+}
+
+private fun lineSyncedLyrics(content: String): String {
+    if (content.isBlank()) return ""
+    val lines = runCatching { LrcParser.parse(content) }.getOrDefault(emptyList())
+    return if (lines.isEmpty()) content else renderLrc(lines, enhanced = false)
+}
+
 @Composable
 internal fun LyricsSearchDialog(
     initialQuery: String,
@@ -83,7 +125,8 @@ internal fun LyricsSearchDialog(
                             album = item.optString("albumName"),
                             hasPlain = !item.isNull("plainLyrics") && item.optString("plainLyrics").isNotBlank(),
                             hasSynced = !item.isNull("syncedLyrics") && item.optString("syncedLyrics").isNotBlank(),
-                            hasWordSync = item.optBoolean("hasWordSync")
+                            hasWordSync = item.optBoolean("hasWordSync") ||
+                                hasEnhancedWordMarkers(item.optString("syncedLyrics"))
                         ))
                     }
                 }
@@ -157,23 +200,31 @@ internal fun LyricsSearchDialog(
                     Text(record.optString("trackName"), color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                     Text(record.optString("artistName"), color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall)
-                    val lyricsFile = record.optString("lyricsfile").takeUnless { it == "null" }.orEmpty()
                     val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
                     val plain = record.optString("plainLyrics").takeUnless { it == "null" }.orEmpty()
-                    if (record.optBoolean("hasWordSync") && lyricsFile.isNotBlank()) {
-                        TextButton(onClick = { onDownload(lyricsFile, "lyricsfile.yaml") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Save word-synced lyrics")
-                        }
+                    val enhanced = enhancedLyrics(record)
+                    if (enhanced.isNotBlank()) {
+                        TextButton(
+                            onClick = { onDownload(enhanced, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Enhanced Synced Lyrics") }
                     }
                     if (synced.isNotBlank()) {
-                        TextButton(onClick = { onDownload(synced, "lrc") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Save .LRC to song folder")
-                        }
+                        val lineLrc = lineSyncedLyrics(synced)
+                        TextButton(
+                            onClick = { onDownload(lineLrc, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Synced Lyrics") }
                     }
                     if (plain.isNotBlank()) {
-                        TextButton(onClick = { onDownload(plain, "txt") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Save plain lyrics")
-                        }
+                        TextButton(
+                            onClick = { onDownload(plain, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Plain Lyrics") }
+                        TextButton(
+                            onClick = { onDownload(plain, "txt") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .TXT · Plain Lyrics") }
                     }
                     TextButton(onClick = { selected = null }, modifier = Modifier.fillMaxWidth()) {
                         Text("Back to results")
