@@ -111,7 +111,7 @@ class AndroidOutputRouteSelectionTest {
             AndroidOutputTarget.SPEAKER,
             AndroidOutputTarget.BLUETOOTH,
         ).forEach { target ->
-            val transition = OutputRouteTransitionPolicy.forTarget(target, 42_000L)
+            val transition = OutputRouteTransitionPolicy.forDeviceChange()
             assertEquals(0L, transition.positionMs)
             assertTrue(transition.startPaused)
         }
