@@ -43,7 +43,7 @@ internal object LyricsRepository {
         val sidecar = directory?.listFiles()?.firstOrNull {
             it.isFile && it.name.equals(expectedName, ignoreCase = true)
         }
-        val uri = sidecar?.uri ?: if (extension == "lrc") track.sidecarLyricsUri else null ?: return null
+        val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null) ?: return null
         return runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                 LrcParser.parseDownloaded(it.readText(), extension)
