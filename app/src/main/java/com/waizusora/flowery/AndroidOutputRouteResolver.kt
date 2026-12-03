@@ -8,10 +8,6 @@ import android.os.Build
 internal enum class AndroidOutputTarget(val preferenceValue: String, val displayName: String) {
     USB("usb", "USB DAC"), AUX("aux", "AUX"), SPEAKER("speaker", "Speaker"), BLUETOOTH("bluetooth", "Bluetooth");
 
-    companion object {
-        fun fromPreference(value: String?): AndroidOutputTarget =
-            entries.firstOrNull { it.preferenceValue == value } ?: SPEAKER
-    }
 }
 
 internal data class AndroidOutputRoute(
@@ -45,14 +41,6 @@ internal class AndroidOutputRouteResolver(context: Context) {
 
     fun detectCurrent(): AndroidOutputTarget =
         AndroidOutputRouteSelection.detectCurrent(outputCandidates())
-
-    /**
-     * Resolve the active target from the user preference. AUTO mirrors
-     * [detectCurrent]; explicit preferences force that target even when another
-     * external device is attached.
-     */
-    fun preferredTarget(preference: OutputRoutePreference): AndroidOutputTarget =
-        AndroidOutputRouteSelection.preferredTarget(preference, outputCandidates())
 
     fun resolve(target: AndroidOutputTarget): AndroidOutputRoute {
         val candidates = outputCandidates()
@@ -120,17 +108,6 @@ internal object AndroidOutputRouteSelection {
         }
     }
 
-    fun preferredTarget(
-        preference: OutputRoutePreference,
-        candidates: List<OutputDeviceCandidate>,
-    ): AndroidOutputTarget = when (preference) {
-        OutputRoutePreference.AUTO -> detectCurrent(candidates)
-        OutputRoutePreference.USB -> AndroidOutputTarget.USB
-        OutputRoutePreference.AUX -> AndroidOutputTarget.AUX
-        OutputRoutePreference.SPEAKER -> AndroidOutputTarget.SPEAKER
-        OutputRoutePreference.BLUETOOTH -> AndroidOutputTarget.BLUETOOTH
-    }
-
     private fun isUsb(device: OutputDeviceCandidate): Boolean =
         device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
             device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
@@ -192,7 +169,7 @@ internal data class OutputRouteTransition(
 internal object OutputRouteTransitionPolicy {
     fun forTarget(target: AndroidOutputTarget, currentPositionMs: Long): OutputRouteTransition =
         OutputRouteTransition(
-            positionMs = if (target == AndroidOutputTarget.USB) 0L else currentPositionMs.coerceAtLeast(0L),
+            positionMs = 0L,
             startPaused = true,
         )
 }
