@@ -160,15 +160,23 @@ fun FloweryNavigation(
     var lyricPositionMs by remember(selectedTrack?.uri) {
         mutableLongStateOf(positionMs.coerceAtLeast(0L))
     }
-    LaunchedEffect(positionMs, isPlaying, lyricsVisible, selectedTrack?.uri) {
-        val anchorPositionMs = positionMs.coerceAtLeast(0L)
-        val anchorElapsedMs = SystemClock.elapsedRealtime()
-        lyricPositionMs = anchorPositionMs
+    var lyricAnchorPositionMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(positionMs.coerceAtLeast(0L))
+    }
+    var lyricAnchorElapsedMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
+    LaunchedEffect(positionMs, isPlaying, selectedTrack?.uri) {
+        lyricAnchorPositionMs = positionMs.coerceAtLeast(0L)
+        lyricAnchorElapsedMs = SystemClock.elapsedRealtime()
+        lyricPositionMs = lyricAnchorPositionMs
+    }
+    LaunchedEffect(isPlaying, lyricsVisible, selectedTrack?.uri) {
         if (isPlaying && lyricsVisible) {
             while (true) {
                 withFrameNanos { }
-                val elapsedMs = (SystemClock.elapsedRealtime() - anchorElapsedMs).coerceAtLeast(0L)
-                lyricPositionMs = anchorPositionMs + elapsedMs
+                val elapsedMs = (SystemClock.elapsedRealtime() - lyricAnchorElapsedMs).coerceAtLeast(0L)
+                lyricPositionMs = lyricAnchorPositionMs + elapsedMs
             }
         }
     }
