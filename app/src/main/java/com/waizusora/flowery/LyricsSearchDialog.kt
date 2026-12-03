@@ -115,7 +115,7 @@ internal fun LyricsSearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Search lyrics · LRCLIB") },
+        title = { Text("Search Lyric LRC LIB") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
