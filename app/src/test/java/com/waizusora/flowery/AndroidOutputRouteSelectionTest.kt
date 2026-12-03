@@ -104,17 +104,10 @@ class AndroidOutputRouteSelectionTest {
         assertEquals(true, speaker.startPaused)
     }
 
-    @Test fun everyOutputRouteTransitionRestartsAtTrackBeginningAndRequiresManualResume() {
-        listOf(
-            AndroidOutputTarget.USB,
-            AndroidOutputTarget.AUX,
-            AndroidOutputTarget.SPEAKER,
-            AndroidOutputTarget.BLUETOOTH,
-        ).forEach { target ->
-            val transition = OutputRouteTransitionPolicy.forDeviceChange()
-            assertEquals(0L, transition.positionMs)
-            assertTrue(transition.startPaused)
-        }
+    @Test fun outputDeviceTransitionAlwaysRestartsAtTrackBeginningAndRequiresManualResume() {
+        val transition = OutputRouteTransitionPolicy.forDeviceChange()
+        assertEquals(0L, transition.positionMs)
+        assertTrue(transition.startPaused)
     }
 
 }
