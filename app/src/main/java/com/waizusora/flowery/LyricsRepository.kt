@@ -91,11 +91,11 @@ internal object LyricsRepository {
         val stableId = track.uri.toString().hashCode().toUInt().toString(16)
         val privateLyrics = listOf("lyricsfile.yaml", "txt")
             .asSequence()
-            .map { File(directory, "$stableId.$it") }
-            .firstOrNull { it.isFile }
-            ?.let { file ->
+            .map { extension -> extension to File(directory, "$stableId.$extension") }
+            .firstOrNull { (_, file) -> file.isFile }
+            ?.let { (extension, file) ->
                 runCatching {
-                    LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), file.extension)
+                    LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
         return privateLyrics?.takeIf { it.isNotEmpty() } ?: loadSidecar(context, track)
