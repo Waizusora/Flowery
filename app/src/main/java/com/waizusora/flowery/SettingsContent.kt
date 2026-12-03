@@ -175,7 +175,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             )
                         }
                         // Keep row alignment when the last row has fewer than three chips.
-                        repeat(3 - rowPrefs.size) {
+                        repeat(3 - rowPrefs.count()) {
                             Spacer(Modifier.weight(1f))
                         }
                     }
