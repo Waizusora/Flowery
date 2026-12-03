@@ -370,6 +370,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeEngineVersio
 
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::picture::{Picture, PictureType};
 use lofty::tag::{ItemKey, Tag};
 use std::fs;
 use std::os::fd::FromRawFd;
@@ -488,7 +489,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTags(
 }
 
 
-fn write_tags_to_path(path: &std::path::Path, values: Vec<String>) -> Result<(), String> {
+fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<u8>) -> Result<(), String> {
     let mut tagged = lofty::read_from_path(path)
         .map_err(|e| format!("This format cannot be edited by Lofty: {e}"))?;
     let tag_type = tagged.primary_tag_type();
@@ -512,6 +513,14 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>) -> Result<(),
     set_tag_text(tag, ItemKey::Composer, values.next().unwrap_or_default());
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
+    tag.remove_picture_type(PictureType::CoverFront);
+    if !artwork.is_empty() {
+        let mut cursor = std::io::Cursor::new(artwork);
+        let mut picture = Picture::from_reader(&mut cursor)
+            .map_err(|error| format!("Unsupported or invalid album artwork image: {error}"))?;
+        picture.set_pic_type(PictureType::CoverFront);
+        tag.push_picture(picture);
+    }
     let mut output = fs::File::create(path)
         .map_err(|e| format!("Unable to open staged audio file for tag writing: {e}"))?;
     tagged.save_to(&mut output, WriteOptions::default())
@@ -539,9 +548,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTags(
     mut env: JNIEnv, _class: JClass, input: JByteArray, extension: JString,
     temp_dir: JString, title: JString, artist: JString, album: JString, album_artist: JString,
     genre: JString, year: JString, track: JString, disc: JString,
-    comment: JString, composer: JString, lyrics: JString,
+    comment: JString, composer: JString, lyrics: JString, artwork: JByteArray,
 ) -> jbyteArray {
     let bytes = match jbytes(&mut env, &input) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
+    let artwork = match jbytes(&mut env, &artwork) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
+    if artwork.len() > 25 * 1024 * 1024 {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
+        return std::ptr::null_mut();
+    }
     let values = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre, &year, &track, &disc, &comment, &composer, &lyrics];
     let mut strings = Vec::with_capacity(values.len());
     for value in values {
@@ -553,7 +567,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTags(
     let ext = strings.remove(0);
     let temp_dir = strings.remove(0);
     let result = with_temp_audio(&bytes, &ext, &temp_dir, |path| {
-        write_tags_to_path(path, strings)?;
+        write_tags_to_path(path, strings, artwork)?;
         fs::read(path).map_err(|e| format!("Unable to read edited audio file: {e}"))
     });
     match result {
@@ -593,6 +607,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
     mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
     title: JString, artist: JString, album: JString, album_artist: JString, genre: JString,
     year: JString, track: JString, disc: JString, comment: JString, composer: JString, lyrics: JString,
+    artwork: JByteArray,
 ) -> jstring {
     let inputs = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre,
         &year, &track, &disc, &comment, &composer, &lyrics];
@@ -603,13 +618,21 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
         }
     }
+    let artwork = match jbytes(&mut env, &artwork) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    if artwork.len() > 25 * 1024 * 1024 {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
+        return std::ptr::null_mut();
+    }
     let ext = values.remove(0);
     let temp_dir = values.remove(0);
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
         Ok(value) => value,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    match write_tags_to_path(&path, values) {
+    match write_tags_to_path(&path, values, artwork) {
         Ok(()) => write_text_to_java(&mut env, &path.to_string_lossy()),
         Err(error) => {
             let _ = fs::remove_file(&path);
