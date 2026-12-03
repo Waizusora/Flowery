@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferenceState, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Audio file information", color = MaterialTheme.colorScheme.onSurface) },
+        title = { Text("Audio File Information", color = MaterialTheme.colorScheme.onSurface) },
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
