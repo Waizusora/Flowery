@@ -38,7 +38,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -142,8 +144,12 @@ fun FloweryNavigation(
             else -> navigateBack()
         }
     }
-    var downloadedLyrics by remember(selectedTrack?.uri) {
-        mutableStateOf(LyricsRepository.load(context, selectedTrack))
+    var downloadedLyrics by remember { mutableStateOf<List<LyricLine>?>(null) }
+    LaunchedEffect(selectedTrack?.uri) {
+        val track = selectedTrack
+        downloadedLyrics = withContext(Dispatchers.IO) {
+            LyricsRepository.load(context, track)
+        }
     }
     val displayLyrics = downloadedLyrics ?: lyrics
     val lyricListState = rememberLazyListState()
