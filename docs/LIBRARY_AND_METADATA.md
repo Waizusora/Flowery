@@ -12,7 +12,7 @@ The scanner associates a sidecar `.lrc` file when its base filename matches the 
 
 Enhanced LRC word markers in `<minutes:seconds.fraction>` form are also parsed and retained as per-word timing data. The current player UI uses the line timestamps to choose the active line from the playback position and scrolls the list to that line. It visually distinguishes the active line from surrounding lines; it does not currently animate or highlight individual words using the parsed word timings.
 
-The player screen is specifically a synchronized-LRC view. It does not currently offer a separate plain-text lyrics mode. When no synchronized LRC lines are available, it displays `No synchronized LRC lyrics found.` The former `LYRICS LRC` and `Synced Lyric` captions have been removed; they were static UI labels, not controls or detection indicators.
+The same lyrics panel displays synchronized lines with playback-position tracking and untimed plain-text lines without timing highlights. When no lyrics are loaded, it offers the LRCLIB search action. The former `LYRICS LRC` and `Synced Lyric` captions have been removed; they were static UI labels, not controls or detection indicators.
 
 The lyrics panel background uses `MaterialTheme.colorScheme.primaryContainer`, so its rose color follows the active light or dark Soft Rose theme. Album artwork no longer determines the lyrics-panel background.
 
