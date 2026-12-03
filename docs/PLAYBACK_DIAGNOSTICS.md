@@ -100,3 +100,5 @@ A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected 
 - `USB_STREAM_END` includes the same `error=` field (or `none` on clean EOF/stop).
 - `USB_FEEDBACK_ACQUIRE_RETRY` records non-terminal feedback transfer failures while
   the host is still priming OUT at the nominal rate before the feedback clock locks.
+  It is also logged once per stream when an out-of-range (stale) feedback value is
+  ignored during the 2-second acquisition grace period after stream start.

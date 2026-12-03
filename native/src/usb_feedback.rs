@@ -174,6 +174,39 @@ pub fn validate_feedback_rate_hz(nominal_hz: u32, measured_hz: f64) -> Result<()
     Ok(())
 }
 
+/// Time after stream start during which an out-of-range feedback sample is
+/// treated as stale rather than fatal.
+///
+/// An asynchronous DAC may keep reporting the value it measured during the
+/// previous stream (a different sample rate) until it observes the new clock
+/// through incoming audio. Because audio is primed at the nominal rate while
+/// feedback is absent, such samples must not terminate the stream before the
+/// first audio packet is sent. The grace period is bounded so that a DAC that
+/// permanently reports an unrelated rate is still rejected.
+pub const FEEDBACK_ACQUISITION_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Decide whether an out-of-range feedback sample may be ignored.
+///
+/// Samples are tolerated only while the clock is not locked and the stream is
+/// still within [`FEEDBACK_ACQUISITION_GRACE`]. After lock, or once the grace
+/// period has elapsed, an out-of-range sample remains a terminal error.
+pub fn out_of_range_feedback_is_tolerated(
+    clock_locked: bool,
+    since_stream_start: std::time::Duration,
+) -> bool {
+    !clock_locked && within_feedback_acquisition_grace(since_stream_start)
+}
+
+/// True while the stream is still inside [`FEEDBACK_ACQUISITION_GRACE`].
+///
+/// During this window a stale in-range sample from a neighbouring sample rate
+/// (for example 44.1 kHz followed by 48 kHz) may seed the estimator. A later
+/// step change is then handled by re-seeding the estimator instead of being
+/// counted as an abrupt-rate-change failure.
+pub fn within_feedback_acquisition_grace(since_stream_start: std::time::Duration) -> bool {
+    since_stream_start < FEEDBACK_ACQUISITION_GRACE
+}
+
 /// Tracks consecutive abrupt feedback samples without coupling policy to libusb callbacks.
 #[derive(Debug, Clone, Copy)]
 pub struct FeedbackOutlierGuard {
@@ -951,5 +984,33 @@ mod reacquisition_integration_tests {
         assert_eq!(committed.next_frames(44_100.0, 125).unwrap(), 6);
     }
 
+    #[test]
+    fn stale_out_of_range_feedback_is_tolerated_only_during_unlocked_grace() {
+        use std::time::Duration;
+        assert!(out_of_range_feedback_is_tolerated(false, Duration::from_millis(0)));
+        assert!(out_of_range_feedback_is_tolerated(false, FEEDBACK_ACQUISITION_GRACE - Duration::from_millis(1)));
+        assert!(!out_of_range_feedback_is_tolerated(false, FEEDBACK_ACQUISITION_GRACE));
+        assert!(!out_of_range_feedback_is_tolerated(true, Duration::from_millis(0)));
+    }
 
+    #[test]
+    fn previous_stream_rate_is_out_of_range_for_a_different_nominal_rate() {
+        // 192 kHz or 96 kHz reported for a 44.1 kHz stream is the observed
+        // stale-feedback signature; it must be rejected by range validation
+        // and therefore handled by the acquisition grace policy.
+        assert!(validate_feedback_rate_hz(44_100, 192_000.0).is_err());
+        assert!(validate_feedback_rate_hz(44_100, 96_000.0).is_err());
+        assert!(validate_feedback_rate_hz(44_100, 44_100.0).is_ok());
+    }
+
+    #[test]
+    fn tracker_reset_discards_stale_seed_and_reseeds_from_next_sample() {
+        let mut tracker = FeedbackRateTracker::new(0.25).unwrap();
+        assert!(tracker.update_checked(44_100.0, 0.02).unwrap().is_some());
+        // A correct 48 kHz sample is a step larger than 2% from the stale seed.
+        assert!(tracker.update_checked(48_000.0, 0.02).unwrap().is_none());
+        tracker.reset();
+        assert_eq!(tracker.estimate_hz(), None);
+        assert_eq!(tracker.update_checked(48_000.0, 0.02).unwrap(), Some(48_000.0));
+    }
 }
