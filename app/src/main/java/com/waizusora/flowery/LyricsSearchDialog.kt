@@ -202,7 +202,7 @@ internal fun LyricsSearchDialog(
                         style = MaterialTheme.typography.bodySmall)
                     val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
                     val plain = record.optString("plainLyrics").takeUnless { it == "null" }.orEmpty()
-                    val enhanced = enhancedLyrics(record)
+                    val enhanced = remember(record) { enhancedLyrics(record) }
                     if (enhanced.isNotBlank()) {
                         TextButton(
                             onClick = { onDownload(enhanced, "lrc") },
@@ -210,7 +210,7 @@ internal fun LyricsSearchDialog(
                         ) { Text("Save .LRC · Enhanced Synced Lyrics") }
                     }
                     if (synced.isNotBlank()) {
-                        val lineLrc = lineSyncedLyrics(synced)
+                        val lineLrc = remember(synced) { lineSyncedLyrics(synced) }
                         TextButton(
                             onClick = { onDownload(lineLrc, "lrc") },
                             modifier = Modifier.fillMaxWidth()
