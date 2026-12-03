@@ -158,6 +158,12 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     }
                 }
                 onState(if (preparedResources == null) "Opening audio stream…" else "Starting prefetched audio…")
+                // Apply the current persisted ReplayGain configuration for every
+                // playback session, including a decoder prepared before a route change.
+                // USB Direct remains bit-perfect because its native path bypasses gain.
+                check(ReplayGainPreferences.apply(context)) {
+                    "ReplayGain preferences could not be applied to the native audio engine."
+                }
                 val sourceRate: Int
                 val channels: Int
                 val sourceBits: Int
