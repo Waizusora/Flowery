@@ -345,17 +345,17 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val resamplingLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputResamplingRequired) "Yes · Flowery SRC" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val bitDepthConversionLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputBitDepthConversionRequired) "Yes" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val sampleFormatConversionLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputSampleFormatConversionRequired) "Yes" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val usbStatus = remember(usbPlaybackStatusJson) {
                 runCatching { org.json.JSONObject(usbPlaybackStatusJson) }.getOrNull()
@@ -529,14 +529,12 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                 }
             }
-            Text(
-                if (usbDirect) {
-                    "Clock confidence and negotiated rate are separate from the selected output tuple. Feedback observations describe the explicit-feedback endpoint only. UAC2 rates remain provisional until clock negotiation confirms them. Bit-perfect stays a software candidate until end-to-end hardware verification."
-                } else {
-                    "Values marked — are not exposed by the active AAudio telemetry. AAudio uses Android-managed audio output; bit-perfect assessment is not part of this route."
-                },
-                color = muted, style = MaterialTheme.typography.bodySmall
-            )
+            if (usbDirect) {
+                Text(
+                    "Clock confidence and negotiated rate are separate from the selected output tuple. Feedback observations describe the explicit-feedback endpoint only. UAC2 rates remain provisional until clock negotiation confirms them. Bit-perfect stays a software candidate until end-to-end hardware verification.",
+                    color = muted, style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         SettingsPage.LIBRARY -> {
             Text("FOLDER SELECTION", color = color, fontWeight = FontWeight.SemiBold,
