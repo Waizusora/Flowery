@@ -144,7 +144,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
                 navigate(SettingsPage.INFO_AUDIO)
             }
-            Text("Output Device · Automatic", color = color, fontWeight = FontWeight.SemiBold,
+            Text("Output Device", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             Text(detectedOutput.displayName, color = color,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
@@ -595,6 +595,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             Text("${folders.size} folders in library", color = muted,
                 style = MaterialTheme.typography.labelSmall)
+            if (!status.startsWith("Scanning selected folders") && !status.startsWith("Refreshing ")) {
+                Text(status, color = muted, style = MaterialTheme.typography.labelSmall)
+            }
             folders.forEach { folder ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
@@ -615,7 +618,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
                 color = muted)
-            Text(status, color = muted, style = MaterialTheme.typography.labelSmall)
         }
         SettingsPage.APPEARANCE -> {
             Text("Theme", color = color, fontWeight = FontWeight.SemiBold)
