@@ -73,7 +73,7 @@ internal fun NowPlayingDestination(
                                 TextButton(onClick = onSearchLyrics) {
                                     Icon(Icons.Default.Search, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Search lyrics")
+                                    Text("Search Lyric")
                                 }
                             }
                             if (lyrics.isEmpty()) {
