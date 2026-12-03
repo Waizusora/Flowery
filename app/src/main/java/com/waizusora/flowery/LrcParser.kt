@@ -21,6 +21,7 @@ object LrcParser {
     fun parseDownloaded(content: String, extension: String): List<LyricLine> = when (extension) {
         "txt" -> parsePlain(content)
         "lyricsfile.yaml" -> parseLyricsFile(content)
+        "lrc" -> parse(content).ifEmpty { parsePlain(content) }
         else -> parse(content)
     }
 
