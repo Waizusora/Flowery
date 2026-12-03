@@ -714,11 +714,7 @@ class MainActivity : ComponentActivity() {
         selectedTrack = track
         io.execute {
             val tag = runCatching { readTag(track) }.getOrNull()
-            val parsedLyrics = track.sidecarLyricsUri?.let { lyricUri ->
-                runCatching {
-                    contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) }
-                }.getOrNull()
-            }.orEmpty()
+            val parsedLyrics = readTrackLyrics(track, tag)
             val durationMs = resolveTrackDurationMs(track, tag)
             runOnUiThread {
                 if (selectedTrack?.uri == track.uri &&
@@ -737,6 +733,24 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private fun readTrackLyrics(track: AudioTrackItem, tag: AudioTag?): List<LyricLine> {
+        val embedded = tag?.lyrics?.takeIf { it.isNotBlank() }?.let { content ->
+            runCatching {
+                val timed = LrcParser.parse(content)
+                if (timed.isNotEmpty()) timed else LrcParser.parsePlain(content)
+            }.getOrNull()
+        }.orEmpty()
+        if (embedded.isNotEmpty()) return embedded
+
+        return track.sidecarLyricsUri?.let { lyricUri ->
+            runCatching {
+                contentResolver.openInputStream(lyricUri)?.bufferedReader(Charsets.UTF_8)?.use {
+                    LrcParser.parse(it.readText())
+                }
+            }.getOrNull()
+        }.orEmpty()
+    }
+
     private fun extensionOf(track: AudioTrackItem): String =
         Uri.decode(track.uri.lastPathSegment.orEmpty()).substringAfterLast('.', "")
 
@@ -807,9 +821,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             try {
                 val tag = runCatching { readTag(track) }.getOrNull()
-                val parsedLyrics = track.sidecarLyricsUri?.let { lyricUri ->
-                    contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) }
-                }.orEmpty()
+                val parsedLyrics = readTrackLyrics(track, tag)
                 runOnUiThread {
                     currentTag = tag
                     lyrics = parsedLyrics
