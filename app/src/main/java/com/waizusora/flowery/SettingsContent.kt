@@ -238,14 +238,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 }
             }
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("USB AUDIO DEVICES", modifier = Modifier.weight(1f), color = color,
-                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = { usbAudioScan = usbAudioScanner.scan() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Text(" RESCAN")
-                }
-            }
+            Text("USB AUDIO DEVICES", color = color,
+                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
             if (usbAudioScan.usbDevices.isEmpty()) {
                 Text("No USB Audio Class devices detected.", color = muted,
                     style = MaterialTheme.typography.bodySmall)
@@ -263,11 +257,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         Text("Isochronous OUT: ${if (device.hasIsochronousOutput) "Yes" else "No"} · " +
                             "Isochronous IN: ${if (device.hasIsochronousInput) "Yes" else "No"}",
                             color = muted, style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            if (device.isPotentialExclusiveOutput) "Potential exclusive output · not verified"
-                            else "Exclusive output capability not established",
-                            color = muted, style = MaterialTheme.typography.bodySmall
-                        )
                     }
                     HorizontalDivider(color = muted.copy(alpha = .16f))
                 }
@@ -279,11 +268,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     output.sampleRates.joinToString().ifBlank { "unspecified" },
                     color = muted, style = MaterialTheme.typography.bodySmall)
             }
-            Text(
-                "Detection does not enable direct USB streaming or prove bit-perfect playback. " +
-                    "Android's public USB Host API does not expose isochronous streaming transfers.",
-                color = muted, style = MaterialTheme.typography.bodySmall
-            )
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("REPLAYGAIN", color = color, fontWeight = FontWeight.SemiBold,
