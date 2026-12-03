@@ -64,6 +64,8 @@ generation replacement, one-shot transfer, mismatched keys, and cleanup.
 
 The ownership primitive is integrated into `PlaybackService` and `FloweryPlayer`: the service prepares the next decoder/session asynchronously, then transfers a matching URI/CUE bundle to the player. Output retention and native producer handoff are implemented separately below.
 
+An output-device transition is an intentional discontinuity, not a gapless boundary. The service invalidates any decoder/session prefetched for the previous route, reopens the current track at position zero in a paused state, and waits for explicit user resume. Resume starts a fresh playback generation and schedules next-track prefetch again. The regression test `outputRouteInvalidationDiscardsOldPrefetchAndResumeCanPrepareNextTrackAgain` protects the stale-resource disposal and re-arming behavior. Gapless continuity is evaluated only for subsequent queue boundaries on the newly selected output; it is not promised across the route transition itself.
+
 ## Current scope
 
 The native transition planner, generation-safe prefetch, prepared-resource consumption, persistent AAudio output ownership, and early-boundary producer handoff are implemented. Silence-free continuity is not yet certified: physical-device listening or loopback validation remains mandatory, and changed PCM signatures still require an explicit drain/reopen transition.
