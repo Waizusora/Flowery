@@ -73,7 +73,7 @@ internal fun LyricsSearchDialog(
             try {
                 val body = withContext(Dispatchers.IO) { NativeAudio.nativeSearchLyrics(value.trim()) }
                 val array = JSONArray(body)
-                results = buildList {
+                val hits = buildList {
                     for (index in 0 until array.length()) {
                         val item = array.getJSONObject(index)
                         add(LyricsSearchHit(
@@ -87,7 +87,8 @@ internal fun LyricsSearchDialog(
                         ))
                     }
                 }
-                if (results.isEmpty()) error = "No matching lyrics found."
+                results = hits
+                if (hits.isEmpty()) error = "No matching lyrics found."
             } catch (failure: Throwable) {
                 error = failure.message ?: "Lyrics search failed."
                 results = emptyList()
