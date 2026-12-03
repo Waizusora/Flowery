@@ -96,6 +96,10 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
@@ -485,7 +489,9 @@ class MainActivity : ComponentActivity() {
                 TagEditorDialog(
                     tag = tag,
                     onDismiss = { editingTag = null },
-                    onSave = { edited -> editingTag = null; saveTags(edited) }
+                    onSave = { edited -> editingTag = null; saveTags(edited) },
+                    onAddArtwork = { uri, complete -> loadArtwork(uri, complete) },
+                    onSearchArtwork = { artworkTag, complete -> searchAlbumArtwork(artworkTag, complete) }
                 )
             }
             }
@@ -881,6 +887,139 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun loadArtwork(uri: Uri, complete: (ByteArray?, String?, String?) -> Unit) {
+        io.execute {
+            try {
+                val mime = contentResolver.getType(uri).orEmpty()
+                require(mime.startsWith("image/")) { "Selected document is not an image" }
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 25 * 1024 * 1024) { "Album artwork exceeds the 25 MiB limit" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IllegalStateException("Unable to read selected image")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Selected file is not a supported image" }
+                runOnUiThread { complete(bytes, mime, null) }
+            } catch (error: Throwable) {
+                runOnUiThread { complete(null, null, error.message ?: "Unable to load artwork") }
+            }
+        }
+    }
+
+    private fun searchAlbumArtwork(
+        tag: AudioTag,
+        complete: (ByteArray?, String?, String?) -> Unit
+    ) {
+        io.execute {
+            try {
+                val artist = tag.albumArtist.ifBlank { tag.artist }.trim()
+                val album = tag.album.trim()
+                require(album.isNotBlank() && artist.isNotBlank()) {
+                    "Album and artist are required for artwork search"
+                }
+                val query = "release:\"$album\" AND artist:\"$artist\""
+                val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+                val searchJson = JSONObject(httpGetText(
+                    "https://musicbrainz.org/ws/2/release/?query=$encoded&fmt=json&limit=5"
+                ))
+                val releases = searchJson.optJSONArray("releases")
+                    ?: throw IllegalStateException("MusicBrainz returned no release results")
+                var downloaded: Pair<ByteArray, String>? = null
+                for (index in 0 until minOf(releases.length(), 5)) {
+                    val releaseId = releases.optJSONObject(index)?.optString("id").orEmpty()
+                    if (releaseId.isBlank()) continue
+                    val archive = runCatching {
+                        JSONObject(httpGetText("https://coverartarchive.org/release/$releaseId"))
+                    }.getOrNull() ?: continue
+                    val images = archive.optJSONArray("images") ?: continue
+                    for (imageIndex in 0 until images.length()) {
+                        val image = images.optJSONObject(imageIndex) ?: continue
+                        if (!image.optBoolean("front", false)) continue
+                        val thumbnails = image.optJSONObject("thumbnails")
+                        val imageUrl = image.optString("image").takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("1200")?.takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("large")?.takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("500")?.takeIf { it.startsWith("https://") }
+                            ?: continue
+                        downloaded = httpGetImage(imageUrl)
+                        if (downloaded != null) break
+                    }
+                    if (downloaded != null) break
+                }
+                val result = downloaded ?: throw IllegalStateException(
+                    "No front-cover artwork was found for this album"
+                )
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(result.first, 0, result.first.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    "Cover Art Archive returned an unsupported image"
+                }
+                runOnUiThread { complete(result.first, result.second, null) }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    complete(null, null, error.message ?: "Album artwork search failed")
+                }
+            }
+        }
+    }
+
+    private fun httpGetText(address: String): String {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 18_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Artwork search service returned HTTP ${connection.responseCode}")
+            }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun httpGetImage(address: String): Pair<ByteArray, String>? {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 25_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)")
+            instanceFollowRedirects = true
+        }
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 25 * 1024 * 1024) { "Downloaded album artwork exceeds the 25 MiB limit" }
+                    output.write(buffer, 0, count)
+                }
+            }
+            val mime = connection.contentType?.substringBefore(';')
+                ?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            return output.toByteArray() to mime
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun saveTags(tag: AudioTag) {
         status = "Writing metadata with Lofty…"
         io.execute {
@@ -889,7 +1028,9 @@ class MainActivity : ComponentActivity() {
                 val stagedPath = contentResolver.openFileDescriptor(tag.uri, "r")?.use { descriptor ->
                     NativeAudio.nativeWriteTagsFromFd(
                         descriptor.fd, extension, cacheDir.absolutePath, tag.title, tag.artist, tag.album,
-                        tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer, tag.lyrics
+                        tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer,
+                        tag.lyrics, if (tag.pictureBase64.isBlank()) byteArrayOf()
+                        else Base64.decode(tag.pictureBase64, Base64.DEFAULT)
                     )
                 } ?: throw IllegalStateException("Unable to open original audio file")
                 val stagedFile = java.io.File(stagedPath)
