@@ -38,12 +38,29 @@ internal object ReplayGainPreferences {
             .putFloat(ALBUM_PREAMP, safe.albumPreampDb)
             .putBoolean(PREVENT_CLIPPING, safe.preventClipping)
             .apply()
-        return NativeAudio.nativeSetReplayGainSettings(
+        return apply(safe, NativeAudio::nativeSetReplayGainSettings)
+    }
+
+    /**
+     * Reapply the persisted settings without rewriting SharedPreferences.
+     * Playback calls this for every new decoder/session, including route restarts.
+     */
+    fun apply(context: Context): Boolean =
+        apply(read(context), NativeAudio::nativeSetReplayGainSettings)
+
+    internal fun apply(
+        state: ReplayGainPreferenceState,
+        nativeSetter: (Int, Float, Float, Boolean) -> Int,
+    ): Boolean {
+        val safe = state.copy(
+            mode = state.mode.coerceIn(0, 2),
+            trackPreampDb = state.trackPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+            albumPreampDb = state.albumPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+        )
+        return nativeSetter(
             safe.mode, safe.trackPreampDb, safe.albumPreampDb, safe.preventClipping
         ) == 0
     }
-
-    fun apply(context: Context): Boolean = saveAndApply(context, read(context))
 }
 
 internal data class ReplayGainDisplayPlan(
