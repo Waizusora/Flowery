@@ -189,7 +189,7 @@ class PlaybackService : Service() {
                 val segmentEndMs = queueCueEnds.getOrNull(queueIndex)?.takeIf { it > 0L }
                 // USB attach always starts from the track's beginning. AAudio-to-AAudio
                 // changes (and USB removal back to AAudio) preserve the elapsed position.
-                val transition = OutputRouteTransitionPolicy.forTarget(nextTarget, previousPositionMs)
+                val transition = OutputRouteTransitionPolicy.forDeviceChange()
                 val restartPositionMs = transition.positionMs
                 recoveryPositionMs = restartPositionMs
                 persistPlaybackSnapshot()
