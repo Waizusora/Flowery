@@ -41,6 +41,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -144,6 +145,7 @@ fun FloweryNavigation(
             else -> navigateBack()
         }
     }
+    val lyricSaveScope = rememberCoroutineScope()
     var downloadedLyrics by remember { mutableStateOf<List<LyricLine>?>(null) }
     LaunchedEffect(selectedTrack?.uri) {
         downloadedLyrics = null
@@ -387,18 +389,23 @@ fun FloweryNavigation(
             initialQuery = listOf(displayTitle, displayArtist).filter { it.isNotBlank() }.joinToString(" "),
             onDismiss = { showLyricsSearch = false },
             onDownload = { content, extension ->
-                runCatching { LyricsRepository.save(context, selectedTrack, extension, content) }
-                    .onSuccess { parsed ->
+                lyricSaveScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            LyricsRepository.save(context, selectedTrack, extension, content)
+                        }
+                    }.onSuccess { parsed ->
                         downloadedLyrics = parsed
                         showLyricsSearch = false
-                    }
-                    .onFailure { error ->
+                        Toast.makeText(context, "Lyrics saved", Toast.LENGTH_SHORT).show()
+                    }.onFailure { error ->
                         Toast.makeText(
                             context,
                             error.message ?: "Unable to save downloaded lyrics.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
+                }
             }
         )
     }
