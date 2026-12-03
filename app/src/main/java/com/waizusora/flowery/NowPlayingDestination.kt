@@ -164,7 +164,6 @@ internal fun NowPlayingDestination(
                     "Repeat", tint = if (repeatMode == 0) foreground else MaterialTheme.colorScheme.primary) }
             }
             if (selectedTrack != null) {
-                val seekDurationMs = durationMs.coerceAtLeast(1L)
                 ShootingStarSeekBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
