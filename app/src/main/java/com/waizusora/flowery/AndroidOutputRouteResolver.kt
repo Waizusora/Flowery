@@ -6,7 +6,7 @@ import android.media.AudioManager
 import android.os.Build
 
 internal enum class AndroidOutputTarget(val preferenceValue: String, val displayName: String) {
-    USB("usb", "USB DAC"), AUX("aux", "AUX"), SPEAKER("speaker", "Speaker"), BLUETOOTH("bluetooth", "Bluetooth");
+    USB("usb", "USB"), AUX("aux", "Wired"), SPEAKER("speaker", "Speaker"), BLUETOOTH("bluetooth", "Bluetooth");
 
 }
 
