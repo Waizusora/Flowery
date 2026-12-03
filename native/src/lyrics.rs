@@ -195,6 +195,7 @@ mod tests {
         assert_eq!(lines[2].time_ms, 3_125);
         assert_eq!(lines[0].text, "Second");
         assert!(lines[0].words.is_empty());
+        assert!(lines[0].synchronized);
     }
 
     #[test]
@@ -249,6 +250,7 @@ mod tests {
         assert_eq!(lines[1].text, "");
         assert_eq!(lines[2].text, "Verse two");
         assert!(lines.iter().all(|line| line.time_ms == 0 && line.words.is_empty()));
+        assert!(lines.iter().all(|line| !line.synchronized));
     }
 
     #[test]
