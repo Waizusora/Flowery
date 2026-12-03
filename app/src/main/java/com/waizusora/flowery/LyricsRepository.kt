@@ -37,36 +37,36 @@ internal object LyricsRepository {
         return directory
     }
 
-    private fun loadSidecar(context: Context, track: AudioTrackItem): List<LyricLine>? {
-        val expectedName = "${audioStem(track)}.lrc"
+    private fun loadSidecar(context: Context, track: AudioTrackItem, extension: String): List<LyricLine>? {
+        val expectedName = "${audioStem(track)}.$extension"
         val directory = trackDirectory(context, track)
         val sidecar = directory?.listFiles()?.firstOrNull {
             it.isFile && it.name.equals(expectedName, ignoreCase = true)
         }
-        val uri = sidecar?.uri ?: track.sidecarLyricsUri ?: return null
+        val uri = sidecar?.uri ?: if (extension == "lrc") track.sidecarLyricsUri else null ?: return null
         return runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                LrcParser.parse(it.readText())
+                LrcParser.parseDownloaded(it.readText(), extension)
             }?.takeIf { lines -> lines.isNotEmpty() }
         }.getOrNull()
     }
 
-    private fun saveSidecar(context: Context, track: AudioTrackItem, content: String) {
+    private fun saveSidecar(context: Context, track: AudioTrackItem, extension: String, content: String) {
         val directory = trackDirectory(context, track)
             ?: throw IllegalStateException("Unable to locate the song folder in the selected library.")
         if (!directory.canWrite()) {
             throw SecurityException("Flowery does not have write access to the song folder. Re-add the library folder and grant write access.")
         }
-        val name = "${audioStem(track)}.lrc"
+        val name = "${audioStem(track)}.$extension"
         val existing = directory.listFiles().firstOrNull {
             it.isFile && it.name.equals(name, ignoreCase = true)
         }
-        val target = existing ?: directory.createFile("application/octet-stream", name)
+        val target = existing ?: directory.createFile("text/plain", name)
             ?: throw IllegalStateException("Unable to create $name in the song folder.")
         context.contentResolver.openOutputStream(target.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
             it.write(content)
             it.flush()
-        } ?: throw IllegalStateException("The selected folder provider does not allow writing the LRC file.")
+        } ?: throw IllegalStateException("The selected folder provider does not allow writing the .$extension lyrics file.")
     }
 
     fun save(context: Context, track: AudioTrackItem, extension: String, content: String): List<LyricLine> {
@@ -77,11 +77,7 @@ internal object LyricsRepository {
                 throw IllegalArgumentException("Downloaded lyrics could not be parsed as .$extension.", error)
             }
         require(parsed.isNotEmpty()) { "Downloaded lyrics contain no readable lyric lines." }
-        if (extension == "lrc") {
-            saveSidecar(context, track, content)
-        } else {
-            privateFileFor(context, track, extension).writeText(content, Charsets.UTF_8)
-        }
+        saveSidecar(context, track, extension, content)
         return parsed
     }
 
@@ -89,6 +85,12 @@ internal object LyricsRepository {
         track ?: return null
         val directory = File(context.filesDir, "lyrics")
         val stableId = track.uri.toString().hashCode().toUInt().toString(16)
+        val lrcSidecar = loadSidecar(context, track, "lrc")
+        if (!lrcSidecar.isNullOrEmpty()) return lrcSidecar
+        val textSidecar = loadSidecar(context, track, "txt")
+        if (!textSidecar.isNullOrEmpty()) return textSidecar
+
+        // Keep compatibility with downloads saved in app-private storage by older builds.
         val privateLyrics = listOf("lyricsfile.yaml", "txt")
             .asSequence()
             .map { extension -> extension to File(directory, "$stableId.$extension") }
@@ -98,14 +100,12 @@ internal object LyricsRepository {
                     LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
-        val sidecar = loadSidecar(context, track)
         if (!privateLyrics.isNullOrEmpty()) return privateLyrics
-        if (!sidecar.isNullOrEmpty()) return sidecar
 
         // Preserve LRC files downloaded by versions that stored every format privately.
         val legacyLrc = File(directory, "$stableId.lrc")
         return runCatching {
-            if (legacyLrc.isFile) LrcParser.parse(legacyLrc.readText(Charsets.UTF_8)) else null
+            if (legacyLrc.isFile) LrcParser.parseDownloaded(legacyLrc.readText(Charsets.UTF_8), "lrc") else null
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 }
