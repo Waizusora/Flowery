@@ -187,6 +187,37 @@ lines:
     }
 
     #[test]
+    fn accepts_lrclib_lyricsfile_metadata_and_word_end_times() {
+        let input = r#"
+version: '1.0'
+metadata:
+  title: Still Alive
+  artist: Aperture Science Psychoacoustics Laboratories
+  duration_ms: 176457
+lines:
+  - text: This was a triumph.
+    start_ms: 290
+    end_ms: 3840
+    words:
+      - text: "This "
+        start_ms: 290
+        end_ms: 536
+      - text: "was "
+        start_ms: 536
+        end_ms: 784
+plain: |
+  This was a triumph.
+"#;
+        let lines = parse_lyrics_file(input).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].time_ms, 290);
+        assert_eq!(lines[0].text, "This was a triumph.");
+        assert_eq!(lines[0].words[0].text, "This ");
+        assert_eq!(lines[0].words[1].time_ms, 536);
+        assert!(lines[0].synchronized);
+    }
+
+    #[test]
     fn yaml_serde_preserves_plain_lyrics_fallback_and_clamps_negative_time() {
         let input = "plain: |\n  First line\n  Second line\n";
         let lines = parse_lyrics_file(input).unwrap();
