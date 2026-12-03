@@ -1,6 +1,6 @@
 package com.waizusora.flowery
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -15,11 +15,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
@@ -28,6 +33,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -130,17 +137,12 @@ internal fun NowPlayingDestination(
                             }
                         }
                     } else {
-                        val art = remember(albumArtBytes, currentTag?.pictureBase64) {
-                            runCatching {
-                                val bytes = albumArtBytes
-                                    ?: currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { Base64.decode(it, Base64.DEFAULT) }
-                                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-                            }.getOrNull()
-                        }
-                        if (art != null) Image(art, "Album artwork", Modifier.fillMaxSize(),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                        else Icon(Icons.Default.MusicNote, "No artwork", tint = muted, modifier = Modifier.size(80.dp))
-
+                        NowPlayingArtwork(
+                            encodedBytes = albumArtBytes,
+                            embeddedArtworkBase64 = currentTag?.pictureBase64,
+                            modifier = Modifier.fillMaxSize(),
+                            placeholderTint = muted
+                        )
                     }
                 }
             }
@@ -200,3 +202,45 @@ internal fun NowPlayingDestination(
             }
 }
 
+
+
+@Composable
+private fun NowPlayingArtwork(
+    encodedBytes: ByteArray?,
+    embeddedArtworkBase64: String?,
+    modifier: Modifier = Modifier,
+    placeholderTint: Color
+) {
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val targetSizePx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+        LaunchedEffect(encodedBytes, embeddedArtworkBase64, targetSizePx) {
+            val hasArtwork = encodedBytes?.isNotEmpty() == true || !embeddedArtworkBase64.isNullOrBlank()
+            if (!hasArtwork) {
+                bitmap = null
+            } else {
+                val decoded = withContext(Dispatchers.IO) {
+                    val source = encodedBytes ?: runCatching {
+                        Base64.decode(embeddedArtworkBase64, Base64.DEFAULT)
+                    }.getOrNull()
+                    source?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
+                }
+                bitmap = decoded
+            }
+        }
+
+        val displayedBitmap = bitmap
+        if (displayedBitmap != null) {
+            Image(
+                bitmap = displayedBitmap.asImageBitmap(),
+                contentDescription = "Album artwork",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Icon(Icons.Default.MusicNote, "No artwork", tint = placeholderTint,
+                modifier = Modifier.size(80.dp))
+        }
+    }
+}
