@@ -85,7 +85,7 @@ android {
 tasks.named("preBuild").configure { dependsOn(downloadNotoSans) }
 
 dependencies {
-    // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.0.21 compiler.
+    // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.4.21 compiler.
     // Older transitive metadata (for example coroutines 1.7.x) may request 1.8.20.
     constraints {
         implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.4.21")
