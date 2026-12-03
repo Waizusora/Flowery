@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.hardware.usb.UsbManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -156,9 +157,24 @@ fun FloweryNavigation(
     }
     val displayLyrics = downloadedLyrics ?: lyrics
     val lyricListState = rememberLazyListState()
-    val hasSynchronizedLyrics = displayLyrics.any { it.timeMs > 0L }
-    val activeLyricIndex = remember(displayLyrics, positionMs) {
-        if (hasSynchronizedLyrics) LrcParser.activeLineIndex(displayLyrics, positionMs) else -1
+    var lyricPositionMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(positionMs.coerceAtLeast(0L))
+    }
+    LaunchedEffect(positionMs, isPlaying, lyricsVisible, selectedTrack?.uri) {
+        val anchorPositionMs = positionMs.coerceAtLeast(0L)
+        val anchorElapsedMs = SystemClock.elapsedRealtime()
+        lyricPositionMs = anchorPositionMs
+        if (isPlaying && lyricsVisible) {
+            while (true) {
+                withFrameNanos { }
+                val elapsedMs = (SystemClock.elapsedRealtime() - anchorElapsedMs).coerceAtLeast(0L)
+                lyricPositionMs = anchorPositionMs + elapsedMs
+            }
+        }
+    }
+    val hasSynchronizedLyrics = displayLyrics.any { it.synchronized }
+    val activeLyricIndex = remember(displayLyrics, lyricPositionMs) {
+        if (hasSynchronizedLyrics) LrcParser.activeLineIndex(displayLyrics, lyricPositionMs) else -1
     }
     LaunchedEffect(lyricsVisible, activeLyricIndex, displayLyrics.size, hasSynchronizedLyrics) {
         if (lyricsVisible && hasSynchronizedLyrics && displayLyrics.isNotEmpty()) {
@@ -293,6 +309,7 @@ fun FloweryNavigation(
                     lyricListState = lyricListState,
                     lyrics = displayLyrics,
                     activeLyricIndex = activeLyricIndex,
+                    lyricsPositionMs = lyricPositionMs,
                     currentTag = currentTag,
                     albumArtBytes = albumArtBytes,
                     displayTitle = displayTitle,
