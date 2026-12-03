@@ -3,7 +3,12 @@ package com.waizusora.flowery
 import org.json.JSONArray
 
 data class LyricWord(val timeMs: Long, val text: String)
-data class LyricLine(val timeMs: Long, val text: String, val words: List<LyricWord> = emptyList())
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val words: List<LyricWord> = emptyList(),
+    val synchronized: Boolean = false
+)
 
 object LrcParser {
     /**
@@ -46,7 +51,8 @@ object LrcParser {
                                     add(LyricWord(word.getLong("timeMs"), word.getString("text")))
                                 }
                             }
-                        }.orEmpty()
+                        }.orEmpty(),
+                        synchronized = entry.optBoolean("synchronized", entry.getLong("timeMs") > 0L)
                     )
                 )
             }
