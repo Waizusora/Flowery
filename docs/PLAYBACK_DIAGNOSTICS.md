@@ -102,3 +102,10 @@ A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected 
   the host is still priming OUT at the nominal rate before the feedback clock locks.
   It is also logged once per stream when an out-of-range (stale) feedback value is
   ignored during the 2-second acquisition grace period after stream start.
+
+### USB feedback cadence logging
+
+`USB_FEEDBACK_CADENCE` is emitted at most about once every five seconds while
+feedback samples are accepted. An interval is counted as delayed only when it
+exceeds four times the descriptor polling period, which matches typical Android
+high-speed host scheduling without flooding diagnostics.
