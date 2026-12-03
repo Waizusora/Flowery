@@ -8,7 +8,7 @@ Rust owns audio classification, same-directory sidecar matching, playlist parsin
 
 ## Audio tag editor and album artwork
 
-The tag editor can add, replace, or remove the embedded front-cover image. ADD opens Android's Storage Access Framework document picker and accepts image files; the image is validated before it is passed to Lofty. Remove clears the embedded front-cover picture when the tag changes are saved. Other picture types, such as back covers, are preserved.
+The tag editor can add, replace, or remove the embedded front-cover image. ADD opens Android's Storage Access Framework document picker and accepts image files; the image is validated before it is passed to Lofty. Remove clears the embedded album-cover picture when the tag changes are saved. Picture types that the format distinguishes (such as ID3v2 back covers) are preserved; formats such as MP4 use a generic picture type, so their existing generic cover is replaced.
 
 Search uses the album title and album artist (falling back to track artist) to query MusicBrainz releases, then checks Cover Art Archive for a front cover. It downloads the original image URL when available and falls back to the largest published thumbnail. Search requires an internet connection and matching release artwork in those services; it is optional and does not block manual artwork selection. Requests send the album and artist metadata to MusicBrainz, and selected artwork is embedded in the audio file only after the user saves the tag editor.
 
