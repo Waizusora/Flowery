@@ -50,7 +50,7 @@ private data class LyricsSearchHit(
     val hasWordSync: Boolean
 )
 
-private val enhancedWordMarker = Regex("""<\\d{1,3}:\\d{2}\\.\\d{1,3}>""")
+private val enhancedWordMarker = Regex("""<\d{1,3}:\d{2}\.\d{1,3}>""")
 
 private fun hasEnhancedWordMarkers(content: String): Boolean =
     enhancedWordMarker.containsMatchIn(content)
@@ -64,7 +64,7 @@ private fun formatLrcTime(timeMs: Long): String {
 }
 
 private fun renderLrc(lines: List<LyricLine>, enhanced: Boolean): String =
-    lines.joinToString("\\n") { line ->
+    lines.joinToString("\n") { line ->
         buildString {
             append('[').append(formatLrcTime(line.timeMs)).append(']')
             if (enhanced && line.words.isNotEmpty()) {
