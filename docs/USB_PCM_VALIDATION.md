@@ -402,3 +402,54 @@ malformed byte sequences. They assert parser panic-safety. UAC1 EP_GENERAL
 class-specific endpoint descriptors must have exactly seven bytes; oversized
 forms are rejected and cannot produce a playback plan. CI validates this
 software behavior only; physical-device descriptor captures remain outstanding.
+
+## Stale explicit-feedback tolerance after a sample-rate change
+
+An asynchronous DAC may keep reporting the feedback value it measured during
+the previous stream until it observes the new clock through incoming audio.
+After a sample-rate change, the first feedback packets can therefore carry the
+previous rate. Field logs from a UAC2 DAC showed 192 kHz and 96 kHz values
+reported for a 44.1 kHz stream, which the nominal-rate tolerance (±10%)
+correctly classifies as out of range.
+
+Previously, the first such sample was terminal and the stream ended before any
+audio packet was submitted. Because no audio was sent, the DAC never updated
+its feedback value, and every later start at the same rate failed identically.
+
+The worker now applies the following policy:
+
+- An out-of-range sample is ignored, not fatal, while the clock is not locked
+  and the stream is within `FEEDBACK_ACQUISITION_GRACE` (2 seconds) of its
+  start. Audio continues to be primed at the nominal rate, which allows the
+  DAC to measure the new clock and report a valid value.
+- During the same grace period, a step change larger than the 2% stability
+  guard resets the estimator instead of counting toward the abrupt-change
+  limit. This covers a stale in-range value from a neighbouring rate, such as
+  44.1 kHz followed by 48 kHz.
+- After the clock is locked, or once the grace period has elapsed, an
+  out-of-range sample remains a terminal error, so a DAC that permanently
+  reports an unrelated rate is still rejected.
+
+The first ignored sample is logged once per stream as
+`USB_FEEDBACK_ACQUIRE_RETRY` with the rejection reason. Native unit tests cover
+the grace-period boundary, the locked-clock exception, the stale-rate
+signature, and estimator re-seeding. Behavior on physical hardware requires
+re-testing with the DAC after each sample-rate change.
+
+## PCM queue back-pressure
+
+`PcmQueue` keeps two views of occupancy: the SPSC ring, which determines free
+space, and an atomic frame counter used for capacity accounting and EOF
+detection. The consumer releases ring space before it decrements the counter,
+so the producer can briefly observe free ring space while the counter still
+includes already-consumed frames. A strict push treated this window as a
+capacity violation and ended playback with
+`PCM producer exceeded the bounded queue capacity`. The failure was observed
+after about one minute of 192 kHz / 24-bit playback.
+
+`PcmQueue::try_push` now returns `Ok(false)` when the queue lacks room, and
+`push_pcm_bytes_with_backpressure` waits one millisecond and retries the same
+chunk. Misaligned input and writes after the terminal state remain errors. The
+strict `push` wrapper still reports a full queue as an error for callers that
+cannot wait. Native tests cover the full-queue result and a producer that
+completes only after the consumer releases space.

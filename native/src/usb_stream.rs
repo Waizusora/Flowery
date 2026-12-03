@@ -146,7 +146,27 @@ impl PcmQueue {
         self.starvation_count.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Strict push: a full queue is reported as an error.
+    ///
+    /// Producers that can wait for the consumer must use [`Self::try_push`].
     fn push(&self, bytes: &[u8]) -> Result<(), String> {
+        if self.try_push(bytes)? {
+            Ok(())
+        } else {
+            Err("PCM producer exceeded the bounded queue capacity".into())
+        }
+    }
+
+    /// Attempts to enqueue `bytes` without blocking.
+    ///
+    /// Returns `Ok(true)` when the bytes were enqueued and `Ok(false)` when
+    /// the queue currently lacks room for them. A full queue is a transient
+    /// flow-control condition: the consumer releases ring space in
+    /// `take_frames` before it decrements `queued_frames`, so the producer may
+    /// observe free ring slots while the occupancy counter still includes
+    /// frames that were already consumed. Only malformed input and terminal
+    /// producer states are errors.
+    fn try_push(&self, bytes: &[u8]) -> Result<bool, String> {
         if bytes.len() % self.frame_bytes != 0 {
             return Err("Decoder produced PCM that is not aligned to complete frames".into());
         }
@@ -161,7 +181,7 @@ impl PcmQueue {
         let mut queued = self.queued_frames.load(Ordering::Acquire);
         loop {
             if frames > capacity.saturating_sub(queued) {
-                return Err("PCM producer exceeded the bounded queue capacity".into());
+                return Ok(false);
             }
             match self.queued_frames.compare_exchange_weak(
                 queued,
@@ -176,9 +196,9 @@ impl PcmQueue {
         let producer = unsafe { &mut *self.producer.get() };
         if producer.push_entire_slice(bytes).is_err() {
             self.queued_frames.fetch_sub(frames, Ordering::AcqRel);
-            return Err("PCM producer exceeded the bounded queue capacity".into());
+            return Ok(false);
         }
-        Ok(())
+        Ok(true)
     }
 
     fn finish(&self, error: Option<String>) {
@@ -316,7 +336,12 @@ fn push_pcm_bytes_with_backpressure(
             .min(total_frames - offset_frames);
         let start = offset_frames * queue.frame_bytes;
         let end = start + frames * queue.frame_bytes;
-        queue.push(&bytes[start..end])?;
+        // A full queue is transient back-pressure, not a failure: wait for the
+        // USB submit worker to release space and retry the same chunk.
+        if !queue.try_push(&bytes[start..end])? {
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        }
         offset_frames += frames;
     }
     Ok(true)
@@ -1092,6 +1117,8 @@ fn run_worker(
             return;
         }
     };
+    let stream_started_at = Instant::now();
+    let mut stale_feedback_logged = false;
     let mut feedback_outlier_guard = match FeedbackOutlierGuard::new(3) {
         Ok(guard) => guard,
         Err(message) => {
@@ -1533,7 +1560,22 @@ fn run_worker(
                                     .collect::<String>();
                                 if let Err(message) = crate::usb_feedback::validate_feedback_rate_hz(config.sample_rate, measured) {
                                     feedback_telemetry.record_rejected();
-                                    set_error(&error, &status, message);
+                                    if crate::usb_feedback::out_of_range_feedback_is_tolerated(
+                                        feedback_tracker.is_locked(REQUIRED_STABLE_FEEDBACK_SAMPLES),
+                                        stream_started_at.elapsed(),
+                                    ) {
+                                        // Stale value from the previous stream. Keep
+                                        // priming at the nominal rate until the DAC
+                                        // measures the new clock.
+                                        if !stale_feedback_logged {
+                                            stale_feedback_logged = true;
+                                            log_usb_diagnostic(&format!(
+                                                "USB_FEEDBACK_ACQUIRE_RETRY reason={message}"
+                                            ));
+                                        }
+                                    } else {
+                                        set_error(&error, &status, message);
+                                    }
                                 } else if feedback_reacquisition.ignores_feedback_for_estimation() {
                                     // Keep the feedback endpoint alive while old
                                     // audio transfers drain, but do not seed the
@@ -1558,7 +1600,15 @@ fn run_worker(
                                         }
                                         Ok(None) => {
                                             feedback_telemetry.record_rejected();
-                                            if feedback_outlier_guard.record_outlier() {
+                                            if crate::usb_feedback::within_feedback_acquisition_grace(stream_started_at.elapsed()) {
+                                                // The estimator may have been seeded by a
+                                                // stale sample from the previous stream.
+                                                // Re-seed it from the next sample and keep
+                                                // sizing packets at the nominal rate.
+                                                feedback_tracker.reset();
+                                                feedback_rate_hz = None;
+                                                feedback_outlier_guard.record_accepted();
+                                            } else if feedback_outlier_guard.record_outlier() {
                                                 set_error(&error, &status, "USB feedback clock produced repeated abrupt rate changes".into());
                                             }
                                         }
@@ -2262,6 +2312,38 @@ mod pcm_queue_tests {
         for status in [1, 2, 3, 4, 5, 6, -1] {
             assert!(super::transfer_status_failed(status), "status={status}");
         }
+    }
+
+    #[test]
+    fn try_push_reports_full_queue_as_back_pressure_not_error() {
+        let queue = PcmQueue::new(4).unwrap();
+        let full = vec![0u8; PCM_QUEUE_CAPACITY_FRAMES * 4];
+        assert_eq!(queue.try_push(&full), Ok(true));
+        assert_eq!(queue.try_push(&[1, 2, 3, 4]), Ok(false));
+        assert!(queue.try_push(&[1, 2, 3]).is_err());
+        queue.take_frames(1, false).unwrap();
+        assert_eq!(queue.try_push(&[1, 2, 3, 4]), Ok(true));
+    }
+
+    #[test]
+    fn backpressure_push_waits_for_consumer_instead_of_failing() {
+        let queue = Arc::new(PcmQueue::new(4).unwrap());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let first = vec![0u8; PCM_QUEUE_CAPACITY_FRAMES * 4];
+        assert_eq!(push_pcm_bytes_with_backpressure(&queue, &first, &stop), Ok(true));
+        let consumer_queue = Arc::clone(&queue);
+        let consumer = std::thread::spawn(move || {
+            let mut taken = 0usize;
+            while taken < 4_096 {
+                if let Some(bytes) = consumer_queue.take_frames(512, true) {
+                    taken += bytes.len() / 4;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        let second = vec![1u8; 4_096 * 4];
+        assert_eq!(push_pcm_bytes_with_backpressure(&queue, &second, &stop), Ok(true));
+        consumer.join().unwrap();
     }
 
     #[test]
