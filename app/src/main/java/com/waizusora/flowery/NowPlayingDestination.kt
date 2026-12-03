@@ -38,6 +38,7 @@ internal fun NowPlayingDestination(
     lyricListState: LazyListState,
     lyrics: List<LyricLine>,
     activeLyricIndex: Int,
+    lyricsPositionMs: Long,
     currentTag: AudioTag?,
     albumArtBytes: ByteArray?,
     displayTitle: String,
@@ -93,7 +94,7 @@ internal fun NowPlayingDestination(
                                     ) {
                                     itemsIndexed(lyrics, key = { index, line -> "${line.timeMs}-$index" }) { index, line ->
                                         val active = index == activeLyricIndex
-                                        val activeWordIndex = if (active) LrcParser.currentWordIndex(line, positionMs) else -1
+                                        val activeWordIndex = if (active) LrcParser.currentWordIndex(line, lyricsPositionMs) else -1
                                         val wordHighlightColor = MaterialTheme.colorScheme.primary
                                         val lyricText = buildAnnotatedString {
                                             if (line.words.isEmpty()) {
