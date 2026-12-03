@@ -16,15 +16,17 @@ The player screen is specifically a synchronized-LRC view. It does not currently
 
 The lyrics panel background uses `MaterialTheme.colorScheme.primaryContainer`, so its rose color follows the active light or dark Soft Rose theme. Album artwork no longer determines the lyrics-panel background.
 
-## Downloaded lyrics
+## Downloaded and embedded lyrics
 
-The player can search LRCLIB and retrieve plain-text lyrics, synchronized LRC, and word-synchronized YAML lyrics. Downloads are parsed before they are written to app-private storage and are associated with the selected audio document URI. Unsupported, malformed, or empty lyric payloads are rejected with an in-app error message; an invalid download does not replace a previously saved lyric file. When downloaded lyrics are present, the lyrics view uses that list in preference to sidecar lyrics. Otherwise, it displays the track's sidecar LRC lyrics.
+The player can search LRCLIB for plain-text lyrics, synchronized LRC, and word-synchronized YAML lyrics. The search dialog uses the active Material theme for its surface, controls, search icon, result rows, and selection actions. Search results show the available lyric formats in a compact list.
 
-Downloaded lyrics are stored under the application's private files directory. They are not written into the source audio file or uploaded by Flowery.
+Synchronized LRC downloads are validated and saved beside the audio file using the same filename stem (for example, `Track.flac` becomes `Track.lrc`). An existing matching sidecar is updated rather than creating a duplicate. This requires the selected SAF tree to grant Flowery write access. Folder selection persists read access independently from optional write access; if the provider does not grant write access, saving the sidecar reports an actionable error. Word-synchronized YAML and plain-text downloads remain in app-private storage.
+
+On playback, Flowery reads embedded lyrics from the audio tags through Lofty. Embedded LRC is parsed as synchronized lyrics; embedded plain text is parsed as untimed lines. If no usable embedded lyrics are present, Flowery falls back to a matching sidecar LRC. A previously downloaded sidecar or app-private lyric download is then used by the player in preference to the automatically discovered lyric list. Malformed or empty downloads are rejected before saving. Lyrics are not uploaded by Flowery.
 
 ## Last-selected track restoration
 
-Flowery persists the identity of the last selected track, including playlist or CUE entry details where applicable. On startup, the application resolves that identity against the restored library index and reloads available audio tags and sidecar lyrics. The player displays the embedded title when present, otherwise the indexed track title, and uses `Unknown artist` when artist metadata is absent. This restores track identity and metadata for display; it does not automatically restart audio playback.
+Flowery persists the identity of the last selected track, including playlist or CUE entry details where applicable. On startup, the application resolves that identity against the restored library index and reloads available audio tags, embedded lyrics, and sidecar lyrics. The player displays the embedded title when present, otherwise the indexed track title, and uses `Unknown artist` when artist metadata is absent. This restores track identity and metadata for display; it does not automatically restart audio playback.
 
 ## Audio tags
 
