@@ -129,16 +129,19 @@ fun FloweryNavigation(
             Destination.WELCOME -> Unit
         }
     }
-    BackHandler(enabled = destination != Destination.WELCOME) {
-        if (destination == Destination.PLAYER) {
-            // Back from Now Playing backgrounds the task like Home; playback remains owned by PlaybackService.
-            (context as? Activity)?.moveTaskToBack(true)
-        } else {
-            navigateBack()
-        }
-    }
     var lyricsVisible by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
+    BackHandler(enabled = destination != Destination.WELCOME) {
+        when {
+            showLyricsSearch -> showLyricsSearch = false
+            lyricsVisible -> lyricsVisible = false
+            destination == Destination.PLAYER -> {
+                // Keep the foreground media service alive while the activity task is backgrounded.
+                (context as? Activity)?.moveTaskToBack(true)
+            }
+            else -> navigateBack()
+        }
+    }
     var downloadedLyrics by remember(selectedTrack?.uri) {
         mutableStateOf(LyricsRepository.load(context, selectedTrack))
     }

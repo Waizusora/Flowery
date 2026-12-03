@@ -153,61 +153,6 @@ internal fun NowPlayingDestination(
                     Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), color = muted,
                     style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1)
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = foreground.copy(alpha = .06f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(Icons.Default.Output, contentDescription = null, tint = muted)
-                    Column(Modifier.weight(1f)) {
-                        Text("Detected output device", color = muted, style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            outputRouteName.takeIf { outputRoute != "unknown" && it.isNotBlank() } ?: "Unknown",
-                            color = foreground,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        when (outputRoute) {
-                            "bluetooth" -> "Bluetooth"
-                            "usb" -> "USB"
-                            "aux" -> "Wired"
-                            "speaker" -> "Speaker"
-                            else -> "Unavailable"
-                        },
-                        color = muted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-            if (BluetoothCodecAwareness.statusFor(outputRoute).applicable) {
-                val codecStatus = BluetoothCodecAwareness.statusFor(outputRoute)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = foreground.copy(alpha = .04f))
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = null, tint = muted)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Bluetooth codec", color = muted, style = MaterialTheme.typography.labelSmall)
-                            Spacer(Modifier.weight(1f))
-                            Text(codecStatus.codecName, color = foreground, style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(codecStatus.detail, color = muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else foreground) }
                 IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = foreground, modifier = Modifier.size(30.dp)) }
