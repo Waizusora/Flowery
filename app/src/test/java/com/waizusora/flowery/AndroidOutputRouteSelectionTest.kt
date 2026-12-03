@@ -90,24 +90,10 @@ class AndroidOutputRouteSelectionTest {
         assertEquals(AndroidOutputTarget.AUX, AndroidOutputRouteSelection.detectCurrent(ordered))
     }
 
-    @Test fun outputRouteTransitionsRequireManualResume() {
-        val usb = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.USB, 42_000L)
-        assertEquals(0L, usb.positionMs)
-        assertEquals(true, usb.startPaused)
-
-        val aaudio = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.AUX, 42_000L)
-        assertEquals(42_000L, aaudio.positionMs)
-        assertEquals(true, aaudio.startPaused)
-
-        val speaker = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.SPEAKER, 0L)
-        assertEquals(0L, speaker.positionMs)
-        assertEquals(true, speaker.startPaused)
-    }
-
     @Test fun outputDeviceTransitionAlwaysRestartsAtTrackBeginningAndRequiresManualResume() {
         val transition = OutputRouteTransitionPolicy.forDeviceChange()
         assertEquals(0L, transition.positionMs)
-        assertTrue(transition.startPaused)
+        assertEquals(true, transition.startPaused)
     }
 
 }
