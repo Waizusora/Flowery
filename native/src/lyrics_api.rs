@@ -183,6 +183,7 @@ lines:
         assert_eq!(lines[1].text, "second");
         assert_eq!(lines[1].words[0].text, "earlier");
         assert_eq!(lines[1].words[1].text, "later");
+        assert!(lines.iter().all(|line| line.synchronized));
     }
 
     #[test]
@@ -192,8 +193,10 @@ lines:
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "First line");
         assert_eq!(lines[1].text, "Second line");
+        assert!(lines.iter().all(|line| !line.synchronized));
 
         let timed = parse_lyrics_file("lines:\n  - text: negative\n    start_ms: -50\n").unwrap();
         assert_eq!(timed[0].time_ms, 0);
+        assert!(timed[0].synchronized);
     }
 }
