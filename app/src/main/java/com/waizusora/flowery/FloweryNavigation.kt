@@ -146,6 +146,7 @@ fun FloweryNavigation(
     }
     var downloadedLyrics by remember { mutableStateOf<List<LyricLine>?>(null) }
     LaunchedEffect(selectedTrack?.uri) {
+        downloadedLyrics = null
         val track = selectedTrack
         downloadedLyrics = withContext(Dispatchers.IO) {
             LyricsRepository.load(context, track)
