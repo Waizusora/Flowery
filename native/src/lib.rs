@@ -489,6 +489,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTags(
 }
 
 
+fn replace_album_artwork(tag: &mut Tag, artwork: &[u8]) -> Result<(), String> {
+    tag.remove_picture_type(PictureType::CoverFront);
+    // MP4 stores cover art as PictureType::Other; replace that generic cover too.
+    tag.remove_picture_type(PictureType::Other);
+    if !artwork.is_empty() {
+        let mut cursor = std::io::Cursor::new(artwork);
+        let mut picture = Picture::from_reader(&mut cursor)
+            .map_err(|error| format!("Unsupported or invalid album artwork image: {error}"))?;
+        picture.set_pic_type(PictureType::CoverFront);
+        tag.push_picture(picture);
+    }
+    Ok(())
+}
+
 fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<u8>) -> Result<(), String> {
     let mut tagged = lofty::read_from_path(path)
         .map_err(|e| format!("This format cannot be edited by Lofty: {e}"))?;
@@ -513,16 +527,7 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     set_tag_text(tag, ItemKey::Composer, values.next().unwrap_or_default());
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
-    tag.remove_picture_type(PictureType::CoverFront);
-    // MP4 stores cover art as PictureType::Other; replace that generic cover too.
-    tag.remove_picture_type(PictureType::Other);
-    if !artwork.is_empty() {
-        let mut cursor = std::io::Cursor::new(artwork);
-        let mut picture = Picture::from_reader(&mut cursor)
-            .map_err(|error| format!("Unsupported or invalid album artwork image: {error}"))?;
-        picture.set_pic_type(PictureType::CoverFront);
-        tag.push_picture(picture);
-    }
+    replace_album_artwork(tag, &artwork)?;
     let mut output = fs::File::create(path)
         .map_err(|e| format!("Unable to open staged audio file for tag writing: {e}"))?;
     tagged.save_to(&mut output, WriteOptions::default())
@@ -641,5 +646,42 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
             std::ptr::null_mut()
         }
+    }
+}
+
+
+#[cfg(test)]
+mod artwork_tag_tests {
+    use super::*;
+
+    fn picture(kind: PictureType, marker: u8) -> Picture {
+        Picture::unchecked(vec![marker])
+            .pic_type(kind)
+            .mime_type(lofty::picture::MimeType::Jpeg)
+            .build()
+    }
+
+    #[test]
+    fn replacing_album_art_preserves_typed_non_cover_pictures() {
+        let mut tag = Tag::new(lofty::tag::TagType::Id3v2);
+        tag.push_picture(picture(PictureType::CoverFront, 1));
+        tag.push_picture(picture(PictureType::CoverBack, 2));
+        tag.push_picture(picture(PictureType::Other, 3));
+
+        replace_album_artwork(&mut tag, &[]).unwrap();
+
+        assert_eq!(tag.pictures().len(), 1);
+        assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverBack);
+    }
+
+    #[test]
+    fn adding_album_art_embeds_a_front_cover() {
+        let mut tag = Tag::new(lofty::tag::TagType::Id3v2);
+        let png_header = [137, 80, 78, 71, 13, 10, 26, 10];
+
+        replace_album_artwork(&mut tag, &png_header).unwrap();
+
+        assert_eq!(tag.pictures().len(), 1);
+        assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverFront);
     }
 }
