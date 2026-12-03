@@ -51,6 +51,7 @@ private data class LyricsSearchHit(
 )
 
 private val enhancedWordMarker = Regex("""<\d{1,3}:\d{2}\.\d{1,3}>""")
+private val lyricsFileLinesMarker = Regex("""(?m)^lines:\s*$""")
 
 private fun hasEnhancedWordMarkers(content: String): Boolean =
     enhancedWordMarker.containsMatchIn(content)
@@ -90,11 +91,14 @@ private fun enhancedLyrics(record: JSONObject): String {
     return if (lines.any { it.words.isNotEmpty() }) renderLrc(lines, enhanced = true) else ""
 }
 
-private fun lineSyncedLyrics(content: String, enhanced: String): String {
+private fun lineSyncedLyrics(content: String, enhanced: String, record: JSONObject): String {
     val source = content.ifBlank { enhanced }
-    if (source.isBlank()) return ""
-    val lines = runCatching { LrcParser.parse(source) }.getOrDefault(emptyList())
-    return if (lines.isEmpty()) source else renderLrc(lines, enhanced = false)
+    if (source.isNotBlank()) {
+        val lines = runCatching { LrcParser.parse(source) }.getOrDefault(emptyList())
+        if (lines.isNotEmpty()) return renderLrc(lines, enhanced = false)
+    }
+    val fileLines = lyricsFileLines(record)
+    return if (fileLines.any { it.synchronized }) renderLrc(fileLines, enhanced = false) else ""
 }
 
 private fun plainLyrics(record: JSONObject): String {
@@ -137,7 +141,8 @@ internal fun LyricsSearchDialog(
                             hasPlain = (!item.isNull("plainLyrics") && item.optString("plainLyrics").isNotBlank()) ||
                                 (!item.isNull("lyricsfile") && item.optString("lyricsfile").isNotBlank()),
                             hasSynced = (!item.isNull("syncedLyrics") && item.optString("syncedLyrics").isNotBlank()) ||
-                                item.optBoolean("hasWordSync"),
+                                item.optBoolean("hasWordSync") ||
+                                lyricsFileLinesMarker.containsMatchIn(item.optString("lyricsfile")),
                             hasWordSync = item.optBoolean("hasWordSync") ||
                                 hasEnhancedWordMarkers(item.optString("syncedLyrics"))
                         ))
@@ -216,14 +221,18 @@ internal fun LyricsSearchDialog(
                     val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
                     val plain = remember(record) { plainLyrics(record) }
                     val enhanced = remember(record) { enhancedLyrics(record) }
+                    val hasLineSync = synced.isNotBlank() || enhanced.isNotBlank() ||
+                        remember(record) { lyricsFileLines(record).any { it.synchronized } }
                     if (enhanced.isNotBlank()) {
                         TextButton(
                             onClick = { onDownload(enhanced, "lrc") },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Save .LRC · Enhanced Synced Lyrics") }
                     }
-                    if (synced.isNotBlank() || enhanced.isNotBlank()) {
-                        val lineLrc = remember(synced, enhanced) { lineSyncedLyrics(synced, enhanced) }
+                    if (hasLineSync) {
+                        val lineLrc = remember(synced, enhanced, record) {
+                            lineSyncedLyrics(synced, enhanced, record)
+                        }
                         TextButton(
                             onClick = { onDownload(lineLrc, "lrc") },
                             modifier = Modifier.fillMaxWidth()
