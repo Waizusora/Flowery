@@ -107,6 +107,7 @@ struct ParsedLine {
     time_ms: i64,
     text: String,
     words: Vec<ParsedWord>,
+    synchronized: bool,
 }
 
 fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error> {
@@ -118,12 +119,14 @@ fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error
             time_ms: word.start_ms.max(0),
             text: word.text,
         }).collect(),
+        synchronized: true,
     }).collect::<Vec<_>>();
     if lines.is_empty() {
         lines = document.plain.unwrap_or_default().lines().map(|line| ParsedLine {
             time_ms: 0,
             text: line.trim_end_matches('\r').to_owned(),
             words: Vec::new(),
+            synchronized: false,
         }).collect();
     } else {
         lines.sort_by_key(|line| line.time_ms);
