@@ -661,41 +661,41 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Battery optimization", "Open Android battery optimization settings", color, muted, Icons.Default.BatteryFull, battery)
         }
         SettingsPage.ABOUT -> {
-            Text("© 2026 Waizusora and Flowery Contributors. Licensed under the Apache License, Version 2.0.",
-                color = muted, style = MaterialTheme.typography.bodySmall)
             SettingCard("Open Source", "Libraries and licenses used by Flowery", color, muted, Icons.Default.Code) { navigate(SettingsPage.OPEN_SOURCE) }
             SettingCard("Translator", "Translation credits · planned", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
             SettingCard("Contributor", "Project contributors", color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
             SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
-            Text("Production dependencies bundled or used by Flowery · build and test tooling excluded",
-                color = muted)
+            Text("Direct production dependencies used by Flowery. Versions follow the Gradle and Cargo declarations; build, test, and transitive dependencies are not listed here.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0", color, muted)
-            Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0", color, muted)
-            Detail("Lofty", "0.25.5 · audio metadata and tag reading/writing · MIT OR Apache-2.0", color, muted)
-            Detail("jni", "0.21 · Rust/JVM native interface · MIT OR Apache-2.0", color, muted)
-            Detail("serde / serde_json", "1.x · data serialization and JSON · MIT OR Apache-2.0", color, muted)
-            Detail("yaml-serde", "0.10 · Serde-compatible YAML parsing for lyrics · MIT OR Apache-2.0", color, muted)
-            Detail("base64", "0.22 · embedded artwork encoding · MIT OR Apache-2.0", color, muted)
-            Detail("libc", "0.2 · Android native system bindings · MIT OR Apache-2.0", color, muted)
-            Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0", color, muted)
-            Detail("libusb1-sys", "0.7 · USB bindings · MIT; vendored libusb library · LGPL-2.1-or-later", color, muted)
-            Detail("ureq", "2.12 · HTTPS client for lyrics lookup · MIT OR Apache-2.0", color, muted)
-            Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0", color, muted)
+            Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0\nCopyright: The Project Symphonia Developers (2019–2026)", color, muted)
+            Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0\nCopyright: The Project Symphonia Developers; RFC excerpts retain IETF Trust and RFC-author attribution", color, muted)
+            Detail("Lofty", "0.25.5 · audio metadata and tag reading/writing · MIT OR Apache-2.0\nCopyright attribution: Serial and Lofty contributors", color, muted)
+            Detail("jni", "0.21.x · Rust/JVM native interface · MIT OR Apache-2.0\nCopyright attribution: Josh Chase and JNI-RS contributors", color, muted)
+            Detail("serde", "1.x · data serialization · MIT OR Apache-2.0\nCopyright attribution: Erick Tryzelaar, David Tolnay, and contributors", color, muted)
+            Detail("serde_json", "1.x · JSON serialization · MIT OR Apache-2.0\nCopyright attribution: David Tolnay and contributors", color, muted)
+            Detail("yaml_serde", "0.10.x · YAML parsing for lyrics · MIT OR Apache-2.0\nCopyright attribution: YAML Organization; original serde_yaml work by David Tolnay", color, muted)
+            Detail("base64", "0.22.x · embedded artwork encoding · MIT OR Apache-2.0\nCopyright: 2015 Alice Maz", color, muted)
+            Detail("libc", "0.2.x · Android native system bindings · MIT OR Apache-2.0\nCopyright: The Rust Project Developers", color, muted)
+            Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0\nCopyright attribution: Matthias Geier and rtrb contributors", color, muted)
+            Detail("libusb1-sys", "0.7.x · Rust USB bindings · MIT\nCopyright: 2015 David Cuddeback; 2019 Ilya Averyanov", color, muted)
+            Detail("libusb (vendored)", "Bundled native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors; upstream notices must be retained", color, muted)
+            Detail("ureq", "2.12.x · HTTPS client for lyrics lookup · MIT OR Apache-2.0\nCopyright attribution: Sean McArthur and ureq contributors", color, muted)
+            Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0\nCopyright attribution: Servo Project Developers and contributors", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Detail("Jetpack Compose", "Compose BOM 2024.12.01 · Compose UI, Material 3 and extended icons · Apache-2.0", color, muted)
-            Detail("Activity Compose", "androidx.activity:activity-compose 1.9.3 · Apache-2.0", color, muted)
-            Detail("AndroidX Core", "core-ktx 1.15.0 · Apache-2.0", color, muted)
-            Detail("Android media", "androidx.media:media 1.7.0 · Apache-2.0", color, muted)
-            Detail("Document provider", "androidx.documentfile:documentfile 1.0.1 · Apache-2.0", color, muted)
-            Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1", color, muted)
-            Detail("AAudio", "Android NDK platform API · Android platform component, not a bundled library", color, muted)
-            Text("Only direct production dependencies are listed here. Transitive dependency notices are supplied by their respective distributions. The vendored libusb component has separate LGPL-2.1-or-later obligations; see the project's third-party notices.",
+            Detail("Jetpack Compose", "Compose BOM 2025.10.00 · Compose UI, Material 3 and extended icons · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Activity Compose", "androidx.activity:activity-compose 1.10.1 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("AndroidX Core KTX", "androidx.core:core-ktx 1.16.0 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("AndroidX Media", "androidx.media:media 1.8.0 · media session and media integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("DocumentFile", "androidx.documentfile:documentfile 1.1.0 · document provider access · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2022 The Noto Project Authors", color, muted)
+            Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
+            Text("Copyright attributions identify the upstream projects and notices associated with these components; they do not imply sole ownership. Refer to THIRD_PARTY_NOTICES.md and the included license texts for full notices and distribution terms. Transitive dependencies retain their own upstream notices.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
         }
         SettingsPage.TRANSLATOR -> Text("Translator credits will be listed when localization work begins.", color = muted)
