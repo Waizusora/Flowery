@@ -221,10 +221,11 @@ private fun NowPlayingArtwork(
                 bitmap = null
             } else {
                 val decoded = withContext(Dispatchers.IO) {
-                    val source = encodedBytes ?: runCatching {
-                        Base64.decode(embeddedArtworkBase64, Base64.DEFAULT)
-                    }.getOrNull()
-                    source?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
+                    val originalArtwork = embeddedArtworkBase64?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+                    }
+                    originalArtwork?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
+                        ?: encodedBytes?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
                 }
                 bitmap = decoded
             }
