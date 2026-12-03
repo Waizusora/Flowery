@@ -1046,6 +1046,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     currentTag = updated
                     infoTag = updated
+                    albumArtBytes = null
                     status = "Tags saved to original audio file"
                 }
             } catch (error: Throwable) {
