@@ -142,7 +142,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
                 navigate(SettingsPage.INFO_AUDIO)
             }
-            Text("OUTPUT ROUTE", color = color, fontWeight = FontWeight.SemiBold,
+            Text("Detected Output Device", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             Text(detectedOutput.displayName, color = color,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
@@ -659,6 +659,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Battery optimization", "Open Android battery optimization settings", color, muted, Icons.Default.BatteryFull, battery)
         }
         SettingsPage.ABOUT -> {
+            Text("© 2026 Waizusora and Flowery Contributors. Licensed under the Apache License, Version 2.0.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
             SettingCard("Open Source", "Libraries and licenses used by Flowery", color, muted, Icons.Default.Code) { navigate(SettingsPage.OPEN_SOURCE) }
             SettingCard("Translator", "Translation credits · planned", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
             SettingCard("Contributor", "Project contributors", color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }

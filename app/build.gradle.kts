@@ -83,19 +83,19 @@ dependencies {
     // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.0.21 compiler.
     // Older transitive metadata (for example coroutines 1.7.x) may request 1.8.20.
     constraints {
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.21")
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.0.21")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.4.21")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21")
     }
 
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.media:media:1.7.0")
+    implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.media:media:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")

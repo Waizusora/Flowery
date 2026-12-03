@@ -636,6 +636,7 @@ class MainActivity : ComponentActivity() {
             array.put(JSONObject().apply {
                 put("uri", track.uri.toString())
                 put("title", track.title)
+                put("artist", track.artist)
                 put("folder", track.folder)
                 put("mimeType", track.mimeType ?: JSONObject.NULL)
                 put("lyricsUri", track.sidecarLyricsUri?.toString() ?: JSONObject.NULL)
@@ -663,6 +664,7 @@ class MainActivity : ComponentActivity() {
                 tracks += AudioTrackItem(
                     uri = uri,
                     title = item.optString("title"),
+                    artist = item.optString("artist"),
                     folder = item.optString("folder"),
                     mimeType = item.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
                     sidecarLyricsUri = lyrics,
