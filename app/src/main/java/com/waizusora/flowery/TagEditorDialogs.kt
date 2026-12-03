@@ -117,6 +117,7 @@ internal fun TagEditorDialog(
     var pictureMime by remember(tag) { mutableStateOf(tag.pictureMime) }
     var artworkBusy by remember { mutableStateOf(false) }
     var artworkStatus by remember { mutableStateOf("") }
+    var showReadOnlyTagDialog by remember { mutableStateOf(false) }
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             artworkBusy = true
@@ -241,7 +242,9 @@ internal fun TagEditorDialog(
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     TextButton(
                         onClick = {
-                            onSave(tag.copy(
+                            if (!tag.writable) {
+                                showReadOnlyTagDialog = true
+                            } else onSave(tag.copy(
                                 title = title, artist = artist, album = album, albumArtist = albumArtist,
                                 genre = genre, year = year, track = track, disc = disc,
                                 composer = composer, comment = comment, lyrics = lyrics,
@@ -253,6 +256,20 @@ internal fun TagEditorDialog(
             }
         }
     }
+    if (showReadOnlyTagDialog) {
+        AlertDialog(
+            onDismissRequest = { showReadOnlyTagDialog = false },
+            title = { Text("Read Only Tag") },
+            confirmButton = {
+                TextButton(onClick = { showReadOnlyTagDialog = false }) {
+                    Text("OK")
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface
+        )
+    }
+
 }
 
 @androidx.compose.runtime.Composable
