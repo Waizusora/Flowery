@@ -20,6 +20,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 
+private fun decodeArtworkPreview(encoded: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (encoded.isBlank()) return null
+    return runCatching {
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0)
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > 320 || bounds.outHeight / sampleSize > 320) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+    }.getOrNull()
+}
+
 @androidx.compose.runtime.Composable
 internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferenceState, onDismiss: () -> Unit) {
     AlertDialog(
@@ -117,15 +133,7 @@ internal fun TagEditorDialog(
             }
         }
     }
-    val artworkBitmap = remember(pictureBase64) {
-        runCatching {
-            if (pictureBase64.isBlank()) null
-            else {
-                val bytes = Base64.decode(pictureBase64, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }
-        }.getOrNull()
-    }
+    val artworkBitmap = remember(pictureBase64) { decodeArtworkPreview(pictureBase64) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -151,7 +159,7 @@ internal fun TagEditorDialog(
                     ) {
                         if (artworkBitmap != null) {
                             Image(
-                                bitmap = artworkBitmap!!,
+                                bitmap = artworkBitmap,
                                 contentDescription = "Album artwork preview",
                                 modifier = Modifier.size(104.dp),
                                 contentScale = ContentScale.Crop
