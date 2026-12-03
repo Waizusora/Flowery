@@ -297,9 +297,13 @@ pub fn feedback_callback_dispatch_latency_us(callback_at_us: u64, worker_at_us: 
     worker_at_us.checked_sub(callback_at_us)
 }
 
+/// Treat an interval as delayed only when it exceeds four descriptor periods.
+/// Android host scheduling commonly lands near 2× the advertised microframe
+/// cadence; a 2× threshold produced constant false positives on class-compliant
+/// high-speed DACs.
 pub fn feedback_interval_is_delayed(actual_interval_us: u64, expected_interval_us: u32) -> bool {
     expected_interval_us > 0
-        && actual_interval_us > u64::from(expected_interval_us).saturating_mul(2)
+        && actual_interval_us > u64::from(expected_interval_us).saturating_mul(4)
 }
 
 /// Missing feedback and feedback older than the timeout are both stale.
@@ -559,8 +563,8 @@ mod tests {
     #[test]
     fn feedback_cadence_allows_two_periods_and_flags_longer_gaps() {
         assert!(!feedback_interval_is_delayed(1_000, 1_000));
-        assert!(!feedback_interval_is_delayed(2_000, 1_000));
-        assert!(feedback_interval_is_delayed(2_001, 1_000));
+        assert!(!feedback_interval_is_delayed(4_000, 1_000));
+        assert!(feedback_interval_is_delayed(4_001, 1_000));
         assert!(!feedback_interval_is_delayed(u64::MAX, 0));
         assert!(feedback_interval_is_delayed(u64::MAX, u32::MAX));
     }

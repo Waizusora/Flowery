@@ -715,6 +715,8 @@ struct FeedbackTelemetry {
     delayed_intervals: AtomicU64,
     sample_count: AtomicU64,
     rejected_samples: AtomicU64,
+    /// Monotonic callback-clock timestamp of the last cadence log line.
+    last_cadence_log_at_us: AtomicU64,
 }
 
 #[cfg(target_os = "android")]
@@ -741,7 +743,18 @@ impl FeedbackTelemetry {
             }
         }
         let count = self.sample_count.fetch_add(1, Ordering::Relaxed) + 1;
-        if count % 64 == 0 {
+        // Cap cadence logs to roughly once per five seconds so long sessions
+        // do not flood logcat on high-speed endpoints.
+        const CADENCE_LOG_MIN_INTERVAL_US: u64 = 5_000_000;
+        let previous_log = self.last_cadence_log_at_us.load(Ordering::Acquire);
+        let due = previous_log == 0
+            || callback_at_us.saturating_sub(previous_log) >= CADENCE_LOG_MIN_INTERVAL_US;
+        if due
+            && self
+                .last_cadence_log_at_us
+                .compare_exchange(previous_log, callback_at_us, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
             log_usb_diagnostic(&format!(
                 "USB_FEEDBACK_CADENCE samples={} lastIntervalUs={} maxIntervalUs={} delayedIntervals={} expectedIntervalUs={}",
                 count,
