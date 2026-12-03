@@ -98,6 +98,14 @@ internal object LyricsRepository {
                     LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
-        return privateLyrics?.takeIf { it.isNotEmpty() } ?: loadSidecar(context, track)
+        val sidecar = loadSidecar(context, track)
+        if (!privateLyrics.isNullOrEmpty()) return privateLyrics
+        if (!sidecar.isNullOrEmpty()) return sidecar
+
+        // Preserve LRC files downloaded by versions that stored every format privately.
+        val legacyLrc = File(directory, "$stableId.lrc")
+        return runCatching {
+            if (legacyLrc.isFile) LrcParser.parse(legacyLrc.readText(Charsets.UTF_8)) else null
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 }
