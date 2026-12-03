@@ -514,6 +514,8 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
     tag.remove_picture_type(PictureType::CoverFront);
+    // MP4 stores cover art as PictureType::Other; replace that generic cover too.
+    tag.remove_picture_type(PictureType::Other);
     if !artwork.is_empty() {
         let mut cursor = std::io::Cursor::new(artwork);
         let mut picture = Picture::from_reader(&mut cursor)
