@@ -46,6 +46,14 @@ internal class AndroidOutputRouteResolver(context: Context) {
     fun detectCurrent(): AndroidOutputTarget =
         AndroidOutputRouteSelection.detectCurrent(outputCandidates())
 
+    /**
+     * Resolve the active target from the user preference. AUTO mirrors
+     * [detectCurrent]; explicit preferences force that target even when another
+     * external device is attached.
+     */
+    fun preferredTarget(preference: OutputRoutePreference): AndroidOutputTarget =
+        AndroidOutputRouteSelection.preferredTarget(preference, outputCandidates())
+
     fun resolve(target: AndroidOutputTarget): AndroidOutputRoute {
         val candidates = outputCandidates()
         val selected = when (target) {
@@ -110,6 +118,17 @@ internal object AndroidOutputRouteSelection {
             isBluetooth(newest) -> AndroidOutputTarget.BLUETOOTH
             else -> AndroidOutputTarget.SPEAKER
         }
+    }
+
+    fun preferredTarget(
+        preference: OutputRoutePreference,
+        candidates: List<OutputDeviceCandidate>,
+    ): AndroidOutputTarget = when (preference) {
+        OutputRoutePreference.AUTO -> detectCurrent(candidates)
+        OutputRoutePreference.USB -> AndroidOutputTarget.USB
+        OutputRoutePreference.AUX -> AndroidOutputTarget.AUX
+        OutputRoutePreference.SPEAKER -> AndroidOutputTarget.SPEAKER
+        OutputRoutePreference.BLUETOOTH -> AndroidOutputTarget.BLUETOOTH
     }
 
     private fun isUsb(device: OutputDeviceCandidate): Boolean =
