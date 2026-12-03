@@ -110,4 +110,33 @@ class AndroidOutputRouteSelectionTest {
         assertEquals(AndroidOutputTarget.AUX, AndroidOutputTarget.fromPreference("aux"))
         assertEquals(AndroidOutputTarget.BLUETOOTH, AndroidOutputTarget.fromPreference("bluetooth"))
     }
+
+
+    @Test fun preferredTargetHonoursExplicitSpeakerWhileUsbAttached() {
+        val candidates = listOf(
+            device(12, AudioDeviceInfo.TYPE_USB_DEVICE, "USB DAC"),
+            device(2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Speaker"),
+        )
+        assertEquals(
+            AndroidOutputTarget.SPEAKER,
+            AndroidOutputRouteSelection.preferredTarget(OutputRoutePreference.SPEAKER, candidates),
+        )
+        assertEquals(
+            AndroidOutputTarget.USB,
+            AndroidOutputRouteSelection.preferredTarget(OutputRoutePreference.AUTO, candidates),
+        )
+    }
+
+    @Test fun preferredTargetAutoFallsBackToSpeaker() {
+        assertEquals(
+            AndroidOutputTarget.SPEAKER,
+            AndroidOutputRouteSelection.preferredTarget(OutputRoutePreference.AUTO, emptyList()),
+        )
+    }
+
+    @Test fun outputRoutePreferenceDefaultsToAuto() {
+        assertEquals(OutputRoutePreference.AUTO, OutputRoutePreference.fromPreference(null))
+        assertEquals(OutputRoutePreference.USB, OutputRoutePreference.fromPreference("usb"))
+        assertEquals(OutputRoutePreference.BLUETOOTH, OutputRoutePreference.fromPreference("bluetooth"))
+    }
 }

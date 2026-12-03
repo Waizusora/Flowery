@@ -109,3 +109,10 @@ A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected 
 feedback samples are accepted. An interval is counted as delayed only when it
 exceeds four times the descriptor polling period, which matches typical Android
 high-speed host scheduling without flooding diagnostics.
+
+### Output route preference
+
+Settings → Audio exposes Auto, USB DAC, AUX, Speaker, and Bluetooth. Auto selects the
+newest external output; explicit choices force that target. When the preferred or
+detected route changes during playback, the engine pauses with
+`Paused · output route changed` so the next resume/play can open the new route.

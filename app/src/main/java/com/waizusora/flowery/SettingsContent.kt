@@ -14,8 +14,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -66,6 +68,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
     var replayGainAlbumPreamp by remember(context) { mutableStateOf(replayGainInitial.albumPreampDb) }
     var replayGainPreventClipping by remember(context) { mutableStateOf(replayGainInitial.preventClipping) }
+    var outputRoutePreference by remember(context) { mutableStateOf(OutputRoutePreferences.read(context)) }
     LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping) {
         if (page == SettingsPage.AUDIO) {
             ReplayGainPreferences.saveAndApply(
@@ -74,6 +77,11 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping
                 )
             )
+        }
+    }
+    LaunchedEffect(page, outputRoutePreference) {
+        if (page == SettingsPage.AUDIO) {
+            OutputRoutePreferences.save(context, outputRoutePreference)
         }
     }
     val routeResolver = remember(context) { AndroidOutputRouteResolver(context) }
@@ -142,10 +150,45 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
                 navigate(SettingsPage.INFO_AUDIO)
             }
+            Text("Output Preference", color = color, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Auto follows the newest external device. Explicit choices stay fixed until you change them.",
+                color = muted, style = MaterialTheme.typography.bodySmall
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutputRoutePreference.entries.chunked(3).forEach { rowPrefs ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowPrefs.forEach { preference ->
+                            val selected = outputRoutePreference == preference
+                            FilterChip(
+                                selected = selected,
+                                onClick = { outputRoutePreference = preference },
+                                label = { Text(preference.displayName) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        // Keep row alignment when the last row has fewer than three chips.
+                        repeat(3 - rowPrefs.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
             Text("Detected Output Device", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             Text(detectedOutput.displayName, color = color,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+            Text(
+                "Preferred route: ${outputRoutePreference.displayName}",
+                color = muted, style = MaterialTheme.typography.bodySmall
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
