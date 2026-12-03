@@ -16,6 +16,7 @@ struct LyricLine {
     time_ms: i64,
     text: String,
     words: Vec<LyricWord>,
+    synchronized: bool,
 }
 
 fn parse_timestamp(bytes: &[u8], start: usize, opening: u8, closing: u8) -> Option<(usize, i64)> {
@@ -86,7 +87,7 @@ fn parse_line(line: &str, output: &mut Vec<LyricLine>) {
     }).collect();
 
     for time_ms in line_timestamps {
-        output.push(LyricLine { time_ms, text: text.clone(), words: words.clone() });
+        output.push(LyricLine { time_ms, text: text.clone(), words: words.clone(), synchronized: true });
     }
 }
 
@@ -125,6 +126,7 @@ fn parse_plain_lyrics(content: &str) -> Vec<LyricLine> {
         time_ms: 0,
         text: line.trim_end_matches('\r').to_owned(),
         words: Vec::new(),
+        synchronized: false,
     }).collect()
 }
 
@@ -247,6 +249,13 @@ mod tests {
         assert_eq!(lines[1].text, "");
         assert_eq!(lines[2].text, "Verse two");
         assert!(lines.iter().all(|line| line.time_ms == 0 && line.words.is_empty()));
+    }
+
+    #[test]
+    fn marks_zero_timestamp_lrc_as_synchronized() {
+        let lines = parse_lrc("[00:00.000]Intro");
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].synchronized);
     }
 
     #[test]
