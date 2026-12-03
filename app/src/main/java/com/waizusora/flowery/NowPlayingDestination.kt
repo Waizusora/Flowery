@@ -165,11 +165,11 @@ internal fun NowPlayingDestination(
             }
             if (selectedTrack != null) {
                 val seekDurationMs = durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = positionMs.coerceIn(0L, seekDurationMs).toFloat(),
-                    onValueChange = { if (durationMs > 0L) onSeek(it.toLong()) },
-                    valueRange = 0f..seekDurationMs.toFloat(),
-                    enabled = durationMs > 0L
+                ShootingStarSeekBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeek = onSeek,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Row(
                     Modifier.fillMaxWidth(),

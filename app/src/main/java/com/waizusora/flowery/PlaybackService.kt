@@ -141,6 +141,7 @@ class PlaybackService : Service() {
     private var currentTitle = "Flowery"
     private var currentArtist = "Local music"
     private var currentArtwork: Bitmap? = null
+    private var currentArtworkBytes: ByteArray? = null
     private var currentArtworkKey = ""
     @Volatile private var playbackState = PlaybackStateCompat.STATE_STOPPED
     @Volatile private var playRequestGeneration = 0L
@@ -538,12 +539,9 @@ class PlaybackService : Service() {
             ACTION_UPDATE_METADATA -> {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: currentArtist
-                session.setMetadata(MediaMetadataCompat.Builder()
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, player.durationMs())
-                    .build())
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                publishTrackMetadata(
+                    player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
+                )
                 publishState("Metadata updated")
             }
         }
@@ -730,6 +728,7 @@ class PlaybackService : Service() {
         currentTitle = fallbackTitle
         currentArtist = fallbackArtist
         currentArtwork = null
+        currentArtworkBytes = null
         currentArtworkKey = ""
         sourceMetadataDurationMs = 0L
         lastPublishedMetadataDuration = -1L
@@ -772,6 +771,7 @@ class PlaybackService : Service() {
             var resolvedArtist = fallbackArtist
             var resolvedDurationMs = 0L
             var resolvedArtwork: AlbumArtworkDecoder.DecodedArtwork? = null
+            var resolvedArtworkBytes: ByteArray? = null
             Log.i("FloweryDiagnostics", "PLAY_PHASE phase=metadata_retrieval_start index=$selectedIndex")
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -783,6 +783,11 @@ class PlaybackService : Service() {
                         ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                     resolvedArtwork = retriever.embeddedPicture
                         ?.let(AlbumArtworkDecoder::decode)
+                    resolvedArtworkBytes = resolvedArtwork?.bitmap?.let { bitmap ->
+                        java.io.ByteArrayOutputStream().use { output ->
+                            if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) output.toByteArray() else null
+                        }
+                    }
                     if (!virtualEntry) resolvedTitle = embeddedTitle?.takeIf { it.isNotBlank() } ?: resolvedTitle
                     if (resolvedArtist == "Unknown artist") {
                         resolvedArtist = embeddedArtist?.takeIf { it.isNotBlank() } ?: resolvedArtist
@@ -799,10 +804,11 @@ class PlaybackService : Service() {
                 currentTitle = resolvedTitle
                 currentArtist = resolvedArtist
                 currentArtwork = resolvedArtwork?.bitmap
+                currentArtworkBytes = resolvedArtworkBytes
                 currentArtworkKey = resolvedArtwork?.cacheKey.orEmpty()
                 sourceMetadataDurationMs = resolvedDurationMs
                 publishTrackMetadata(sourceMetadataDurationMs)
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                publishState("Metadata updated")
             }
         }
     }
@@ -818,6 +824,8 @@ class PlaybackService : Service() {
         session.setMetadata(MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, currentTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, currentArtist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs.coerceAtLeast(0L))
             .apply {
                 currentArtwork?.let { bitmap ->
@@ -1131,6 +1139,11 @@ class PlaybackService : Service() {
             .putExtra(EXTRA_CURRENT_PLAYLIST_ORDER, queuePlaylistOrders.getOrNull(queueIndex) ?: -1)
             .putExtra(EXTRA_CURRENT_TITLE, currentTitle)
             .putExtra(EXTRA_CURRENT_ARTIST, currentArtist)
+            .apply {
+                if (effectiveMessage == "Metadata updated") {
+                    putExtra(EXTRA_CURRENT_ARTWORK, currentArtworkBytes)
+                }
+            }
             .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackStateCompat.STATE_PLAYING)
             .putExtra(EXTRA_SHUFFLE_ENABLED, shuffle)
             .putExtra(EXTRA_REPEAT_MODE, repeatMode)
@@ -1164,6 +1177,7 @@ class PlaybackService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
+            .setLargeIcon(currentArtwork)
             .setContentIntent(openIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
