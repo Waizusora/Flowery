@@ -6,6 +6,14 @@ Flowery uses the Android Storage Access Framework (SAF), not MediaStore. Users s
 
 Rust owns audio classification, same-directory sidecar matching, playlist parsing and association, root-confined path resolution, virtual-track construction, CUE time-range calculation, and catalog deduplication. Kotlin traverses SAF trees, reads playlist text using the selected charset, and maps Rust catalog URI values back to Android `Uri` models. Rust parses CUE/M3U/M3U8/PLS entries, resolves paths within the selected root, and builds virtual playlist tracks; recognizing an extension is only a discovery filter and does not guarantee that Symphonia can decode the file.
 
+## Audio tag editor and album artwork
+
+The tag editor can add, replace, or remove the embedded front-cover image. ADD opens Android's Storage Access Framework document picker and accepts image files; the image is validated before it is passed to Lofty. Remove clears the embedded front-cover picture when the tag changes are saved. Other picture types, such as back covers, are preserved.
+
+Search uses the album title and album artist (falling back to track artist) to query MusicBrainz releases, then checks Cover Art Archive for a front cover. It downloads the original image URL when available and falls back to the largest published thumbnail. Search requires an internet connection and matching release artwork in those services; it is optional and does not block manual artwork selection. Requests send the album and artist metadata to MusicBrainz, and selected artwork is embedded in the audio file only after the user saves the tag editor.
+
+Artwork is written as the front-cover picture through Lofty alongside the edited text tags. The image must be supported by Lofty and no larger than 25 MiB. The editor downsamples only its preview; it does not reduce the image embedded in the audio file. Tag formats that Lofty cannot write continue to be rejected without modifying the original file.
+
 ## Sidecar LRC and synchronized lyrics
 
 The scanner associates a sidecar `.lrc` file when its base filename matches the audio filename in the same directory, ignoring case. The parser accepts line timestamps in `[minutes:seconds]` form with an optional one-to-three-digit fractional component. It accepts multiple timestamps on one line, applies the optional `[offset:...]` metadata value, and sorts parsed entries by timestamp. A line without a valid line timestamp is not emitted as a synchronized lyric line.
