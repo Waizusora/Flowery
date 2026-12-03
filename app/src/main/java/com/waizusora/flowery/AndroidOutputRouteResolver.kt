@@ -167,9 +167,6 @@ internal data class OutputRouteTransition(
 )
 
 internal object OutputRouteTransitionPolicy {
-    fun forTarget(target: AndroidOutputTarget, currentPositionMs: Long): OutputRouteTransition =
-        OutputRouteTransition(
-            positionMs = 0L,
-            startPaused = true,
-        )
+    fun forDeviceChange(): OutputRouteTransition =
+        OutputRouteTransition(positionMs = 0L, startPaused = true)
 }
