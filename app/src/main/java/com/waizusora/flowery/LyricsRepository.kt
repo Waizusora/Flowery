@@ -34,9 +34,10 @@ internal object LyricsRepository {
     private fun loadSidecar(context: Context, track: AudioTrackItem, extension: String): List<LyricLine>? {
         val expectedName = "${audioStem(track)}.$extension"
         val directory = trackDirectory(context, track)
-        val sidecar = directory?.listFiles()?.firstOrNull {
-            it.isFile && it.name.equals(expectedName, ignoreCase = true)
-        }
+        val files = directory?.listFiles().orEmpty().filter { it.isFile }
+        val sidecar = files.firstOrNull { it.name.equals(expectedName, ignoreCase = true) }
+            // Read legacy files created by SAF providers that appended .txt to .lrc.
+            ?: files.firstOrNull { it.name.equals("$expectedName.txt", ignoreCase = true) }
         val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null) ?: return null
         return runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
