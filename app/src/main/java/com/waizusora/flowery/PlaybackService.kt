@@ -422,19 +422,21 @@ class PlaybackService : Service() {
             return START_STICKY
         }
         if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
-            // Dispatch system media-button events through the platform MediaSession.
+            // A media-button broadcast may recreate this service after process death.
+            // Enter foreground before dispatching the event to avoid the FGS timeout.
+            startForeground(NOTIFICATION_ID, buildNotification())
             val keyEvent = androidx.core.content.IntentCompat.getParcelableExtra(
                 intent,
                 Intent.EXTRA_KEY_EVENT,
                 KeyEvent::class.java
             )
-            if (recoverySessionAvailable && queue.isNotEmpty()) {
-                startForeground(NOTIFICATION_ID, buildNotification())
-            }
             if (keyEvent != null && ::session.isInitialized) {
                 session.dispatchMediaButtonEvent(keyEvent)
             }
-            return if (recoverySessionAvailable && queue.isNotEmpty()) START_STICKY else START_NOT_STICKY
+            if (recoverySessionAvailable && queue.isNotEmpty()) return START_STICKY
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_RESTORE -> {
