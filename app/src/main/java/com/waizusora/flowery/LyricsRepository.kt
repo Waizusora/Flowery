@@ -68,7 +68,7 @@ internal object LyricsRepository {
         }
 
         val utf8 = bytes.toString(Charsets.UTF_8)
-        return if ('\\uFFFD' in utf8) {
+        return if ('\uFFFD' in utf8) {
             runCatching { bytes.toString(java.nio.charset.Charset.forName("windows-1252")) }
                 .getOrDefault(utf8)
         } else {
