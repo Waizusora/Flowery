@@ -59,7 +59,7 @@ class SubtitleLyricsParserTest {
             [Events]
             Format: Layer, Style, Start, End, Name, MarginL, MarginR, MarginV, Effect, Text
             Dialogue: 0,Default,0:00:01.250,0:00:03.000,Singer,0,0,0,,First, with comma
-            Dialogue: 0,Default,0:00:04.50,0:00:06.00,Singer,0,0,0,,{\\i1}Second line\\Ncontinued{\\i0}
+            Dialogue: 0,Default,0:00:04.50,0:00:06.00,Singer,0,0,0,,{\\i1}Second line\Ncontinued{\\i0}
         """.trimIndent()
 
         val lines = LrcParser.parseDownloaded(content, "ass")
@@ -75,7 +75,7 @@ class SubtitleLyricsParserTest {
         val content = """
             [Events]
             Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-            Dialogue: Marked=0,0:00:07.00,0:00:09.00,Default,,0,0,0,,A lyric\\Nnext line
+            Dialogue: Marked=0,0:00:07.00,0:00:09.00,Default,,0,0,0,,A lyric\Nnext line
         """.trimIndent()
 
         val lines = LrcParser.parseDownloaded(content, "ssa")
@@ -129,7 +129,7 @@ class SubtitleLyricsParserTest {
             <HEAD><TITLE>Lyrics</TITLE></HEAD>
             <BODY>
               <SYNC Start=29270><P Class=ENCC>First &amp; foremost</P>
-              <SYNC Start=32980><P Class=ENCC>Second &#x6c79;ric</P>
+              <SYNC Start=32980><P Class=ENCC>Second l&#x79;ric</P>
               <SYNC Start=35000><P Class=ENCC>&nbsp;</P>
               <SYNC Start=40000><P Class=ENCC>Final<br>line</P>
             </BODY>
