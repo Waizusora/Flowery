@@ -26,7 +26,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import android.media.MediaMetadata
 import android.media.session.MediaSession
