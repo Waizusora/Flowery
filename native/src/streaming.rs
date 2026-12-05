@@ -150,6 +150,7 @@ fn aaudio_seek_frame_window(
     (target_frame, remaining_frames)
 }
 
+#[cfg(test)]
 fn presentation_frame_count(
     decoded_frames: Option<u64>,
     encoder_delay: Option<u32>,
@@ -162,6 +163,7 @@ fn presentation_frame_count(
     })
 }
 
+#[cfg(test)]
 fn presentation_duration_ms(
     decoded_frames: Option<u64>,
     encoder_delay: Option<u32>,
