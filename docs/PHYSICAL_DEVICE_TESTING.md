@@ -46,6 +46,13 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 
 - USB DAC UAC1 — not tested because compatible hardware was unavailable.
 
+### Lyrics files
+
+- ASS sidecar parsing and display: PASS
+- SSA sidecar parsing and display: PASS
+
+ASS and SSA results were confirmed by the tester from the uploaded Flowery diagnostics log. This confirms that the files were discovered and parsed into lyric lines; it is not a claim that every ASS/SSA feature or styling directive is rendered.
+
 ## Test notes
 
 - Results above reflect the physical tests reported by the tester.
