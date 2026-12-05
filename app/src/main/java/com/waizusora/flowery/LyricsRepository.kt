@@ -52,11 +52,20 @@ internal object LyricsRepository {
             throw SecurityException("Flowery does not have write access to the song folder. Re-add the library folder and grant write access.")
         }
         val name = "${audioStem(track)}.$extension"
-        val existing = directory.listFiles().firstOrNull {
-            it.isFile && it.name.equals(name, ignoreCase = true)
+        val files = directory.listFiles().filter { it.isFile }
+        val legacyName = if (extension == "lrc") "$name.txt" else "$name.txt"
+        val existing = files.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: files.firstOrNull { it.name.equals(legacyName, ignoreCase = true) }
+        val target = if (existing != null) {
+            // Older builds used text/plain for .lrc creation; some SAF providers appended
+            // an unwanted .txt suffix. Rename that sidecar when the provider permits it.
+            if (!existing.name.equals(name, ignoreCase = true)) existing.renameTo(name)
+            existing
+        } else {
+            // A generic binary MIME type prevents SAF providers from silently appending .txt.
+            directory.createFile("application/octet-stream", name)
+                ?: throw IllegalStateException("Unable to create $name in the song folder.")
         }
-        val target = existing ?: directory.createFile("text/plain", name)
-            ?: throw IllegalStateException("Unable to create $name in the song folder.")
         context.contentResolver.openOutputStream(target.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
             it.write(content)
             it.flush()
