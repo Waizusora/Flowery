@@ -37,6 +37,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     libraryEncoding: String, availableEncodings: List<String>, changeEncoding: (String) -> Unit,
     battery: () -> Unit, update: () -> Unit, openFolders: () -> Unit,
     addFolder: () -> Unit, removeFolder: (LibraryFolder) -> Unit, status: String,
+    libraryScanActive: Boolean, libraryScanStatus: String,
     folders: List<LibraryFolder>, tracks: List<AudioTrackItem>, scan: () -> Unit,
     playTrack: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     audioSourceLabel: String,
@@ -551,8 +552,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Icon(Icons.Default.Add, null)
                     Text(" ADD")
                 }
-                val scanInProgress = status.startsWith("Scanning selected folders") ||
-                    status.startsWith("Refreshing ")
+                val scanInProgress = libraryScanActive
                 val scanTransition = rememberInfiniteTransition(label = "library-scan")
                 val scanRotation by scanTransition.animateFloat(
                     initialValue = 0f,
@@ -577,8 +577,28 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             Text("${folders.size} folders in library", color = muted,
                 style = MaterialTheme.typography.labelSmall)
-            if (!status.startsWith("Scanning selected folders") && !status.startsWith("Refreshing ")) {
-                Text(status, color = muted, style = MaterialTheme.typography.labelSmall)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(libraryScanStatus, color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}",
+                        color = muted, style = MaterialTheme.typography.labelSmall
+                    )
+                    if (libraryScanActive) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Playback controls and output changes do not control or cancel this scan.",
+                            color = muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
             folders.forEach { folder ->
                 Row(
