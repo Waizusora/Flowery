@@ -13,6 +13,7 @@ import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -216,6 +217,9 @@ class MainActivity : ComponentActivity() {
     private val folders = mutableStateListOf<LibraryFolder>()
     private val tracks = mutableStateListOf<AudioTrackItem>()
     private var status by mutableStateOf("Choose a music folder to begin")
+    private var libraryScanActive by mutableStateOf(false)
+    private var libraryScanStatus by mutableStateOf("No library scan has been run")
+    private var libraryScanGeneration = 0L
     private var isPlaying by mutableStateOf(false)
     private var hasPlaybackSession by mutableStateOf(false)
     private var shuffleEnabled by mutableStateOf(false)
@@ -417,6 +421,8 @@ class MainActivity : ComponentActivity() {
                 folders = folders,
                 tracks = tracks,
                 status = status,
+                libraryScanActive = libraryScanActive,
+                libraryScanStatus = libraryScanStatus,
                 audioSourceLabel = currentTag?.fileName ?: selectedTrack?.title ?: "No file selected",
                 isPlaying = isPlaying,
                 shuffleEnabled = shuffleEnabled,
@@ -638,25 +644,68 @@ class MainActivity : ComponentActivity() {
         persistFolders()
     }
 
+    private fun beginLibraryScan(operation: String, rootCount: Int): Pair<Long, Long>? {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_SCAN_REQUEST_IGNORED operation=$operation reason=already_running generation=$libraryScanGeneration")
+            return null
+        }
+        val generation = ++libraryScanGeneration
+        val startedAt = SystemClock.elapsedRealtime()
+        libraryScanActive = true
+        libraryScanStatus = if (operation == "refresh") "Refreshing library folder…" else "Scanning selected folders…"
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_START generation=$generation operation=$operation rootCount=$rootCount")
+        return generation to startedAt
+    }
+
+    private fun finishLibraryScan(
+        generation: Long,
+        startedAt: Long,
+        operation: String,
+        resultCount: Int?,
+        error: Throwable? = null
+    ) {
+        val elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        if (error == null) {
+            libraryScanStatus = if (operation == "refresh") {
+                "Folder refresh complete · $resultCount audio entries · ${elapsedMs} ms"
+            } else {
+                "Scan complete · $resultCount audio entries · ${elapsedMs} ms"
+            }
+            Log.i("FloweryDiagnostics", "LIBRARY_SCAN_COMPLETE generation=$generation operation=$operation elapsedMs=$elapsedMs audioEntries=$resultCount")
+        } else {
+            libraryScanStatus = if (operation == "refresh") {
+                "Folder refresh failed · ${error.message ?: error.javaClass.simpleName}"
+            } else {
+                "Scan failed · ${error.message ?: error.javaClass.simpleName}"
+            }
+            Log.e("FloweryDiagnostics", "LIBRARY_SCAN_FAILED generation=$generation operation=$operation elapsedMs=$elapsedMs errorType=${error.javaClass.simpleName} message=${error.message}", error)
+        }
+        libraryScanActive = false
+    }
+
     private fun scanLibrary() {
-        status = "Scanning selected folders…"
+        val roots = folders.toList().filter { it.enabled }
+        val run = beginLibraryScan("full", roots.size) ?: return
+        val (generation, startedAt) = run
         io.execute {
             try {
-                val found = LibraryScanner(this).scan(folders.toList())
+                require(roots.isNotEmpty()) { "No enabled library folders" }
+                val found = LibraryScanner(this).scan(roots)
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(found)
                     persistScannedTracks()
-                    status = "Scan complete · ${found.size} audio files"
+                    finishLibraryScan(generation, startedAt, "full", found.size)
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Scan failed: ${error.message}" }
+                runOnUiThread { finishLibraryScan(generation, startedAt, "full", null, error) }
             }
         }
     }
 
     private fun refreshFolder(folder: LibraryFolder) {
-        status = "Refreshing ${folder.name}…"
+        val run = beginLibraryScan("refresh", 1) ?: return
+        val (generation, startedAt) = run
         io.execute {
             try {
                 val refreshed = LibraryScanner(this).scan(listOf(folder))
@@ -664,10 +713,10 @@ class MainActivity : ComponentActivity() {
                     tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
                     tracks.addAll(refreshed)
                     persistScannedTracks()
-                    status = "Folder refreshed · ${refreshed.size} audio files"
+                    finishLibraryScan(generation, startedAt, "refresh", refreshed.size)
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Refresh failed: ${error.message}" }
+                runOnUiThread { finishLibraryScan(generation, startedAt, "refresh", null, error) }
             }
         }
     }
