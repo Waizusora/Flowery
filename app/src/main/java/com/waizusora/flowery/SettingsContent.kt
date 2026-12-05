@@ -196,7 +196,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         FilledTonalIconButton(
                             onClick = { minusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && minusTarget != null && volumeSnapshot != null && minusTarget < volumeSnapshot.currentDb256
+                            enabled = usbVolumeWritable && minusTarget != null && minusTarget < volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Remove, contentDescription = "Decrease DAC volume") }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -207,7 +207,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         }
                         FilledTonalIconButton(
                             onClick = { plusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && plusTarget != null && volumeSnapshot != null && plusTarget > volumeSnapshot.currentDb256
+                            enabled = usbVolumeWritable && plusTarget != null && plusTarget > volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Add, contentDescription = "Increase DAC volume") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
