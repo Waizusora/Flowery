@@ -58,7 +58,7 @@ class SubtitleLyricsParserTest {
 
             [Events]
             Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-            Dialogue: 0,0:00:01.25,0:00:03.00,Default,Singer,0,0,0,,{\\i1}First line\\NSecond line{\\i0}
+            Dialogue: 0,0:00:01.25,0:00:03.00,Default,Singer,0,0,0,,{\i1}First line\NSecond line{\i0}
             Dialogue: 0,0:00:04.50,0:00:06.00,Default,Singer,0,0,0,,Third line
         """.trimIndent()
 
