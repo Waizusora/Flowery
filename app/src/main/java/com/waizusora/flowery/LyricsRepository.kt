@@ -96,14 +96,14 @@ internal object LyricsRepository {
 
     fun load(context: Context, track: AudioTrackItem?): List<LyricLine>? {
         track ?: return null
-        val directory = File(context.filesDir, "lyrics")
+        val privateLyricsDirectory = File(context.filesDir, "lyrics")
         val stableId = track.uri.toString().hashCode().toUInt().toString(16)
 
         val directoryStartedAt = System.nanoTime()
-        val directory = trackDirectory(context, track)
+        val safDirectory = trackDirectory(context, track)
         val directoryElapsedMs = (System.nanoTime() - directoryStartedAt) / 1_000_000L
         val listingStartedAt = System.nanoTime()
-        val files = runCatching { directory?.listFiles()?.filter { it.isFile }.orEmpty() }
+        val files = runCatching { safDirectory?.listFiles()?.filter { it.isFile }.orEmpty() }
             .getOrDefault(emptyList())
         val listingElapsedMs = (System.nanoTime() - listingStartedAt) / 1_000_000L
         android.util.Log.i(
@@ -119,7 +119,7 @@ internal object LyricsRepository {
         // Keep compatibility with downloads saved in app-private storage by older builds.
         val privateLyrics = listOf("lyricsfile.yaml", "txt", "lrc", "srt", "vtt", "ass", "ssa")
             .asSequence()
-            .map { extension -> extension to File(directory, "$stableId.$extension") }
+            .map { extension -> extension to File(privateLyricsDirectory, "$stableId.$extension") }
             .firstOrNull { (_, file) -> file.isFile }
             ?.let { (extension, file) ->
                 runCatching {
