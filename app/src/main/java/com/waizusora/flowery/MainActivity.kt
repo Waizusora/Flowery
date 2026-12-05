@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                     status = "USB DAC disconnected"
                 }
                 usbPermissionAction -> {
-                    val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    val device = androidx.core.content.IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     val manager = getSystemService(Context.USB_SERVICE) as UsbManager
                     val actualGrant = device != null && manager.hasPermission(device)
@@ -1532,7 +1532,7 @@ private fun FloweryApp(
                             ) {
                                 Icon(Icons.Default.MusicNote, null, tint = Color.White)
                                 Text(track.title, color = Color.White, modifier = Modifier.weight(1f).padding(start = 10.dp))
-                                if (selectedTrack?.uri == track.uri && selectedTrack?.cueStartMs == track.cueStartMs) Icon(Icons.Default.PlayArrow, "Selected", tint = Gold)
+                                if (selectedTrack?.let { it.uri == track.uri && it.cueStartMs == track.cueStartMs } == true) Icon(Icons.Default.PlayArrow, "Selected", tint = Gold)
                             }
                         }
                     }
