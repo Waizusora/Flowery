@@ -38,3 +38,4 @@ USB Direct is an experimental output mode. Compatibility depends on the Android 
 
 - Application ID: `com.waizusora.flowery`
 - License: [Apache-2.0](LICENSE)
+- USB host library: [libusb 1.0.27](https://github.com/libusb/libusb/releases/tag/v1.0.27) ([LGPL-2.1](LICENSES/LGPL-2.1.txt)), linked as a shared object — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
