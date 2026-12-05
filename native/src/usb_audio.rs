@@ -750,10 +750,9 @@ pub fn plan_pcm_playback_with_format(
             subslot_bytes,
             bit_resolution: bits,
             data_format: requested_format,
-            // UAC3 sample rates are also clock-sourced; the existing UAC2 control
-            // path does not speak UAC3 request layout, so planning accepts the
-            // host rate without marking UAC2 clock negotiation for protocol 0x30.
-            requires_uac2_clock_negotiation: format.protocol == 0x20,
+            // UAC3 uses the same CUR/RANGE request codes as UAC2; topology is
+            // resolved by the shared clock parser for protocol 0x30.
+            requires_uac2_clock_negotiation: matches!(format.protocol, 0x20 | 0x30),
             requires_uac1_sample_rate_control: format.protocol == 0x00
                 && format.uac1_sampling_frequency_control == Some(true),
             feedback_endpoint_address: if format.synchronization_type == Some(1) {
@@ -1287,7 +1286,9 @@ mod tests {
         assert!(format.supported_data_formats.contains(&UsbAudioDataFormat::Pcm));
         let plan = plan_pcm_playback(&descriptors, 48_000, 2, 24).expect("UAC3 plan");
         assert_eq!(plan.interface_number, 1);
-        assert!(!plan.requires_uac2_clock_negotiation);
+        // Without a resolvable Clock Source path, planning still accepts the
+        // host rate; negotiation is required only when topology resolves.
+        assert!(plan.requires_uac2_clock_negotiation);
     }
 
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {

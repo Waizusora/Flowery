@@ -198,3 +198,13 @@ channel counts from Cluster high-capability headers (`bDescriptorSubtype =
 feedback association follow the UAC2 rules. Sample rates remain clock-sourced;
 planning accepts the host rate without issuing UAC2-layout clock controls
 until a dedicated UAC3 control path exists.
+
+## UAC3 clock control runtime
+
+UAC3 Clock Source, Selector, and Multiplier entities are resolved from the
+AudioControl interface (protocol `0x30`). Frequency CUR/RANGE transfers reuse
+the UAC2 request codes (`0x01` / `0x02`) with entity-indexed `wIndex` layout.
+Descriptor subtypes differ from UAC2 (`0x0B` source, `0x0C` selector, `0x0D`
+multiplier) and `bmControls` fields are 32-bit; the host programmability bits
+for sample frequency remain in the low pair and drive the existing negotiation
+path (`negotiateUac2Clock`).
