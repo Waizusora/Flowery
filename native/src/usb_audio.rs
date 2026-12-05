@@ -14,12 +14,6 @@ pub enum UsbAudioDataFormat {
 
 }
 
-impl UsbAudioDataFormat {
-    pub fn code(self) -> u8 {
-        match self { Self::Pcm => 1, Self::Pcm8 => 2, Self::IeeeFloat => 3 }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UsbAudioFormat {
     pub interface_number: u8,
@@ -1289,6 +1283,7 @@ mod tests {
         assert!(plan.requires_uac2_clock_negotiation);
     }
 
+    #[test]
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0, // UAC2 AudioControl

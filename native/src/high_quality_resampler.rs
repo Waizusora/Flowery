@@ -15,7 +15,6 @@ pub struct SincResampler {
     channels: usize,
     taps: usize,
     phases: usize,
-    cutoff: f64,
     phase_table: Vec<Vec<f64>>,
     input: Vec<f64>,
     base_frame: i64,
@@ -79,17 +78,11 @@ impl SincResampler {
             phase_table.push(coefficients);
         }
         Ok(Self {
-            input_rate, output_rate, channels, taps, phases, cutoff, phase_table,
+            input_rate, output_rate, channels, taps, phases, phase_table,
             input: Vec::new(), base_frame: 0, total_input_frames: 0,
             next_position: 0.0, finished: false,
         })
     }
-
-    pub fn input_rate(&self) -> u32 { self.input_rate }
-    pub fn output_rate(&self) -> u32 { self.output_rate }
-    pub fn channels(&self) -> usize { self.channels }
-    pub fn filter_taps(&self) -> usize { self.taps }
-    pub fn cutoff_ratio(&self) -> f64 { self.cutoff }
 
     /// Append interleaved input frames and return output frames whose right-hand
     /// filter support is already available. Incomplete interleaved frames are rejected.

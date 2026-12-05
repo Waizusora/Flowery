@@ -123,13 +123,6 @@ impl OutputCompatibilityPlan {
     }
 }
 
-fn supports_rate(format: &UsbAudioFormat, rate: u32) -> bool {
-    format.sample_rates.contains(&rate)
-        || format.continuous_rate_range
-            .map(|(min, max)| (min..=max).contains(&rate))
-            .unwrap_or(false)
-}
-
 fn candidate_rates(format: &UsbAudioFormat, source_rate: u32) -> Vec<u32> {
     let mut rates = format.sample_rates.clone();
     if let Some((min, max)) = format.continuous_rate_range {
