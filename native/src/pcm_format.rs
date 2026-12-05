@@ -341,6 +341,7 @@ impl UsbPcmSamples {
 
     /// Preserve the original allocating drain API for USB Direct callers.
     /// Android AAudio uses `drain_into` with a reusable destination buffer.
+    #[allow(dead_code)] // Retained for USB Direct callers that need an owned PCM chunk.
     pub fn drain(&mut self, count: usize) -> Self {
         let mut output = Self::Empty;
         self.drain_into(count, &mut output)
@@ -392,6 +393,7 @@ impl UsbPcmSamples {
     }
 
     /// Allocation capacity in typed samples, used by the AAudio worker telemetry.
+    #[allow(dead_code)] // Retained for bounded-buffer diagnostics when the worker exposes capacity.
     pub fn capacity(&self) -> usize {
         match self {
             Self::Empty => 0,
@@ -746,7 +748,6 @@ pub(super) fn encode_normalized_usb_pcm(
 /// Stateful conversion boundary for a negotiated USB DAC tuple.
 /// Exact source/output tuple matches retain the typed integer fast path.
 pub(super) struct UsbPcmOutputPipeline {
-    source_rate: u32,
     source_bits: u8,
     source_data_format: u8,
     output_format: PcmFormat,
@@ -799,15 +800,13 @@ impl UsbPcmOutputPipeline {
         let apply_dither = output_data_format != 3
             && output_format.valid_bits < source_bits;
         Ok(Self {
-            source_rate, source_bits, source_data_format, output_format,
+            source_bits, source_data_format, output_format,
             output_data_format, passthrough, resampler,
             dither: TpdfDither::new(dither_seed),
             apply_dither, finished: false,
         })
     }
 
-    pub fn source_rate(&self) -> u32 { self.source_rate }
-    pub fn output_rate(&self) -> u32 { self.output_format.sample_rate }
     pub fn is_resampling(&self) -> bool { self.resampler.is_some() }
     pub fn is_passthrough(&self) -> bool { self.passthrough }
 
@@ -861,7 +860,6 @@ impl UsbPcmOutputPipeline {
         Ok(output)
     }
 
-    pub fn source_data_format(&self) -> u8 { self.source_data_format }
 }
 
 #[cfg(test)]
