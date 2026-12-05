@@ -4,7 +4,7 @@
 //! not submit URBs; the libusb/usbfs transport must consume this schedule.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UsbBusSpeed { Full, High }
+pub enum UsbBusSpeed { Full, High, Super }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IsochronousPacket {
@@ -29,7 +29,9 @@ pub fn isochronous_service_interval_us(b_interval: u8, speed: UsbBusSpeed) -> Re
         .ok_or("USB service interval overflow")?;
     let unit_us = match speed {
         UsbBusSpeed::Full => 1_000,
-        UsbBusSpeed::High => 125,
+        // High-Speed and SuperSpeed isochronous service intervals are expressed
+        // in 125 µs units: period = 2^(bInterval-1) microframes.
+        UsbBusSpeed::High | UsbBusSpeed::Super => 125,
     };
     period.checked_mul(unit_us).ok_or_else(|| "USB service interval overflow".into())
 }
@@ -46,7 +48,7 @@ pub fn uac1_feedback_refresh_interval_us(b_refresh: u8) -> Result<u32, String> {
 
 /// Validate the fixed-size USB 2.0 explicit-feedback payload for the negotiated bus speed.
 pub fn validate_feedback_packet_size(packet_size: u16, speed: UsbBusSpeed) -> Result<(), String> {
-    let expected = match speed { UsbBusSpeed::Full => 3, UsbBusSpeed::High => 4 };
+    let expected = match speed { UsbBusSpeed::Full => 3, UsbBusSpeed::High | UsbBusSpeed::Super => 4 };
     if u32::from(packet_size) != expected {
         return Err(format!("Feedback endpoint packet size must be {expected} bytes for this USB bus speed"));
     }
@@ -55,10 +57,10 @@ pub fn validate_feedback_packet_size(packet_size: u16, speed: UsbBusSpeed) -> Re
 
 /// Decode wMaxPacketSize into the maximum payload per service interval.
 pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, String> {
-    let payload = u32::from(raw & 0x07ff);
-    if payload == 0 { return Err("Isochronous endpoint advertises a zero-byte packet".into()); }
     match speed {
         UsbBusSpeed::Full => {
+            let payload = u32::from(raw & 0x07ff);
+            if payload == 0 { return Err("Isochronous endpoint advertises a zero-byte packet".into()); }
             if raw & 0xf800 != 0 { return Err("Full-speed wMaxPacketSize contains reserved transaction bits".into()); }
             if payload > 1_023 {
                 return Err("Full-speed isochronous wMaxPacketSize exceeds the 1023-byte USB limit".into());
@@ -66,6 +68,8 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
             Ok(payload)
         }
         UsbBusSpeed::High => {
+            let payload = u32::from(raw & 0x07ff);
+            if payload == 0 { return Err("Isochronous endpoint advertises a zero-byte packet".into()); }
             if raw & 0xe000 != 0 { return Err("High-speed wMaxPacketSize contains reserved bits".into()); }
             if payload > 1_024 {
                 return Err("High-speed isochronous transaction exceeds the 1024-byte USB limit".into());
@@ -73,6 +77,20 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
             let additional = (raw >> 11) & 0x03;
             if additional == 3 { return Err("High-speed endpoint uses the reserved transaction multiplier".into()); }
             Ok(payload * (u32::from(additional) + 1))
+        }
+        UsbBusSpeed::Super => {
+            // SuperSpeed audio planning passes either the SuperSpeed Endpoint
+            // Companion wBytesPerInterval or the base endpoint packet size when
+            // no companion was present. Treat the value as the service-interval
+            // budget rather than re-applying High-Speed transaction multipliers.
+            let payload = u32::from(raw);
+            if payload == 0 {
+                return Err("Isochronous endpoint advertises a zero-byte packet".into());
+            }
+            if payload > 48_000 {
+                return Err("SuperSpeed isochronous interval budget exceeds the supported USB audio limit".into());
+            }
+            Ok(payload)
         }
     }
 }
@@ -970,7 +988,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_isochronous_interval_boundaries_for_both_usb2_speeds() {
-        for speed in [UsbBusSpeed::Full, UsbBusSpeed::High] {
+        for speed in [UsbBusSpeed::Full, UsbBusSpeed::High, UsbBusSpeed::Super] {
             assert!(isochronous_service_interval_us(0, speed).is_err());
             assert!(isochronous_service_interval_us(17, speed).is_err());
             assert!(isochronous_service_interval_us(1, speed).is_ok());
@@ -1031,6 +1049,13 @@ mod tests {
     #[test]
     fn full_speed_isochronous_interval_uses_usb_exponential_encoding() {
         assert_eq!(isochronous_service_interval_us(1, UsbBusSpeed::Full).unwrap(), 1_000);
+        assert_eq!(isochronous_service_interval_us(1, UsbBusSpeed::High).unwrap(), 125);
+        assert_eq!(isochronous_service_interval_us(1, UsbBusSpeed::Super).unwrap(), 125);
+        assert_eq!(isochronous_service_interval_us(4, UsbBusSpeed::Super).unwrap(), 1_000);
+        assert_eq!(max_isochronous_payload(3_072, UsbBusSpeed::Super).unwrap(), 3_072);
+        assert!(max_isochronous_payload(0, UsbBusSpeed::Super).is_err());
+        assert!(validate_feedback_packet_size(4, UsbBusSpeed::Super).is_ok());
+        assert!(validate_feedback_packet_size(3, UsbBusSpeed::Super).is_err());
         assert_eq!(isochronous_service_interval_us(2, UsbBusSpeed::Full).unwrap(), 2_000);
         assert_eq!(isochronous_service_interval_us(3, UsbBusSpeed::Full).unwrap(), 4_000);
         assert_eq!(isochronous_service_interval_us(16, UsbBusSpeed::Full).unwrap(), 32_768_000);

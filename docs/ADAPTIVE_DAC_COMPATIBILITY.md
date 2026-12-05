@@ -178,3 +178,12 @@ OUT transfers at the negotiated nominal sample rate while the feedback clock is
 still acquiring. Packet sizing switches to the measured feedback estimate once the
 tracker locks. Feedback completion failures before lock are retried without failing
 the stream; failures after lock remain terminal.
+
+## SuperSpeed USB Audio (P3)
+
+When the negotiated libusb bus speed is SuperSpeed or SuperSpeed Plus, the
+isochronous scheduler uses 125 µs service-interval units and four-byte
+high-speed-style feedback packets. Configuration parsing records SuperSpeed
+Endpoint Companion (`bDescriptorType = 0x30`) `wBytesPerInterval` values and
+prefers them as the per-interval payload budget so burst capacity is not
+under-counted relative to the base endpoint `wMaxPacketSize`.
