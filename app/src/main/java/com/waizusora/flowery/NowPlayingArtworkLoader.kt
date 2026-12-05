@@ -48,7 +48,6 @@ internal object NowPlayingArtworkLoader {
         val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize(width, height, targetSizePx)
             inPreferredConfig = Bitmap.Config.ARGB_8888
-            inDither = false
             inScaled = false
         }
         val decoded = ByteArrayInputStream(encoded).use {
