@@ -228,6 +228,7 @@ class MainActivity : ComponentActivity() {
     private var nowPlayingArtist by mutableStateOf("Unknown artist")
     private var infoTag by mutableStateOf<AudioTag?>(null)
     private var editingTag by mutableStateOf<AudioTag?>(null)
+    private var tagSaveInProgress by mutableStateOf(false)
     private var volume by mutableStateOf(1f)
     private var nextVolumeCommandId = 0L
     private var pendingVolumeCommandId: Long? = null
@@ -509,8 +510,9 @@ class MainActivity : ComponentActivity() {
             editingTag?.let { tag ->
                 TagEditorDialog(
                     tag = tag,
-                    onDismiss = { editingTag = null },
-                    onSave = { edited -> editingTag = null; saveTags(edited) },
+                    isSaving = tagSaveInProgress,
+                    onDismiss = { if (!tagSaveInProgress) editingTag = null },
+                    onSave = ::saveTags,
                     onAddArtwork = { uri, complete -> loadArtwork(uri, complete) },
                     onSearchArtwork = { artworkTag, complete -> searchAlbumArtwork(artworkTag, complete) }
                 )
@@ -1170,10 +1172,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveTags(tag: AudioTag) {
+        if (tagSaveInProgress) return
+        tagSaveInProgress = true
         status = "Writing metadata with Lofty…"
+        val targetTrack = tracks.firstOrNull { it.uri == tag.uri }
+            ?: AudioTrackItem(tag.uri, tag.fileName, "", null)
+        val extension = extensionOf(targetTrack)
+        Log.i(
+            "FloweryDiagnostics",
+            "TAG_SAVE_START uri=${tag.uri} extension=$extension writable=${tag.writable} titleLength=${tag.title.length} artistLength=${tag.artist.length} albumLength=${tag.album.length}"
+        )
         io.execute {
             try {
-                val extension = extensionOf(tracks.firstOrNull { it.uri == tag.uri } ?: AudioTrackItem(tag.uri, tag.fileName, "", null))
                 val stagedPath = contentResolver.openFileDescriptor(tag.uri, "r")?.use { descriptor ->
                     NativeAudio.nativeWriteTagsFromFd(
                         descriptor.fd, extension, cacheDir.absolutePath, tag.title, tag.artist, tag.album,
@@ -1184,22 +1194,53 @@ class MainActivity : ComponentActivity() {
                 } ?: throw IllegalStateException("Unable to open original audio file")
                 val stagedFile = java.io.File(stagedPath)
                 try {
-                    contentResolver.openOutputStream(tag.uri, "wt")?.use { output ->
-                        stagedFile.inputStream().use { input -> input.copyTo(output) }
-                        output.flush()
+                    if (!stagedFile.isFile || stagedFile.length() <= 0L) {
+                        throw IllegalStateException("Lofty returned an empty or missing staged audio file")
+                    }
+                    val stagedBytes = stagedFile.length()
+                    val copiedBytes = contentResolver.openOutputStream(tag.uri, "wt")?.use { output ->
+                        stagedFile.inputStream().use { input -> input.copyTo(output) }.also { output.flush() }
                     } ?: throw IllegalStateException("The selected document provider does not allow writing this file")
+                    Log.i(
+                        "FloweryDiagnostics",
+                        "TAG_SAVE_DOCUMENT_WRITE uri=${tag.uri} extension=$extension stagedBytes=$stagedBytes copiedBytes=$copiedBytes"
+                    )
+                    if (copiedBytes != stagedBytes) {
+                        throw IllegalStateException("Incomplete document write: copied $copiedBytes of $stagedBytes bytes")
+                    }
                 } finally {
                     stagedFile.delete()
                 }
-                val updated = readTag(tracks.firstOrNull { it.uri == tag.uri } ?: AudioTrackItem(tag.uri, tag.fileName, "", null))
+
+                val updated = readTag(targetTrack)
+                val mismatches = buildList {
+                    if (updated.title.trim() != tag.title.trim()) add("Title")
+                    if (updated.artist.trim() != tag.artist.trim()) add("Artist")
+                    if (updated.album.trim() != tag.album.trim()) add("Album")
+                }
+                if (mismatches.isNotEmpty()) {
+                    throw IllegalStateException(
+                        "The document provider accepted the write, but read-back verification failed for: ${mismatches.joinToString()}"
+                    )
+                }
+                Log.i(
+                    "FloweryDiagnostics",
+                    "TAG_SAVE_VERIFIED uri=${tag.uri} extension=$extension title=true artist=true album=true tagType=${updated.tagType}"
+                )
                 runOnUiThread {
+                    tagSaveInProgress = false
                     if (selectedTrack?.uri == updated.uri) currentTag = updated
                     if (infoTag?.uri == updated.uri) infoTag = updated
+                    editingTag = null
                     albumArtBytes = null
-                    status = "Tags saved to original audio file"
+                    status = "Tags saved and verified in original audio file"
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Tag write failed: ${error.message}" }
+                Log.e("FloweryDiagnostics", "TAG_SAVE_FAILED uri=${tag.uri} extension=$extension", error)
+                runOnUiThread {
+                    tagSaveInProgress = false
+                    status = "Tag write failed: ${error.message}"
+                }
             }
         }
     }
