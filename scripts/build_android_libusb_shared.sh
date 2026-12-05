@@ -63,13 +63,20 @@ build_abi() {
   rm -rf "$build_dir"
   mkdir -p "$build_dir" "$out" "$host_tools"
 
-  # Autoconf's AC_CHECK_TOOL probes triplet-prefixed utilities first.
-  # NDK ships llvm-objdump rather than GNU-style target-prefixed objdump;
-  # expose it under the target triplet so configure never falls back to the
-  # host's unprefixed objdump during cross-compilation.
+  # Autoconf/libtool probes target-prefixed tools while cross-compiling.
+  # Android's NDK provides LLVM's objdump; expose it under the target triplet.
   local OBJDUMP="${TOOLCHAIN}/bin/llvm-objdump"
   [[ -x "$OBJDUMP" ]] || { echo "Missing NDK objdump tool $OBJDUMP" >&2; exit 1; }
   ln -s "$OBJDUMP" "${host_tools}/${triple}-objdump"
+
+  # libtool also probes for the host-side 'file' inspection utility using the
+  # target prefix. It must remain the host utility (it inspects build artifacts,
+  # it is not executed on Android), but the prefixed name avoids Autoconf's
+  # cross-tool fallback warning.
+  local FILE_TOOL
+  FILE_TOOL="$(command -v file)"
+  [[ -x "$FILE_TOOL" ]] || { echo "Missing host file utility" >&2; exit 1; }
+  ln -s "$FILE_TOOL" "${host_tools}/${triple}-file"
 
   local CC="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang"
   local CXX="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang++"
