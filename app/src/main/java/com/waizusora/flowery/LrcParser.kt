@@ -146,7 +146,7 @@ object LrcParser {
 
             val start = timestampMs(fields[startIndex].trim(), assTimestamp) ?: continue
             val lyric = fields[textIndex]
-                .replace(Regex("""\{[^}]*}"""), "")
+                .replace(Regex("""\{[^{}]*\}"""), "")
                 .replace(Regex("""\\[Nn]"""), "\n")
                 .replace("""\\h""", " ")
                 .replace("""\\[{}]""", "")
