@@ -700,7 +700,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("Compose UI Tooling Preview", "androidx.compose.ui:ui-tooling-preview · Compose preview annotations and tooling integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("Activity Compose", "androidx.activity:activity-compose 1.10.1 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("AndroidX Core KTX", "androidx.core:core-ktx 1.16.0 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("AndroidX Media", "androidx.media:media 1.8.0 · media session and media integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("DocumentFile", "androidx.documentfile:documentfile 1.1.0 · document provider access · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2022 The Noto Project Authors", color, muted)
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
