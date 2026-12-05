@@ -78,6 +78,10 @@ struct Alternate {
     synchronization_type: Option<u8>,
     synchronization_address: Option<u8>,
     feedback_endpoints: Vec<(u8, u16, u8)>,
+    /// SuperSpeed Endpoint Companion wBytesPerInterval for the data OUT endpoint.
+    ss_bytes_per_interval: Option<u16>,
+    /// True after a data OUT endpoint until the companion is consumed or skipped.
+    awaiting_ss_companion: bool,
     invalid_format_descriptor: bool,
 }
 
@@ -204,7 +208,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     continuous_rate_range: a.continuous_rate_range,
                     uac1_sampling_frequency_control: a.uac1_sampling_frequency_control,
                     endpoint_address: a.endpoint_address,
-                    max_packet_size: a.max_packet_size,
+                    max_packet_size: a.ss_bytes_per_interval.or(a.max_packet_size),
                     interval: a.interval,
                     synchronization_type: a.synchronization_type,
                     // UAC1 uses bSynchAddress; UAC2 uses USB endpoint-number
@@ -421,6 +425,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
             }
             0x05 => {
                 if let Some(a) = current.as_mut() {
+                    a.awaiting_ss_companion = false;
                     a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
                     let expected_length = match a.protocol {
                         0x00 => 9,  // UAC1: bRefresh and bSynchAddress are present.
@@ -488,6 +493,10 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             a.synchronization_address = d.get(8).copied().filter(|address| *address != 0);
                             a.max_packet_size = Some(packet_size);
                             a.interval = Some(d[6]);
+                            // SuperSpeed companion descriptors, when present,
+                            // immediately follow the endpoint they describe.
+                            a.awaiting_ss_companion = true;
+                            a.ss_bytes_per_interval = None;
                             }
                         } else {
                             if is_input || (!is_input && usage == 0) {
@@ -500,7 +509,33 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     }
                 }
             }
-            _ => {}
+            // USB_DT_SS_ENDPOINT_COMPANION (0x30): SuperSpeed burst budget.
+            0x30 => {
+                if let Some(a) = current.as_mut() {
+                    if a.awaiting_ss_companion && a.subclass == 0x02 && length >= 6 {
+                        let max_burst = d[2];
+                        let bytes_per_interval = u16::from_le_bytes([d[4], d[5]]);
+                        if bytes_per_interval == 0 {
+                            result.warnings.push(format!(
+                                "SuperSpeed endpoint companion at byte {offset} advertises zero bytes per interval"
+                            ));
+                        } else {
+                            a.ss_bytes_per_interval = Some(bytes_per_interval);
+                            result.warnings.push(format!(
+                                "SuperSpeed endpoint companion interface {} alternate {} maxBurst={} bytesPerInterval={}",
+                                a.interface_number, a.alternate_setting, max_burst, bytes_per_interval
+                            ));
+                        }
+                    }
+                    a.awaiting_ss_companion = false;
+                }
+            }
+            _ => {
+                if let Some(a) = current.as_mut() {
+                    // Companion descriptors must follow their endpoint immediately.
+                    a.awaiting_ss_companion = false;
+                }
+            }
         }
         offset += length;
     }
@@ -1118,6 +1153,22 @@ mod tests {
     }
 
     #[test]
+
+    #[test]
+    fn super_speed_companion_replaces_endpoint_packet_budget() {
+        // Minimal UAC2 AS alternate with isochronous async OUT + companion.
+        let descriptors = [
+            9, 4, 1, 1, 1, 1, 2, 0x20, 0, // interface 1 alt 1, 1 endpoint
+            16, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, // AS_GENERAL PCM
+            6, 0x24, 0x02, 1, 3, 24, // Type I 24-bit in 3-byte subslot
+            7, 5, 0x01, 0x05, 0x00, 0x04, 1, // isoc OUT async, wMaxPacketSize=1024
+            6, 0x30, 0x00, 0x00, 0x00, 0x0c, // companion: burst 0, 3072 bytes/interval
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].max_packet_size, Some(0x0c00)); // 3072
+    }
+
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0, // UAC2 AudioControl

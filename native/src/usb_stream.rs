@@ -1971,7 +1971,8 @@ pub(super) fn start(
     let speed = match negotiated_speed {
         2 => UsbBusSpeed::Full,
         3 => UsbBusSpeed::High,
-        4 | 5 => return Err("SuperSpeed USB streaming requires SuperSpeed endpoint companion descriptor support; refusing to reuse the High-Speed schedule".into()),
+        // libusb: SUPER=4, SUPER_PLUS=5. Both use 125 µs isochronous units.
+        4 | 5 => UsbBusSpeed::Super,
         0 => return Err("USB bus speed is unknown; refusing to guess the isochronous schedule".into()),
         1 => return Err("Low-Speed USB does not support this audio streaming mode".into()),
         other => return Err(format!("Unsupported libusb bus speed value {other}")),
@@ -2048,7 +2049,7 @@ pub(super) fn start(
         feedback_interval_us, feedback_refresh_interval_us,
         feedback_speed: match speed {
             UsbBusSpeed::Full => FeedbackBusSpeed::Full,
-            UsbBusSpeed::High => FeedbackBusSpeed::High,
+            UsbBusSpeed::High | UsbBusSpeed::Super => FeedbackBusSpeed::High,
         },
     };
     let initial_position_frames = (u128::from(initial_position_ms)
