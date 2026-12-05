@@ -31,7 +31,6 @@ The copyright attribution column identifies the upstream notice or project autho
 | Activity Compose | 1.10.1 | Android activity integration | Android Open Source Project contributors | Apache-2.0 |
 | DocumentFile | 1.1.0 | Document provider access | Android Open Source Project contributors | Apache-2.0 |
 | AndroidX Core KTX | 1.16.0 | Android platform compatibility utilities | Android Open Source Project contributors | Apache-2.0 |
-| AndroidX Media | 1.8.0 | Media session and media integration | Android Open Source Project contributors | Apache-2.0 |
 
 ## Noto Sans
 
