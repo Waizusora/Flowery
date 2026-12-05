@@ -187,3 +187,14 @@ high-speed-style feedback packets. Configuration parsing records SuperSpeed
 Endpoint Companion (`bDescriptorType = 0x30`) `wBytesPerInterval` values and
 prefers them as the per-interval payload budget so burst capacity is not
 under-counted relative to the base endpoint `wMaxPacketSize`.
+
+## USB Audio Class 3.0 (UAC3)
+
+Configuration parsing recognizes Audio class protocol `0x30`. UAC3
+AudioStreaming alternates use the 23-byte AS_GENERAL descriptor for Type I
+PCM geometry (`bmFormats`, `bSubslotSize`, `bBitResolution`) and resolve
+channel counts from Cluster high-capability headers (`bDescriptorSubtype =
+0x47`) referenced by `wClusterDescrID`. Endpoint and explicit/implicit
+feedback association follow the UAC2 rules. Sample rates remain clock-sourced;
+planning accepts the host rate without issuing UAC2-layout clock controls
+until a dedicated UAC3 control path exists.
