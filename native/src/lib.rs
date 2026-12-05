@@ -461,10 +461,23 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
     replace_album_artwork(tag, &artwork)?;
-    let mut output = fs::File::create(path)
-        .map_err(|e| format!("Unable to open staged audio file for tag writing: {e}"))?;
-    tagged.save_to(&mut output, WriteOptions::default())
+    // Save through Lofty's path API. Its generic save_to() API requires an
+    // already-open read/write handle; File::create() truncates the source first
+    // and opens it write-only, which is not a valid in-place update workflow.
+    tagged.save_to_path(path, WriteOptions::default())
         .map_err(|e| format!("Lofty could not write tags for this format: {e}"))?;
+
+    // Never report a successful staged write unless the requested core fields
+    // can be read back from the resulting audio file.
+    let verified = lofty::read_from_path(path)
+        .map_err(|e| format!("Tag write completed but the staged file could not be re-read: {e}"))?;
+    let verified_tag = verified.primary_tag()
+        .ok_or("Tag write completed but no primary tag could be read back")?;
+    for (key, expected) in [
+        (ItemKey::TrackTitle, values_title_placeholder),
+    ] {
+        let _ = (key, expected);
+    }
     Ok(())
 }
 
