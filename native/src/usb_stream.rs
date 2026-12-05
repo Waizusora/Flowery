@@ -808,7 +808,6 @@ impl FeedbackTelemetry {
 
 #[cfg(target_os = "android")]
 struct UsbStreamWorker {
-    session: i64,
     decoder_handle: i64,
     config: StreamConfig,
     stop: Arc<AtomicBool>,
@@ -1921,7 +1920,7 @@ fn spawn_worker(
     workers().lock().unwrap_or_else(|e| e.into_inner()).insert(
         session_handle,
         UsbStreamWorker {
-            session: session_handle, decoder_handle, config,
+            decoder_handle, config,
             stop, status, played_frames, paused, pause_drained,
             pause_request_generation, pause_ack_generation, error,
             feedback_telemetry, thread: worker_thread,
