@@ -83,6 +83,7 @@ fun FloweryNavigation(
     usbVolumeVerified: Boolean, usbVolumeDb: Float,
     usbVolumeMinDb: Float, usbVolumeMaxDb: Float, usbVolumeResolutionDb: Float,
     status: String,
+    libraryScanActive: Boolean, libraryScanStatus: String,
     onAddFolder: () -> Unit,
     onRemoveFolder: (LibraryFolder) -> Unit, onToggleFolder: (LibraryFolder, Boolean) -> Unit,
     onScan: () -> Unit, onRefreshFolder: (LibraryFolder) -> Unit,
@@ -206,8 +207,7 @@ fun FloweryNavigation(
             }
         }
     }
-    val libraryScanActive = status.startsWith("Scanning selected folders") || status.startsWith("Refreshing ")
-    val refreshTransition = rememberInfiniteTransition(label = "folder-refresh")
+        val refreshTransition = rememberInfiniteTransition(label = "folder-refresh")
     val refreshRotation by refreshTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -382,7 +382,10 @@ fun FloweryNavigation(
                     usbVolumeMinDb = usbVolumeMinDb,
                     usbVolumeMaxDb = usbVolumeMaxDb,
                     usbVolumeResolutionDb = usbVolumeResolutionDb,
-                    status = status, onBack = { settingsPage = when (settingsPage) {
+                    status = status,
+                    libraryScanActive = libraryScanActive,
+                    libraryScanStatus = libraryScanStatus,
+                    onBack = { settingsPage = when (settingsPage) {
                         SettingsPage.AUDIO, SettingsPage.LIBRARY, SettingsPage.APPEARANCE, SettingsPage.OTHER, SettingsPage.ABOUT -> SettingsPage.ROOT
                         SettingsPage.INFO_AUDIO -> SettingsPage.AUDIO
                         SettingsPage.OPEN_SOURCE, SettingsPage.TRANSLATOR, SettingsPage.CONTRIBUTORS -> SettingsPage.ABOUT
