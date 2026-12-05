@@ -27,10 +27,10 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.media.session.MediaButtonReceiver
-import android.support.v4.media.MediaMetadataCompat
-import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.view.KeyEvent
 import java.util.concurrent.Executors
 
 class PlaybackService : Service() {
@@ -105,7 +105,7 @@ class PlaybackService : Service() {
     }
 
     private lateinit var player: PlaybackCoordinator
-    private lateinit var session: MediaSessionCompat
+    private lateinit var session: MediaSession
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
@@ -143,7 +143,7 @@ class PlaybackService : Service() {
     private var currentArtwork: Bitmap? = null
     private var currentArtworkBytes: ByteArray? = null
     private var currentArtworkKey = ""
-    @Volatile private var playbackState = PlaybackStateCompat.STATE_STOPPED
+    @Volatile private var playbackState = PlaybackState.STATE_STOPPED
     @Volatile private var playRequestGeneration = 0L
     private var lastPublishedMetadataDuration = -1L
     @Volatile private var sourceMetadataDurationMs = 0L
@@ -367,13 +367,11 @@ class PlaybackService : Service() {
                     MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
             )
             setMediaButtonReceiver(
-                PendingIntent.getBroadcast(
+                PendingIntent.getService(
                     this@PlaybackService,
                     0,
-                    Intent(Intent.ACTION_MEDIA_BUTTON).setClass(
-                        this@PlaybackService,
-                        MediaButtonReceiver::class.java
-                    ),
+                    Intent(this@PlaybackService, PlaybackService::class.java)
+                        .setAction(Intent.ACTION_MEDIA_BUTTON),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
@@ -415,9 +413,15 @@ class PlaybackService : Service() {
             return START_STICKY
         }
         if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
-            // MediaButtonReceiver forwards legacy/system media-button intents into
-            // the active MediaSession; callbacks above own all transport behavior.
-            MediaButtonReceiver.handleIntent(session, intent)
+            // Dispatch system media-button events through the platform MediaSession.
+            val keyEvent = androidx.core.content.IntentCompat.getParcelableExtra(
+                intent,
+                Intent.EXTRA_KEY_EVENT,
+                KeyEvent::class.java
+            )
+            if (keyEvent != null && ::session.isInitialized) {
+                session.dispatchMediaButtonEvent(keyEvent)
+            }
             return if (recoverySessionAvailable && queue.isNotEmpty()) START_STICKY else START_NOT_STICKY
         }
         when (intent?.action) {
@@ -826,7 +830,7 @@ class PlaybackService : Service() {
             currentArtworkKey == lastPublishedArtworkKey
         ) return
 
-        session.setMetadata(MediaMetadataCompat.Builder()
+        session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, currentTitle)
@@ -1187,7 +1191,7 @@ class PlaybackService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(playbackState == PlaybackStateCompat.STATE_PLAYING)
-            .setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+            .setStyle(Notification.MediaStyle()
                 .setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(0, 1, 2))
             .addAction(android.R.drawable.ic_media_previous, "Previous", servicePending(ACTION_PREVIOUS, 1))
