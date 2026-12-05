@@ -108,24 +108,42 @@ object LrcParser {
         val result = mutableListOf<LyricLine>()
         var eventFields: List<String>? = null
         var inEvents = false
-        for (rawLine in content.removePrefix("\uFEFF").lineSequence()) {
-            val line = rawLine.trim()
+        val normalized = content
+            .removePrefix("\uFEFF")
+            .replace("\u0000", "")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+
+        for (rawLine in normalized.lineSequence()) {
+            val line = rawLine.trim().removePrefix("\uFEFF")
+            if (line.isEmpty() || line.startsWith(";")) continue
+
             if (line.startsWith("[") && line.endsWith("]")) {
                 inEvents = line.equals("[Events]", ignoreCase = true)
                 continue
             }
-            if (!inEvents) continue
+
+            // Some exporters omit the [Events] header. A Dialogue record is still
+            // unambiguous enough to parse using the declared or standard event layout.
+            if (!inEvents && !line.startsWith("Dialogue:", ignoreCase = true)) continue
+
             if (line.startsWith("Format:", ignoreCase = true)) {
                 eventFields = line.substringAfter(':').split(',').map { it.trim().lowercase() }
                 continue
             }
             if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
-            val format = eventFields ?: continue
+
+            val format = eventFields ?: listOf(
+                "layer", "start", "end", "style", "name",
+                "marginl", "marginr", "marginv", "effect", "text"
+            )
             val startIndex = format.indexOf("start")
             val textIndex = format.indexOf("text")
             if (startIndex < 0 || textIndex < 0 || textIndex != format.lastIndex) continue
+
             val fields = line.substringAfter(':').trim().split(',', limit = format.size)
             if (fields.size != format.size) continue
+
             val start = timestampMs(fields[startIndex].trim(), assTimestamp) ?: continue
             val lyric = fields[textIndex]
                 .replace(Regex("""\{[^}]*}"""), "")
