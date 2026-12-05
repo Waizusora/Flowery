@@ -63,7 +63,7 @@ fn libusb_error_name(code: i32) -> String {
 /// instead of allowing AtomicI64 wraparound to alias an earlier live session.
 #[cfg(any(target_os = "android", test))]
 fn allocate_session_id(counter: &AtomicI64) -> Result<i64, &'static str> {
-    counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+    counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
         if current > 0 { current.checked_add(1) } else { None }
     }).map_err(|_| "Native USB session handle space exhausted")
 }
