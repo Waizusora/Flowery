@@ -158,6 +158,12 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     }
                 }
                 onState(if (preparedResources == null) "Opening audio stream…" else "Starting prefetched audio…")
+                // Apply the current persisted ReplayGain configuration for every
+                // playback session, including a decoder prepared before a route change.
+                // USB Direct remains bit-perfect because its native path bypasses gain.
+                check(ReplayGainPreferences.apply(context)) {
+                    "ReplayGain preferences could not be applied to the native audio engine."
+                }
                 val sourceRate: Int
                 val channels: Int
                 val sourceBits: Int
@@ -209,9 +215,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 }
                 if (stopped.get() || playbackGeneration.get() != generation) return@thread
                 val routeResolver = AndroidOutputRouteResolver(context)
-                // Select the connected Android output automatically. Do not use a stale
-                // preference here: the playback stream must follow the currently attached route.
+                // Android's connected output-device inventory is the sole routing authority.
                 val selectedTarget = routeResolver.detectCurrent()
+                val openedUsbDeviceId = routeResolver.resolve(selectedTarget).deviceId
                 usbRouteActive = selectedTarget == AndroidOutputTarget.USB
                 if (selectedTarget == AndroidOutputTarget.USB && aaudioQueueOutputOwner.phase() != AAudioQueueOutputOwner.Phase.CLOSED) {
                     // A retained Android-managed stream must not remain open during USB Direct playback.
@@ -264,10 +270,23 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         paused = false
                         onState("Playing · native USB audio · ${sourceRate} Hz · ${channels} ch")
                     }
+                    val openedUsbTarget = selectedTarget
+                    var routeWatchTicks = 0
                     while (!stopped.get() && playbackGeneration.get() == generation) {
                         pendingSeekMs.getAndSet(-1L).takeIf { it >= 0L }?.let { requested ->
                             val actual = directUsb.seek(segmentStartMs + requested.coerceAtLeast(0L)).getOrThrow()
                             onState("Seeking · ${actual / 1000}s")
+                        }
+                        routeWatchTicks += 1
+                        if (routeWatchTicks % 25 == 0 && !paused) {
+                            val latestTarget = routeResolver.detectCurrent()
+                            val latestRoute = routeResolver.resolve(latestTarget)
+                            if (latestTarget != openedUsbTarget || latestRoute.deviceId != openedUsbDeviceId) {
+                                if (directUsb.pause().isSuccess) {
+                                    paused = true
+                                    onState("Paused · output route changed")
+                                }
+                            }
                         }
                         val usbStatus = directUsb.status()
                         when (usbStatus.optInt("status", -1)) {
@@ -290,6 +309,8 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 // AUX, speaker, and Bluetooth use Android-managed AAudio routing; USB returned above to libusb.
                 softwareVolume = 1f
                 val deviceId = outputRoute.deviceId
+                val openedRouteTarget = selectedTarget
+                val openedRouteDeviceId = deviceId
                 // AAudio receives the source integer PCM width unchanged. Never downgrade
                 // 24/32-bit material to fit a device: fail if this source format is unsupported.
                 val outputFormat = when {
@@ -503,7 +524,21 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 } else {
                     onState("Playing · Rust AAudio $sharingName · ${sourceRate} Hz · ${channels} ch · $routeName (device $actualDeviceId)")
                 }
+                var routeWatchTicksAaudio = 0
                 while (!stopped.get() && playbackGeneration.get() == generation) {
+                    routeWatchTicksAaudio += 1
+                    if (routeWatchTicksAaudio % 25 == 0 && !paused) {
+                        val latestTarget = routeResolver.detectCurrent()
+                        val latestRoute = routeResolver.resolve(latestTarget)
+                        val deviceChanged = latestRoute.deviceId != openedRouteDeviceId
+                        if (latestTarget != openedRouteTarget || deviceChanged) {
+                            if (NativeAudio.nativePlaybackSessionCommand(sessionHandle, 3).toInt() == 0) {
+                                paused = true
+                                onState("Paused · output route changed")
+                            }
+                        }
+                    }
+
                     val completedSeekPosition = NativeAudio.nativeGetPlaybackSessionSeekPosition(sessionHandle)
                     if (completedSeekPosition >= 0L && completedSeekPosition != lastReportedSeekPositionMs) {
                         lastReportedSeekPositionMs = completedSeekPosition
@@ -769,7 +804,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
             "callbackUnderruns=${d[0]} xrunCount=${d[1]} queuedFrames=${d[2]} queuedDurationMs=${queuedPcmDurationMs(d[2], d[7].toInt()) ?: "unknown"} ringCapacityFrames=${d[3]} " +
             "bufferSizeFrames=${d[4]} framesPerBurst=${d[5]} streamState=${d[6]} " +
             "actualRateHz=${d[7]} deviceId=${d[8]} sharingMode=${d[9]} format=${d[10]} " +
-            "channels=${d[11]} performanceMode=${d[12]} bufferCapacityFrames=${d[26]}"
+            "channels=${d[11]} performanceMode=${d[12]} bufferCapacityFrames=${d[26]} " +
+            "typedBufferGrowthEvents=${d[34]} typedBufferPeakSamples=${d[35]} byteBufferGrowthEvents=${d[36]} " +
+            "byteBufferPeakBytes=${d[37]} decodedChunks=${d[38]}"
     }
     fun positionMs(): Long {
         usbPlaybackSession?.let { usb ->

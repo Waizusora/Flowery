@@ -107,6 +107,7 @@ struct ParsedLine {
     time_ms: i64,
     text: String,
     words: Vec<ParsedWord>,
+    synchronized: bool,
 }
 
 fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error> {
@@ -118,12 +119,14 @@ fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error
             time_ms: word.start_ms.max(0),
             text: word.text,
         }).collect(),
+        synchronized: true,
     }).collect::<Vec<_>>();
     if lines.is_empty() {
         lines = document.plain.unwrap_or_default().lines().map(|line| ParsedLine {
             time_ms: 0,
             text: line.trim_end_matches('\r').to_owned(),
             words: Vec::new(),
+            synchronized: false,
         }).collect();
     } else {
         lines.sort_by_key(|line| line.time_ms);
@@ -180,6 +183,38 @@ lines:
         assert_eq!(lines[1].text, "second");
         assert_eq!(lines[1].words[0].text, "earlier");
         assert_eq!(lines[1].words[1].text, "later");
+        assert!(lines.iter().all(|line| line.synchronized));
+    }
+
+    #[test]
+    fn accepts_lrclib_lyricsfile_metadata_and_word_end_times() {
+        let input = r#"
+version: '1.0'
+metadata:
+  title: Still Alive
+  artist: Aperture Science Psychoacoustics Laboratories
+  duration_ms: 176457
+lines:
+  - text: This was a triumph.
+    start_ms: 290
+    end_ms: 3840
+    words:
+      - text: "This "
+        start_ms: 290
+        end_ms: 536
+      - text: "was "
+        start_ms: 536
+        end_ms: 784
+plain: |
+  This was a triumph.
+"#;
+        let lines = parse_lyrics_file(input).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].time_ms, 290);
+        assert_eq!(lines[0].text, "This was a triumph.");
+        assert_eq!(lines[0].words[0].text, "This ");
+        assert_eq!(lines[0].words[1].time_ms, 536);
+        assert!(lines[0].synchronized);
     }
 
     #[test]
@@ -189,8 +224,10 @@ lines:
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "First line");
         assert_eq!(lines[1].text, "Second line");
+        assert!(lines.iter().all(|line| !line.synchronized));
 
         let timed = parse_lyrics_file("lines:\n  - text: negative\n    start_ms: -50\n").unwrap();
         assert_eq!(timed[0].time_ms, 0);
+        assert!(timed[0].synchronized);
     }
 }

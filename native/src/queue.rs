@@ -77,19 +77,6 @@ fn transition(current: i32, size: i32, shuffle: bool, repeat_mode: i32, action: 
     }
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeQueueTransition(
-    _env: JNIEnv,
-    _class: JClass,
-    current: jint,
-    size: jint,
-    shuffle: jboolean,
-    repeat_mode: jint,
-    action: jint,
-) -> jint {
-    transition(current, size, shuffle != 0, repeat_mode, action)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{transition, ACTION_COMPLETION, ACTION_NEXT, ACTION_PREVIOUS};

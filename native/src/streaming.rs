@@ -1,6 +1,7 @@
 use std::fs::File;
 #[cfg(target_os = "android")]
 use std::io::ErrorKind;
+#[cfg(target_os = "android")]
 use std::time::Duration;
 #[cfg(target_os = "android")]
 use std::time::Instant;
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 use crate::write_text_to_java;
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(target_os = "android")]
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 #[cfg(target_os = "android")]
 use std::thread::{self, JoinHandle};
 #[cfg(target_os = "android")]
@@ -32,6 +33,56 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::formats::probe::Hint;
+
+#[cfg(target_os = "android")]
+static AAUDIO_TYPED_BUFFER_GROWTH_EVENTS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static AAUDIO_TYPED_BUFFER_PEAK_CAPACITY: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static AAUDIO_BYTE_BUFFER_GROWTH_EVENTS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static AAUDIO_BYTE_BUFFER_PEAK_CAPACITY: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static AAUDIO_BUFFER_CHUNKS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(target_os = "android")]
+fn reset_aaudio_buffer_growth_diagnostics() {
+    AAUDIO_TYPED_BUFFER_GROWTH_EVENTS.store(0, Ordering::Release);
+    AAUDIO_TYPED_BUFFER_PEAK_CAPACITY.store(0, Ordering::Release);
+    AAUDIO_BYTE_BUFFER_GROWTH_EVENTS.store(0, Ordering::Release);
+    AAUDIO_BYTE_BUFFER_PEAK_CAPACITY.store(0, Ordering::Release);
+    AAUDIO_BUFFER_CHUNKS.store(0, Ordering::Release);
+}
+
+/// Returns worker-side allocation-growth counters for the active AAudio session.
+/// Capacities are measured in typed samples and encoded bytes respectively.
+#[cfg(target_os = "android")]
+pub(super) fn aaudio_buffer_growth_diagnostics() -> [u64; 5] {
+    [
+        AAUDIO_TYPED_BUFFER_GROWTH_EVENTS.load(Ordering::Acquire),
+        AAUDIO_TYPED_BUFFER_PEAK_CAPACITY.load(Ordering::Acquire),
+        AAUDIO_BYTE_BUFFER_GROWTH_EVENTS.load(Ordering::Acquire),
+        AAUDIO_BYTE_BUFFER_PEAK_CAPACITY.load(Ordering::Acquire),
+        AAUDIO_BUFFER_CHUNKS.load(Ordering::Acquire),
+    ]
+}
+
+#[cfg(target_os = "android")]
+fn record_aaudio_buffer_capacities(
+    typed_before: usize,
+    typed_after: usize,
+    bytes_before: usize,
+    bytes_after: usize,
+) {
+    if typed_after > typed_before {
+        AAUDIO_TYPED_BUFFER_GROWTH_EVENTS.fetch_add(1, Ordering::Relaxed);
+    }
+    if bytes_after > bytes_before {
+        AAUDIO_BYTE_BUFFER_GROWTH_EVENTS.fetch_add(1, Ordering::Relaxed);
+    }
+    AAUDIO_TYPED_BUFFER_PEAK_CAPACITY.fetch_max(typed_after as u64, Ordering::Relaxed);
+    AAUDIO_BYTE_BUFFER_PEAK_CAPACITY.fetch_max(bytes_after as u64, Ordering::Relaxed);
+}
 
 fn alac_magic_cookie(extra_data: Option<&[u8]>) -> Option<&[u8]> {
     let cookie = extra_data?;
@@ -505,71 +556,59 @@ pub(super) fn decoder_ref(handle: jlong) -> Option<Arc<Mutex<StreamDecoder>>> {
     decoder_registry().lock().unwrap_or_else(|error| error.into_inner()).get(&handle).cloned()
 }
 
-/// Decode one bounded chunk and pack it into the exact USB Type I PCM subslot layout.
-#[cfg(target_os = "android")]
-pub(super) fn read_usb_pcm_chunk(
-    handle: jlong,
-    max_frames: usize,
-    valid_bits: u8,
-    subslot_bytes: u8,
-    data_format: u8,
-) -> Result<Vec<u8>, String> {
-    if max_frames == 0 || max_frames > 16_384 {
-        return Err("USB PCM chunk frame count must be between 1 and 16384".into());
+/// Acquire the decoder without making shutdown wait indefinitely behind another
+/// decoder user. A stop request cancels lock acquisition; once acquired, the
+/// caller still owns the guard until the current decode operation completes.
+pub(super) fn lock_decoder_while_running<'a, T>(
+    decoder: &'a Mutex<T>,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<std::sync::MutexGuard<'a, T>> {
+    loop {
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
+        match decoder.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                // Bound lock-polling frequency while keeping stop latency low.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            },
+            Err(std::sync::TryLockError::Poisoned(error)) => return Some(error.into_inner()),
+        }
     }
-    let decoder = decoder_ref(handle).ok_or("Unknown stream decoder handle")?;
-    let mut decoder = decoder.lock().unwrap_or_else(|e| e.into_inner());
-
-    // Re-check the negotiated USB format at the final PCM boundary. The stream
-    // plan validates these fields before starting, but this guard also protects
-    // direct/native callers and prevents an encoder from relabelling source PCM.
-    if decoder.source_rate == 0 || decoder.source_rate > u32::MAX as usize {
-        return Err("USB decoder sample rate is outside the supported range".into());
-    }
-    if decoder.source_bits != valid_bits {
-        return Err(format!(
-            "USB PCM bit resolution {valid_bits} does not match source precision {}",
-            decoder.source_bits
-        ));
-    }
-    if decoder.source_data_format != data_format {
-        return Err(format!(
-            "USB PCM data format {data_format} does not match decoder format {}",
-            decoder.source_data_format
-        ));
-    }
-    let format = crate::pcm_format::PcmFormat {
-        sample_rate: decoder.source_rate as u32,
-        channels: decoder.channels as u16,
-        valid_bits,
-        subslot_bytes,
-        little_endian: true,
-    }.validate().map_err(str::to_string)?;
-    let samples = decoder.read_usb_frames(max_frames)?;
-    let mut output = Vec::with_capacity(samples.len() * usize::from(subslot_bytes));
-    crate::pcm_format::encode_usb_pcm_for_data_format(&samples, format, data_format, &mut output)
-        .map_err(str::to_string)?;
-    Ok(output)
 }
 
 /// Decode source frames and convert them through the persistent negotiated USB
 /// output pipeline. None marks decoder EOF; the caller must flush the pipeline.
+#[cfg(target_os = "android")]
+pub(super) fn read_usb_output_chunk_from_decoder(
+    decoder: &Arc<Mutex<StreamDecoder>>,
+    max_source_frames: usize,
+    pipeline: &mut crate::pcm_format::UsbPcmOutputPipeline,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<Option<Vec<u8>>, String> {
+    if max_source_frames == 0 || max_source_frames > 16_384 {
+        return Err("USB source chunk frame count must be between 1 and 16384".into());
+    }
+    let Some(mut decoder) = lock_decoder_while_running(decoder, stop) else {
+        return Ok(None);
+    };
+    let samples = decoder.read_usb_frames(max_source_frames)?;
+    if matches!(samples, crate::pcm_format::UsbPcmSamples::Empty) {
+        return Ok(None);
+    }
+    pipeline.process(&samples).map(Some).map_err(str::to_string)
+}
+
 #[cfg(target_os = "android")]
 pub(super) fn read_usb_output_chunk(
     handle: jlong,
     max_source_frames: usize,
     pipeline: &mut crate::pcm_format::UsbPcmOutputPipeline,
 ) -> Result<Option<Vec<u8>>, String> {
-    if max_source_frames == 0 || max_source_frames > 16_384 {
-        return Err("USB source chunk frame count must be between 1 and 16384".into());
-    }
     let decoder = decoder_ref(handle).ok_or("Unknown stream decoder handle")?;
-    let mut decoder = decoder.lock().unwrap_or_else(|e| e.into_inner());
-    let samples = decoder.read_usb_frames(max_source_frames)?;
-    if matches!(samples, crate::pcm_format::UsbPcmSamples::Empty) {
-        return Ok(None);
-    }
-    pipeline.process(&samples).map(Some).map_err(str::to_string)
+    let not_stopping = std::sync::atomic::AtomicBool::new(false);
+    read_usb_output_chunk_from_decoder(&decoder, max_source_frames, pipeline, &not_stopping)
 }
 
 
@@ -795,15 +834,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekStreamDe
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamInfo(
-    _env: JNIEnv, _class: JClass, handle: jlong
-) -> jlong {
-    let Some(decoder) = decoder_ref(handle) else { return 0; };
-    let decoder = decoder.lock().unwrap_or_else(|error| error.into_inner());
-    (((decoder.source_rate as u64)<<32) | decoder.channels as u64) as jlong
-}
-
-#[no_mangle]
 #[allow(non_snake_case)]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamDurationMs(
     _env: JNIEnv, _class: JClass, handle: jlong
@@ -847,6 +877,7 @@ fn start_stream_pump_worker(
         let mut produced_frames = 0_u64;
         // Reused for every chunk to avoid allocating a fresh byte Vec on the
         // streaming hot path.
+        reset_aaudio_buffer_growth_diagnostics();
         let mut pcm_buffer = Vec::new();
         let mut pcm_samples = crate::pcm_format::UsbPcmSamples::Empty;
         while !thread_stop.load(Ordering::Acquire) {
@@ -882,6 +913,8 @@ fn start_stream_pump_worker(
                 }
                 frames = frames.min(remaining as usize);
             }
+            let typed_capacity_before = pcm_samples.capacity();
+            let byte_capacity_before = pcm_buffer.capacity();
             let has_samples = match decoder.read_aaudio_pcm_frames_into(frames, &mut pcm_samples, &mut pcm_buffer) {
                 Ok(has_samples) => has_samples,
                 Err(decode_error) => {
@@ -895,6 +928,13 @@ fn start_stream_pump_worker(
                 thread_status.store(1, Ordering::Release);
                 break;
             }
+            record_aaudio_buffer_capacities(
+                typed_capacity_before,
+                pcm_samples.capacity(),
+                byte_capacity_before,
+                pcm_buffer.capacity(),
+            );
+            AAUDIO_BUFFER_CHUNKS.fetch_add(1, Ordering::Relaxed);
             let channels = decoder.channels;
             let bytes_per_sample = usize::from(decoder.source_bits / 8);
             let bytes_per_frame = channels * bytes_per_sample;
@@ -1045,34 +1085,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStrea
     }
 }
 
-/// Legacy unbounded/explicit-frame worker entry point retained for native callers.
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartStreamPump(
-    mut env: JNIEnv, _class: JClass, handle: jlong, session_handle: jlong, max_frames: jint, total_frames: jlong,
-) -> jint {
-    if handle <= 0 || session_handle <= 0 || max_frames <= 0 || total_frames < -1 {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid native stream pump configuration");
-        return -1;
-    }
-    let Some(decoder) = decoder_ref(handle) else { return -1; };
-    let Some(session) = session_ref(session_handle) else { return -1; };
-    if !Arc::ptr_eq(&decoder, &session.decoder) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback session does not own the decoder");
-        return -1;
-    }
-    match start_stream_pump_worker(
-        handle, decoder, session, max_frames as usize,
-        if total_frames < 0 { None } else { Some(total_frames as u64) },
-    ) {
-        Ok(()) => 0,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
-            -1
-        }
-    }
-}
-
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPumpStatus(
@@ -1092,14 +1104,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPum
         .map(|worker| worker.error.lock().unwrap_or_else(|poison| poison.into_inner()).clone())
         .unwrap_or_else(|| "The Rust stream-pump worker is unavailable".to_string());
     write_text_to_java(&mut env, &error)
-}
-
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopStreamPump(
-    _env: JNIEnv, _class: JClass, handle: jlong,
-) {
-    stop_stream_pump_worker(handle);
 }
 
 fn remove_decoder(handle: jlong) {
@@ -1125,6 +1129,30 @@ mod handle_tests {
         assert!(decoder_ref(0).is_none());
         assert!(decoder_ref(-1).is_none());
         assert!(decoder_ref(i64::MAX).is_none());
+    }
+
+    #[test]
+    fn decoder_lock_wait_is_cancelled_when_producer_stops() {
+        use std::sync::{atomic::AtomicBool, Arc, Barrier, Mutex};
+        use std::time::Duration;
+
+        let decoder = Arc::new(Mutex::new(()));
+        let held_guard = decoder.lock().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let attempting = Arc::new(Barrier::new(2));
+        let worker_decoder = Arc::clone(&decoder);
+        let worker_stop = Arc::clone(&stop);
+        let worker_attempting = Arc::clone(&attempting);
+        let worker = std::thread::spawn(move || {
+            worker_attempting.wait();
+            lock_decoder_while_running(&worker_decoder, &worker_stop).is_none()
+        });
+
+        attempting.wait();
+        std::thread::sleep(Duration::from_millis(5));
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        assert!(worker.join().unwrap());
+        drop(held_guard);
     }
 }
 

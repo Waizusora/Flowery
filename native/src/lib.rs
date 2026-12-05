@@ -18,16 +18,18 @@ mod replay_gain;
 mod usb_uac2;
 mod usb_isochronous;
 mod usb_feedback;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 mod usb_libusb;
 #[cfg(any(target_os = "android", test))]
 mod usb_stream;
 #[cfg(target_os = "android")]
 mod aaudio;
+#[cfg(target_os = "android")]
+mod performance_hint;
 use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jbyteArray, jint, jstring};
+use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 
 #[cfg(target_os = "android")]
@@ -79,7 +81,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     endpoint: jint, raw_max_packet_size: jint, interval: jint,
     sample_rate: jint, channels: jint, valid_bits: jint, subslot_bytes: jint,
     data_format: jint, feedback_endpoint: jint, feedback_max_packet_size: jint,
-    initial_position_ms: jni::sys::jlong,
+    feedback_interval: jint, feedback_interval_mode: jint, initial_position_ms: jni::sys::jlong,
 ) -> jint {
     if session <= 0 || decoder <= 0 || !(0..=255).contains(&endpoint)
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
@@ -87,8 +89,11 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         || sample_rate <= 0 || !(1..=8).contains(&channels)
         || !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
         || !(1..=3).contains(&data_format)
-        || !((feedback_endpoint == 0 && feedback_max_packet_size == 0)
-            || ((0x81..=0x8f).contains(&feedback_endpoint) && (3..=4).contains(&feedback_max_packet_size)))
+        || !((feedback_endpoint == 0 && feedback_max_packet_size == 0 && feedback_interval == 0 && feedback_interval_mode == 0)
+            || ((0x81..=0x8f).contains(&feedback_endpoint)
+                && (3..=4).contains(&feedback_max_packet_size)
+                && ((feedback_interval_mode == 1 && (1..=9).contains(&feedback_interval))
+                    || (feedback_interval_mode == 2 && (1..=16).contains(&feedback_interval)))))
         || initial_position_ms < 0 {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid native USB playback parameters");
         return -1;
@@ -98,7 +103,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         interval as u8, sample_rate as u32,
         channels as u8, valid_bits as u8, subslot_bytes as u8, data_format as u8,
         feedback_endpoint as u8, feedback_max_packet_size as u16,
-        initial_position_ms as u64,
+        feedback_interval as u8, feedback_interval_mode as u8, initial_position_ms as u64,
     ) {
         Ok(()) => 0,
         Err(error) => {
@@ -189,29 +194,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
     }).to_string();
     write_text_to_java(&mut env, &payload)
 }
-
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadUsbPcmChunk(
-    mut env: JNIEnv, _class: JClass, decoder_handle: jni::sys::jlong,
-    max_frames: jint, valid_bits: jint, subslot_bytes: jint, data_format: jint,
-) -> jbyteArray {
-    if max_frames <= 0 || !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || !(1..=3).contains(&data_format) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid USB PCM chunk format");
-        return std::ptr::null_mut();
-    }
-    match crate::streaming::read_usb_pcm_chunk(
-        decoder_handle, max_frames as usize, valid_bits as u8, subslot_bytes as u8, data_format as u8,
-    ) {
-        Ok(bytes) => write_bytes_to_java(&mut env, &bytes),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
-            std::ptr::null_mut()
-        }
-    }
-}
-
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseUsbAudioDescriptors(
@@ -353,18 +335,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     write_text_to_java(&mut env, &result.to_string())
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeEngineVersion(
-    env: JNIEnv,
-    _class: JClass,
-) -> jni::sys::jstring {
-    let version = env.new_string(format!("Flowery Rust audio engine {}", env!("CARGO_PKG_VERSION")))
-        .expect("Unable to allocate engine version string");
-    version.into_raw()
-}
-
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::picture::{Picture, PictureType};
 use lofty::tag::{ItemKey, Tag};
 use std::fs;
 use std::os::fd::FromRawFd;
@@ -391,30 +364,11 @@ fn java_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
     env.get_string(value).map(|s| s.to_string_lossy().into_owned()).map_err(|e| e.to_string())
 }
 
-fn write_bytes_to_java(env: &mut JNIEnv, bytes: &[u8]) -> jbyteArray {
-    let output = match env.new_byte_array(bytes.len() as i32) {
-        Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let signed: Vec<i8> = bytes.iter().map(|v| *v as i8).collect();
-    if env.set_byte_array_region(&output, 0, &signed).is_err() { return std::ptr::null_mut(); }
-    output.into_raw()
-}
-
 fn write_text_to_java(env: &mut JNIEnv, value: &str) -> jstring {
     match env.new_string(value) {
         Ok(output) => output.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
-}
-
-fn with_temp_audio<T>(bytes: &[u8], extension: &str, temp_dir: &str, operation: impl FnOnce(&std::path::Path) -> Result<T, String>) -> Result<T, String> {
-    if extension.is_empty() { return Err("The audio file extension is missing".to_string()); }
-    let path = temporary_audio_path(temp_dir, extension);
-    fs::write(&path, bytes).map_err(|e| format!("Unable to stage audio file: {e}"))?;
-    let result = operation(&path);
-    let _ = fs::remove_file(&path);
-    result
 }
 
 fn tag_json(path: &std::path::Path) -> Result<String, String> {
@@ -468,22 +422,21 @@ fn tag_json(path: &std::path::Path) -> Result<String, String> {
 }
 
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTags(
-    mut env: JNIEnv, _class: JClass, input: JByteArray, extension: JString, temp_dir: JString,
-) -> jstring {
-    let bytes = match jbytes(&mut env, &input) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let ext = match java_text(&mut env, &extension) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let temp_dir = match java_text(&mut env, &temp_dir) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let json = match with_temp_audio(&bytes, &ext, &temp_dir, tag_json) {
-        Ok(v) => v,
-        Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); }
-    };
-    write_text_to_java(&mut env, &json)
+fn replace_album_artwork(tag: &mut Tag, artwork: &[u8]) -> Result<(), String> {
+    tag.remove_picture_type(PictureType::CoverFront);
+    // MP4 stores cover art as PictureType::Other; replace that generic cover too.
+    tag.remove_picture_type(PictureType::Other);
+    if !artwork.is_empty() {
+        let mut cursor = std::io::Cursor::new(artwork);
+        let mut picture = Picture::from_reader(&mut cursor)
+            .map_err(|error| format!("Unsupported or invalid album artwork image: {error}"))?;
+        picture.set_pic_type(PictureType::CoverFront);
+        tag.push_picture(picture);
+    }
+    Ok(())
 }
 
-
-fn write_tags_to_path(path: &std::path::Path, values: Vec<String>) -> Result<(), String> {
+fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<u8>) -> Result<(), String> {
     let mut tagged = lofty::read_from_path(path)
         .map_err(|e| format!("This format cannot be edited by Lofty: {e}"))?;
     let tag_type = tagged.primary_tag_type();
@@ -507,10 +460,13 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>) -> Result<(),
     set_tag_text(tag, ItemKey::Composer, values.next().unwrap_or_default());
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
-    let mut output = fs::File::create(path)
-        .map_err(|e| format!("Unable to open staged audio file for tag writing: {e}"))?;
-    tagged.save_to(&mut output, WriteOptions::default())
+    replace_album_artwork(tag, &artwork)?;
+    // Save through Lofty's path API. Its generic save_to() API requires an
+    // already-open read/write handle; File::create() truncates the source first
+    // and opens it write-only, which is not a valid in-place update workflow.
+    tagged.save_to_path(path, WriteOptions::default())
         .map_err(|e| format!("Lofty could not write tags for this format: {e}"))?;
+
     Ok(())
 }
 
@@ -528,36 +484,6 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
 fn set_tag_text(tag: &mut Tag, key: ItemKey, value: String) {
     if value.trim().is_empty() { tag.remove_key(key); } else { tag.insert_text(key, value); }
 }
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTags(
-    mut env: JNIEnv, _class: JClass, input: JByteArray, extension: JString,
-    temp_dir: JString, title: JString, artist: JString, album: JString, album_artist: JString,
-    genre: JString, year: JString, track: JString, disc: JString,
-    comment: JString, composer: JString, lyrics: JString,
-) -> jbyteArray {
-    let bytes = match jbytes(&mut env, &input) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let values = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre, &year, &track, &disc, &comment, &composer, &lyrics];
-    let mut strings = Vec::with_capacity(values.len());
-    for value in values {
-        match java_text(&mut env, value) {
-            Ok(v) => strings.push(v),
-            Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); }
-        }
-    }
-    let ext = strings.remove(0);
-    let temp_dir = strings.remove(0);
-    let result = with_temp_audio(&bytes, &ext, &temp_dir, |path| {
-        write_tags_to_path(path, strings)?;
-        fs::read(path).map_err(|e| format!("Unable to read edited audio file: {e}"))
-    });
-    match result {
-        Ok(output) => write_bytes_to_java(&mut env, &output),
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
-    }
-}
-
-
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFromFd(
@@ -588,6 +514,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
     mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
     title: JString, artist: JString, album: JString, album_artist: JString, genre: JString,
     year: JString, track: JString, disc: JString, comment: JString, composer: JString, lyrics: JString,
+    artwork: JByteArray,
 ) -> jstring {
     let inputs = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre,
         &year, &track, &disc, &comment, &composer, &lyrics];
@@ -598,18 +525,63 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
         }
     }
+    let artwork = match jbytes(&mut env, &artwork) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    if artwork.len() > 25 * 1024 * 1024 {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
+        return std::ptr::null_mut();
+    }
     let ext = values.remove(0);
     let temp_dir = values.remove(0);
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
         Ok(value) => value,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    match write_tags_to_path(&path, values) {
+    match write_tags_to_path(&path, values, artwork) {
         Ok(()) => write_text_to_java(&mut env, &path.to_string_lossy()),
         Err(error) => {
             let _ = fs::remove_file(&path);
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
             std::ptr::null_mut()
         }
+    }
+}
+
+
+#[cfg(test)]
+mod artwork_tag_tests {
+    use super::*;
+
+    fn picture(kind: PictureType, marker: u8) -> Picture {
+        Picture::unchecked(vec![marker])
+            .pic_type(kind)
+            .mime_type(lofty::picture::MimeType::Jpeg)
+            .build()
+    }
+
+    #[test]
+    fn replacing_album_art_preserves_typed_non_cover_pictures() {
+        let mut tag = Tag::new(lofty::tag::TagType::Id3v2);
+        tag.push_picture(picture(PictureType::CoverFront, 1));
+        tag.push_picture(picture(PictureType::CoverBack, 2));
+        tag.push_picture(picture(PictureType::Other, 3));
+
+        replace_album_artwork(&mut tag, &[]).unwrap();
+
+        assert_eq!(tag.pictures().len(), 1);
+        assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverBack);
+    }
+
+    #[test]
+    fn adding_album_art_embeds_a_front_cover() {
+        let mut tag = Tag::new(lofty::tag::TagType::Id3v2);
+        let png_header = [137, 80, 78, 71, 13, 10, 26, 10];
+
+        replace_album_artwork(&mut tag, &png_header).unwrap();
+
+        assert_eq!(tag.pictures().len(), 1);
+        assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverFront);
     }
 }

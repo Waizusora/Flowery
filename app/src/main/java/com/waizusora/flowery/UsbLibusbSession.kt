@@ -23,6 +23,32 @@ private fun safeUsbLogE(tag: String, message: String, error: Throwable) {
 
 private const val UAC_FEATURE_VOLUME_CONTROL = 0x02
 
+private const val USB_UNSAFE_CLOSE_MESSAGE =
+    "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb"
+
+/**
+ * Close Android's fd only after native libusb teardown confirms every submitted
+ * transfer has drained. Any failure permanently retains the connection.
+ */
+internal fun closeUsbConnectionAfterNativeDrain(
+    nativeClose: () -> Int,
+    closeConnection: () -> Unit,
+    retainConnection: () -> Unit
+) {
+    val safelyClosed = try {
+        nativeClose() == 0
+    } catch (error: Throwable) {
+        retainConnection()
+        throw IllegalStateException(USB_UNSAFE_CLOSE_MESSAGE, error)
+    }
+    if (safelyClosed) {
+        closeConnection()
+    } else {
+        retainConnection()
+        throw IllegalStateException(USB_UNSAFE_CLOSE_MESSAGE)
+    }
+}
+
 /** Assumed floor (-90 dB in 1/256 dB units) used only when GET_RANGE is refused. */
 private const val ASSUMED_UAC_VOLUME_MIN_DB256 = -90 * 256
 
@@ -56,7 +82,7 @@ private fun volumeGetRangeRequest(): Int = UAC2_RANGE
  */
 /**
  * UAC2 Clock Multiplier numerator and denominator controls must both support
- * GET_CUR. Read-only (1) and host-programmable (2) controls are readable.
+ * GET_CUR. Read-only (1) and host-programmable (3) controls are readable.
  */
 /**
  * UAC2 bmControls bit-pair semantics: 0b00 absent, 0b01 present and read-only,
@@ -72,7 +98,8 @@ internal fun isUac2ControlPresent(controls: Int): Boolean = (controls and 0x03) 
 internal fun isValidUac2ClockMultiplierControls(controls: Int): Boolean {
     val numeratorControl = controls and 0x03
     val denominatorControl = (controls shr 2) and 0x03
-    return numeratorControl in 1..2 && denominatorControl in 1..2
+    return (numeratorControl == 1 || numeratorControl == 3) &&
+        (denominatorControl == 1 || denominatorControl == 3)
 }
 
 internal fun interface UsbControlTransfer {
@@ -130,6 +157,29 @@ internal data class Uac2ClockSelectorStep(
 )
 internal data class Uac2ClockMultiplierStep(val entityId: Int, val controls: Int, val inputClockId: Int = -1)
 
+/**
+ * Immutable outcome of a completed USB Audio Class clock negotiation.
+ *
+ * Confidence values:
+ * - verified: host-programmable UAC2 path; SET_CUR confirmed by GET_CUR
+ * - read_only_matched: UAC2 read-only source whose GET_RANGE includes the rate
+ * - set_without_readback: UAC1 endpoint SET_CUR with no class readback
+ * - descriptor_fixed: alternate advertises a fixed rate; no control transfer
+ * - incomplete: negotiation has not completed
+ */
+internal data class UacClockNegotiationSnapshot(
+    val requiredOutputHz: Int,
+    val requiredSourceHz: Int,
+    val activeSourceHz: Int?,
+    val previousSourceHz: Int?,
+    val sourceWritable: Boolean,
+    val confidence: String,
+    val sourceEntityId: Int?,
+    val pathEntityCount: Int,
+    val protocol: Int
+)
+
+
 internal class UsbLibusbSession internal constructor(
     private val connection: UsbDeviceConnection?,
     private val nativeHandle: Long,
@@ -143,6 +193,7 @@ internal class UsbLibusbSession internal constructor(
     private var closed = false
     private val claimedControlInterfaces = mutableSetOf<Int>()
     private var pendingClockRollback: (() -> List<String>)? = null
+    @Volatile private var lastClockNegotiation: UacClockNegotiationSnapshot? = null
 
     private fun ensureControlInterfaceClaimed(interfaceNumber: Int): Boolean {
         if (interfaceNumber !in 0..255) return false
@@ -419,8 +470,20 @@ internal class UsbLibusbSession internal constructor(
                 payload, payload.size, 1_000
             )
             safeUsbLogI("FloweryUsbNative", "UAC1_CLOCK_SET endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate transferred=$transferred")
-            if (transferred == payload.size) Result.success(Unit)
-            else Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
+            if (transferred == payload.size) {
+                lastClockNegotiation = UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sampleRate,
+                    activeSourceHz = null,
+                    previousSourceHz = null,
+                    sourceWritable = true,
+                    confidence = "set_without_readback",
+                    sourceEntityId = null,
+                    pathEntityCount = 0,
+                    protocol = 0x00
+                )
+                Result.success(Unit)
+            } else Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
         } catch (error: Exception) {
             safeUsbLogE("FloweryUsbNative", "UAC1_CLOCK_SET_FAILED endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate", error)
             Result.failure(error)
@@ -486,9 +549,10 @@ internal class UsbLibusbSession internal constructor(
             }
 
             fun canNegotiateSource(sourceId: Int, controls: Int, rate: Int): Boolean {
-                // GET_RANGE is authoritative for both host-programmable and read-only
-                // Clock Sources. Rate selection for read-only sources is expected to
-                // follow the chosen AudioStreaming alternate setting.
+                // A Clock Source with bmControls=0b00 has no frequency control;
+                // GET_RANGE is not a legal capability probe for an absent control.
+                if (!isUac2ControlPresent(controls)) return false
+                // GET_RANGE is authoritative for read-only and host-programmable sources.
                 return supportsRate(sourceId, rate)
             }
             if (clockPaths.isNotEmpty()) {
@@ -524,6 +588,11 @@ internal class UsbLibusbSession internal constructor(
                         sourceRate = scaled / numerator
                     }
                     if (!valid || sourceRate !in 1..Int.MAX_VALUE.toLong()) continue
+                    if (!isUac2ControlPresent(path.sourceControls)) {
+                        failures += "source " + path.sourceEntityId +
+                            " has no Clock Frequency control (bmControls=0b00); requested rate cannot be verified"
+                        continue
+                    }
                     if (!supportsRate(path.sourceEntityId, sourceRate.toInt())) {
                         failures += "source " + path.sourceEntityId + " does not advertise " + sourceRate +
                             " Hz (GET_RANGE transfer result " + lastRangeLength + ")"
@@ -656,6 +725,17 @@ internal class UsbLibusbSession internal constructor(
                         continue
                     }
                     safeUsbLogI("FloweryUsbNative", "UAC2_CLOCK_READY controlInterface=$controlInterfaceNumber sourceEntity=${path.sourceEntityId} requestedOutputHz=$sampleRate sourceRequiredHz=$sourceRate sourceCurrentHz=$oldSourceRate sourceActiveHz=$sourceActiveRate sourceWritable=$sourceHostProgrammable selectors=${path.selectors.size} multipliers=${path.multipliers.size}")
+                    lastClockNegotiation = UacClockNegotiationSnapshot(
+                        requiredOutputHz = sampleRate,
+                        requiredSourceHz = sourceRate.toInt(),
+                        activeSourceHz = sourceActiveRate.toInt(),
+                        previousSourceHz = oldSourceRate.toInt(),
+                        sourceWritable = sourceHostProgrammable,
+                        confidence = if (sourceHostProgrammable) "verified" else "read_only_matched",
+                        sourceEntityId = path.sourceEntityId,
+                        pathEntityCount = path.clockEntities.size,
+                        protocol = 0x20
+                    )
                     pendingClockRollback = { restoreState() }
                     return Result.success(Unit)
                 }
@@ -751,6 +831,11 @@ internal class UsbLibusbSession internal constructor(
                 sourceSampleRate = calculatedSourceRate.toInt()
             }
 
+            if (!isUac2ControlPresent(selectedClockControls)) {
+                return Result.failure(IllegalStateException(
+                    "UAC2 Clock Source $selectedClockSource has no Clock Frequency control (bmControls=0b00); requested rate cannot be verified"
+                ))
+            }
             if (!supportsRate(selectedClockSource, sourceSampleRate)) {
                 return Result.failure(IllegalArgumentException("USB DAC Clock Source $selectedClockSource does not advertise required source frequency $sourceSampleRate Hz for output $sampleRate Hz"))
             }
@@ -766,6 +851,17 @@ internal class UsbLibusbSession internal constructor(
             val currentRate = readU32(current, 0)
             if (currentRate == sourceSampleRate.toLong()) {
                 safeUsbLogI("FloweryUsbNative", "UAC2_CLOCK_READY controlInterface=$controlInterfaceNumber sourceEntity=$selectedClockSource requestedOutputHz=$sampleRate requiredSourceHz=$sourceSampleRate sourceCurrentHz=$currentRate sourceWritable=false")
+                lastClockNegotiation = UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sourceSampleRate,
+                    activeSourceHz = currentRate.toInt(),
+                    previousSourceHz = currentRate.toInt(),
+                    sourceWritable = false,
+                    confidence = "read_only_matched",
+                    sourceEntityId = selectedClockSource,
+                    pathEntityCount = 1,
+                    protocol = 0x20
+                )
                 return Result.success(Unit)
             }
             if (!isUac2ControlWritable(selectedClockControls)) {
@@ -788,7 +884,19 @@ internal class UsbLibusbSession internal constructor(
                 val actual = if (verifiedLength == 4) readU32(verified, 0).toString() else "unavailable"
                 return Result.failure(IllegalStateException("UAC2 Clock Source did not confirm $sourceSampleRate Hz after SET_CUR (current=$actual)"))
             }
-            safeUsbLogI("FloweryUsbNative", "UAC2_CLOCK_READY controlInterface=$controlInterfaceNumber sourceEntity=$selectedClockSource requestedOutputHz=$sampleRate requiredSourceHz=$sourceSampleRate previousSourceHz=$currentRate verifiedSourceHz=${readU32(verified, 0)} sourceWritable=true")
+            val verifiedRate = readU32(verified, 0).toInt()
+            safeUsbLogI("FloweryUsbNative", "UAC2_CLOCK_READY controlInterface=$controlInterfaceNumber sourceEntity=$selectedClockSource requestedOutputHz=$sampleRate requiredSourceHz=$sourceSampleRate previousSourceHz=$currentRate verifiedSourceHz=$verifiedRate sourceWritable=true")
+            lastClockNegotiation = UacClockNegotiationSnapshot(
+                requiredOutputHz = sampleRate,
+                requiredSourceHz = sourceSampleRate,
+                activeSourceHz = verifiedRate,
+                previousSourceHz = currentRate.toInt(),
+                sourceWritable = true,
+                confidence = "verified",
+                sourceEntityId = selectedClockSource,
+                pathEntityCount = 1,
+                protocol = 0x20
+            )
             Result.success(Unit)
         } catch (error: Exception) {
             safeUsbLogE("FloweryUsbNative", "UAC2_CLOCK_NEGOTIATION_FAILED requestedOutputHz=$sampleRate", error)
@@ -815,6 +923,8 @@ internal class UsbLibusbSession internal constructor(
         dataFormat: Int,
         feedbackEndpointAddress: Int,
         feedbackMaxPacketSize: Int,
+        feedbackInterval: Int,
+        feedbackIntervalMode: Int,
         initialPositionMs: Long = 0L
     ): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
@@ -823,9 +933,9 @@ internal class UsbLibusbSession internal constructor(
                 nativeHandle, decoderHandle, endpointAddress, rawMaxPacketSize,
                 interval, sampleRate, channels,
                 validBits, subslotBytes, dataFormat, feedbackEndpointAddress,
-                feedbackMaxPacketSize, initialPositionMs
+                feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
             )
-            safeUsbLogI("FloweryUsbNative", "NATIVE_START result=$result sampleRate=$sampleRate channels=$channels validBits=$validBits subslotBytes=$subslotBytes dataFormat=$dataFormat endpoint=0x${endpointAddress.toString(16)} rawMaxPacketSize=$rawMaxPacketSize interval=$interval feedbackEndpoint=0x${feedbackEndpointAddress.toString(16)} feedbackPacketBytes=$feedbackMaxPacketSize initialPositionMs=$initialPositionMs")
+            safeUsbLogI("FloweryUsbNative", "NATIVE_START result=$result sampleRate=$sampleRate channels=$channels validBits=$validBits subslotBytes=$subslotBytes dataFormat=$dataFormat endpoint=0x${endpointAddress.toString(16)} rawMaxPacketSize=$rawMaxPacketSize interval=$interval feedbackEndpoint=0x${feedbackEndpointAddress.toString(16)} feedbackPacketBytes=$feedbackMaxPacketSize feedbackInterval=$feedbackInterval feedbackIntervalMode=$feedbackIntervalMode initialPositionMs=$initialPositionMs")
             if (result == 0) Result.success(Unit)
             else Result.failure(IllegalStateException("Native USB playback failed to start (result=$result)"))
         } catch (error: Exception) {
@@ -836,6 +946,8 @@ internal class UsbLibusbSession internal constructor(
 
     /** Returns the negotiated USB bus speed: low, full, high, super, super-plus, or unknown. */
     @Synchronized
+    fun lastClockNegotiationSnapshot(): UacClockNegotiationSnapshot? = lastClockNegotiation
+
     fun busSpeed(): String {
         if (closed) return "unknown"
         return when (NativeAudio.nativeGetUsbBusSpeed(nativeHandle)) {
@@ -935,26 +1047,18 @@ internal class UsbLibusbSession internal constructor(
         if (closed) return
         closed = true
         safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_BEGIN nativeHandle=$nativeHandle")
-        val safelyClosed = try {
-            NativeAudio.nativeCloseUsbAudioSession(nativeHandle) == 0
-        } catch (error: Throwable) {
-            connection?.let(unsafeConnections::add)
-            throw IllegalStateException(
-                "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb",
-                error
-            )
-        }
-        if (safelyClosed) {
-            // libusb_wrap_sys_device does not own or close this descriptor.
-            safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_NATIVE_DRAINED nativeHandle=$nativeHandle; closing retained Android USB connection")
-            connection?.close()
-        } else {
-            safeUsbLogE("FloweryUsbNative", "SESSION_CLOSE_UNSAFE nativeHandle=$nativeHandle; retaining Android USB connection")
-            connection?.let(unsafeConnections::add)
-            throw IllegalStateException(
-                "Native USB transfers could not be drained; retaining the Android USB connection to prevent closing an fd still used by libusb"
-            )
-        }
+        closeUsbConnectionAfterNativeDrain(
+            nativeClose = { NativeAudio.nativeCloseUsbAudioSession(nativeHandle) },
+            closeConnection = {
+                // libusb_wrap_sys_device does not own or close this descriptor.
+                safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_NATIVE_DRAINED nativeHandle=$nativeHandle; closing retained Android USB connection")
+                connection?.close()
+            },
+            retainConnection = {
+                safeUsbLogE("FloweryUsbNative", "SESSION_CLOSE_UNSAFE nativeHandle=$nativeHandle; retaining Android USB connection")
+                connection?.let(unsafeConnections::add)
+            }
+        )
     }
 
     companion object {

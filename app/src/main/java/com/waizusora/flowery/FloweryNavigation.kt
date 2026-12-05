@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.hardware.usb.UsbManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,7 +39,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,11 +67,14 @@ internal enum class SettingsPage { ROOT, AUDIO, INFO_AUDIO, LIBRARY, APPEARANCE,
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FloweryNavigation(
-    context: Context, folders: List<LibraryFolder>, tracks: List<AudioTrackItem>,
+    context: Context,
+    onThemeChanged: (String) -> Unit,
+    folders: List<LibraryFolder>, tracks: List<AudioTrackItem>,
     isPlaying: Boolean, shuffleEnabled: Boolean, repeatMode: Int, selectedTrack: AudioTrackItem?,
     currentTag: AudioTag?, albumArtBytes: ByteArray?, displayTitle: String, displayArtist: String,
     lyrics: List<LyricLine>, positionMs: Long, durationMs: Long,
     outputSampleRateHz: Int, outputBitDepth: Int, outputBackend: String,
+    outputRoute: String, outputRouteName: String,
     decodedSampleRateHz: Int, decodedPcmFormat: String, outputPcmFormat: String,
     outputResamplingRequired: Boolean, outputBitDepthConversionRequired: Boolean,
     outputSampleFormatConversionRequired: Boolean, outputBitPerfectCandidate: Boolean,
@@ -76,6 +83,7 @@ fun FloweryNavigation(
     usbVolumeVerified: Boolean, usbVolumeDb: Float,
     usbVolumeMinDb: Float, usbVolumeMaxDb: Float, usbVolumeResolutionDb: Float,
     status: String,
+    libraryScanActive: Boolean, libraryScanStatus: String,
     onAddFolder: () -> Unit,
     onRemoveFolder: (LibraryFolder) -> Unit, onToggleFolder: (LibraryFolder, Boolean) -> Unit,
     onScan: () -> Unit, onRefreshFolder: (LibraryFolder) -> Unit,
@@ -86,8 +94,7 @@ fun FloweryNavigation(
     onBatterySettings: () -> Unit, onCheckUpdate: () -> Unit,
     audioSourceLabel: String,
     onRequestNotificationPermission: () -> Unit,
-    onRequestBatteryOptimization: () -> Unit,
-    onRequestUsbPermission: () -> Unit
+    onRequestBatteryOptimization: () -> Unit
 ) {
     var destination by remember(context) {
         mutableStateOf(if (context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE)
@@ -109,14 +116,6 @@ fun FloweryNavigation(
     val batteryOptimizationGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .isIgnoringBatteryOptimizations(context.packageName)
-    val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
-    val connectedUsbAudioDevice = usbManager.deviceList.values.firstOrNull { device ->
-        (0 until device.interfaceCount).any { index ->
-            val usbInterface = device.getInterface(index)
-            usbInterface.interfaceClass == 1 && usbInterface.interfaceSubclass == 2
-        }
-    }
-    val usbAudioPermissionGranted = connectedUsbAudioDevice?.let(usbManager::hasPermission) == true
     val prefs = remember(context) { context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE) }
     var selectedFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     var virtualCueFolder by remember { mutableStateOf(false) }
@@ -135,24 +134,56 @@ fun FloweryNavigation(
             Destination.WELCOME -> Unit
         }
     }
-    BackHandler(enabled = destination != Destination.WELCOME) {
-        if (destination == Destination.PLAYER) {
-            // Back from Now Playing backgrounds the task like Home; playback remains owned by PlaybackService.
-            (context as? Activity)?.moveTaskToBack(true)
-        } else {
-            navigateBack()
-        }
-    }
     var lyricsVisible by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
-    var downloadedLyrics by remember(selectedTrack?.uri) {
-        mutableStateOf(LyricsRepository.load(context, selectedTrack))
+    BackHandler(enabled = destination != Destination.WELCOME) {
+        when {
+            showLyricsSearch -> showLyricsSearch = false
+            lyricsVisible -> lyricsVisible = false
+            destination == Destination.PLAYER -> {
+                // Keep the foreground media service alive while the activity task is backgrounded.
+                (context as? Activity)?.moveTaskToBack(true)
+            }
+            else -> navigateBack()
+        }
+    }
+    val lyricSaveScope = rememberCoroutineScope()
+    var downloadedLyrics by remember { mutableStateOf<List<LyricLine>?>(null) }
+    LaunchedEffect(selectedTrack?.uri) {
+        downloadedLyrics = null
+        val track = selectedTrack
+        downloadedLyrics = withContext(Dispatchers.IO) {
+            LyricsRepository.load(context, track)
+        }
     }
     val displayLyrics = downloadedLyrics ?: lyrics
     val lyricListState = rememberLazyListState()
-    val hasSynchronizedLyrics = displayLyrics.any { it.timeMs > 0L }
-    val activeLyricIndex = remember(displayLyrics, positionMs) {
-        if (hasSynchronizedLyrics) LrcParser.activeLineIndex(displayLyrics, positionMs) else -1
+    var lyricPositionMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(positionMs.coerceAtLeast(0L))
+    }
+    var lyricAnchorPositionMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(positionMs.coerceAtLeast(0L))
+    }
+    var lyricAnchorElapsedMs by remember(selectedTrack?.uri) {
+        mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
+    LaunchedEffect(positionMs, isPlaying, selectedTrack?.uri) {
+        lyricAnchorPositionMs = positionMs.coerceAtLeast(0L)
+        lyricAnchorElapsedMs = SystemClock.elapsedRealtime()
+        lyricPositionMs = lyricAnchorPositionMs
+    }
+    LaunchedEffect(isPlaying, lyricsVisible, selectedTrack?.uri) {
+        if (isPlaying && lyricsVisible) {
+            while (true) {
+                withFrameNanos { }
+                val elapsedMs = (SystemClock.elapsedRealtime() - lyricAnchorElapsedMs).coerceAtLeast(0L)
+                lyricPositionMs = lyricAnchorPositionMs + elapsedMs
+            }
+        }
+    }
+    val hasSynchronizedLyrics = displayLyrics.any { it.synchronized }
+    val activeLyricIndex = remember(displayLyrics, lyricPositionMs) {
+        if (hasSynchronizedLyrics) LrcParser.activeLineIndex(displayLyrics, lyricPositionMs) else -1
     }
     LaunchedEffect(lyricsVisible, activeLyricIndex, displayLyrics.size, hasSynchronizedLyrics) {
         if (lyricsVisible && hasSynchronizedLyrics && displayLyrics.isNotEmpty()) {
@@ -176,8 +207,7 @@ fun FloweryNavigation(
             }
         }
     }
-    val libraryScanActive = status.startsWith("Scanning selected folders") || status.startsWith("Refreshing ")
-    val refreshTransition = rememberInfiniteTransition(label = "folder-refresh")
+        val refreshTransition = rememberInfiniteTransition(label = "folder-refresh")
     val refreshRotation by refreshTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -271,19 +301,10 @@ fun FloweryNavigation(
                 Destination.WELCOME -> WelcomeDestination(
                     foreground = foreground,
                     muted = muted,
-                    musicFolderGranted = folders.any { folder ->
-                        context.contentResolver.persistedUriPermissions.any { permission ->
-                            permission.uri.toString() == folder.uri && permission.isReadPermission
-                        }
-                    },
                     notificationsGranted = notificationsGranted,
                     batteryOptimizationGranted = batteryOptimizationGranted,
-                    onAddMusicFolder = onAddFolder,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onRequestBatteryOptimization = onRequestBatteryOptimization,
-                    usbAudioConnected = connectedUsbAudioDevice != null,
-                    usbAudioPermissionGranted = usbAudioPermissionGranted,
-                    onRequestUsbPermission = onRequestUsbPermission,
                     onContinue = {
                         prefs.edit().putBoolean("welcome_complete", true).apply()
                         destination = Destination.PLAYER
@@ -296,6 +317,7 @@ fun FloweryNavigation(
                     lyricListState = lyricListState,
                     lyrics = displayLyrics,
                     activeLyricIndex = activeLyricIndex,
+                    lyricsPositionMs = lyricPositionMs,
                     currentTag = currentTag,
                     albumArtBytes = albumArtBytes,
                     displayTitle = displayTitle,
@@ -307,6 +329,8 @@ fun FloweryNavigation(
                     positionMs = positionMs,
                     durationMs = durationMs,
                     status = status,
+                    outputRoute = outputRoute,
+                    outputRouteName = outputRouteName,
                     onShuffle = onShuffle,
                     onPrevious = onPrevious,
                     onTogglePlayback = onTogglePlayback,
@@ -358,7 +382,10 @@ fun FloweryNavigation(
                     usbVolumeMinDb = usbVolumeMinDb,
                     usbVolumeMaxDb = usbVolumeMaxDb,
                     usbVolumeResolutionDb = usbVolumeResolutionDb,
-                    status = status, onBack = { settingsPage = when (settingsPage) {
+                    status = status,
+                    libraryScanActive = libraryScanActive,
+                    libraryScanStatus = libraryScanStatus,
+                    onBack = { settingsPage = when (settingsPage) {
                         SettingsPage.AUDIO, SettingsPage.LIBRARY, SettingsPage.APPEARANCE, SettingsPage.OTHER, SettingsPage.ABOUT -> SettingsPage.ROOT
                         SettingsPage.INFO_AUDIO -> SettingsPage.AUDIO
                         SettingsPage.OPEN_SOURCE, SettingsPage.TRANSLATOR, SettingsPage.CONTRIBUTORS -> SettingsPage.ABOUT
@@ -367,7 +394,9 @@ fun FloweryNavigation(
                     navigate = { settingsPage = it },
                     changeTheme = { selected ->
                         theme = selected
-                        prefs.edit().putString("theme", when (selected) { "Dark" -> "Black"; "Light" -> "Light"; else -> "Auto" }).apply()
+                        val storedTheme = when (selected) { "Dark" -> "Black"; "Light" -> "Light"; else -> "Auto" }
+                        prefs.edit().putString("theme", storedTheme).apply()
+                        onThemeChanged(selected)
                     },
                     libraryEncoding = libraryEncoding,
                     availableEncodings = availableEncodings,
@@ -382,25 +411,32 @@ fun FloweryNavigation(
         }
     }
     }
+    FloweryTheme(darkTheme = !lightTheme) {
     if (showLyricsSearch && selectedTrack != null) {
         LyricsSearchDialog(
             initialQuery = listOf(displayTitle, displayArtist).filter { it.isNotBlank() }.joinToString(" "),
             onDismiss = { showLyricsSearch = false },
             onDownload = { content, extension ->
-                runCatching { LyricsRepository.save(context, selectedTrack, extension, content) }
-                    .onSuccess { parsed ->
+                lyricSaveScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            LyricsRepository.save(context, selectedTrack, extension, content)
+                        }
+                    }.onSuccess { parsed ->
                         downloadedLyrics = parsed
                         showLyricsSearch = false
-                    }
-                    .onFailure { error ->
+                        Toast.makeText(context, "Lyrics saved", Toast.LENGTH_SHORT).show()
+                    }.onFailure { error ->
                         Toast.makeText(
                             context,
                             error.message ?: "Unable to save downloaded lyrics.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
+                }
             }
         )
+    }
     }
 }
 

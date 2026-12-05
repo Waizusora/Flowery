@@ -1,4 +1,7 @@
-//! UAC2 playback clock topology parser.
+//! UAC2/UAC3 playback clock topology parser.
+//!
+//! CUR/RANGE request codes match UAC2. Protocol 0x30 uses different entity
+//! descriptor subtypes and 32-bit bmControls fields.
 //!
 //! Resolves arbitrary Clock Selector / Clock Multiplier chains to Clock Sources.
 //! Cycles, duplicate entities, dangling references and unsupported controls fail closed.
@@ -97,8 +100,11 @@ impl AudioControlInterface {
                 multipliers: multipliers.clone(),
             });
         } else if let Some((inputs, controls)) = self.clock_selectors.get(&entity_id) {
-            if inputs.is_empty() || (controls & 0x03) == 0 {
-                return Err(format!("UAC2 Clock Selector {entity_id} has no usable input control"));
+            // bmControls[1:0] uses the UAC2 two-bit control encoding:
+            // 00 = absent, 01 = present/read-only, 10 = reserved, 11 = present/read-write.
+            // A reserved encoding must not be treated as a usable selector control.
+            if inputs.is_empty() || !matches!(controls & 0x03, 0x01 | 0x03) {
+                return Err(format!("UAC2 Clock Selector {entity_id} has absent or reserved input control"));
             }
             for (index, &input_id) in inputs.iter().enumerate() {
                 selectors.push(Uac2SelectorStep {
@@ -112,8 +118,14 @@ impl AudioControlInterface {
             }
         } else if let Some(&(input_id, controls)) = self.clock_multipliers.get(&entity_id) {
             // bmControls bits 1:0 and 3:2 are numerator and denominator controls.
-            if (controls & 0x03) != 0x01 || (controls & 0x0C) != 0x04 {
-                return Err(format!("UAC2 Clock Multiplier {entity_id} does not expose numerator and denominator controls"));
+            // 0b01 is present/read-only and 0b11 is present/read-write; both
+            // permit GET_CUR. 0b00 is absent and 0b10 is reserved.
+            let numerator_control = controls & 0x03;
+            let denominator_control = (controls >> 2) & 0x03;
+            if !matches!(numerator_control, 0x01 | 0x03)
+                || !matches!(denominator_control, 0x01 | 0x03)
+            {
+                return Err(format!("UAC2 Clock Multiplier {entity_id} does not expose readable numerator and denominator controls"));
             }
             multipliers.push(Uac2MultiplierStep { entity_id, controls, input_clock_id: input_id });
             self.resolve_paths(input_id, selectors, multipliers, clock_entities, visited, output)?;
@@ -181,48 +193,99 @@ pub fn parse_playback_clock_info_for_interface(
                 let subclass = d[6];
                 let protocol = d[7];
                 current_interface = Some((number, class, subclass, protocol));
-                if class == 0x01 && subclass == 0x01 && protocol == 0x20 {
+                if class == 0x01 && subclass == 0x01 && matches!(protocol, 0x20 | 0x30) {
                     ac_interfaces.push(AudioControlInterface {
                         interface_number: number,
                         ..AudioControlInterface::default()
                     });
-                } else if class == 0x01 && subclass == 0x02 && protocol == 0x20 {
+                } else if class == 0x01 && subclass == 0x02 && matches!(protocol, 0x20 | 0x30) {
                     streaming.push(StreamingInterface { interface_number: number, ..StreamingInterface::default() });
                 }
             }
             0x24 if length >= 4 => {
                 if let Some((number, class, subclass, protocol)) = current_interface {
-                    if class == 0x01 && protocol == 0x20 && subclass == 0x02 && d[2] == 0x01 {
+                    if class == 0x01 && matches!(protocol, 0x20 | 0x30) && subclass == 0x02 && d[2] == 0x01 {
                         if let Some(alt) = streaming.iter_mut().rev().find(|a| a.interface_number == number) {
                             alt.terminal_link = Some(d[3]);
                         }
-                    } else if class == 0x01 && protocol == 0x20 && subclass == 0x01 {
+                    } else if class == 0x01 && matches!(protocol, 0x20 | 0x30) && subclass == 0x01 {
                         let Some(ac) = ac_interfaces.iter_mut().rev().find(|a| a.interface_number == number) else {
                             offset += length;
                             continue;
                         };
-                        match d[2] {
-                            0x02 if length >= 8 => {
+                        match (protocol, d[2]) {
+                            // Input Terminal: UAC2 (12+) and UAC3 (20) both place bCSourceID at offset 7.
+                            (_, 0x02) if length >= 8 => {
                                 ac.input_terminal_type.insert(d[3], u16::from_le_bytes([d[4], d[5]]));
                                 ac.input_terminal_clock.insert(d[3], d[7]);
                             }
-                            0x0A if length >= 8 => {
+                            // UAC2 Clock Source: 8-byte descriptor, 1-byte bmControls.
+                            (0x20, 0x0A) => {
+                                if length != 8 {
+                                    return Err(format!("Invalid UAC2 Clock Source descriptor length {length}; expected 8"));
+                                }
                                 if ac.clock_sources.insert(d[3], d[5]).is_some() {
                                     return Err(format!("Duplicate UAC2 Clock Source entity ID {}", d[3]));
                                 }
                             }
-                            0x0B if length >= 7 => {
-                                let count = d[4] as usize;
-                                let controls_index = 5 + count;
-                                if count > 0 && length >= controls_index + 2 {
-                                    if ac.clock_selectors.insert(d[3], (d[5..controls_index].to_vec(), d[controls_index])).is_some() {
-                                        return Err(format!("Duplicate UAC2 Clock Selector entity ID {}", d[3]));
-                                    }
+                            // UAC3 Clock Source: 12-byte descriptor, 4-byte bmControls (freq in D1..D0).
+                            (0x30, 0x0B) => {
+                                if length != 12 {
+                                    return Err(format!("Invalid UAC3 Clock Source descriptor length {length}; expected 12"));
+                                }
+                                if ac.clock_sources.insert(d[3], d[5]).is_some() {
+                                    return Err(format!("Duplicate UAC3 Clock Source entity ID {}", d[3]));
                                 }
                             }
-                            0x0C if length >= 7 => {
+                            // UAC2 Clock Selector.
+                            (0x20, 0x0B) => {
+                                if length < 7 {
+                                    return Err(format!("Truncated UAC2 Clock Selector descriptor at byte {offset}"));
+                                }
+                                let count = d[4] as usize;
+                                let controls_index = 5 + count;
+                                let expected_length = 7 + count;
+                                if count == 0 || length != expected_length {
+                                    return Err(format!("Invalid UAC2 Clock Selector descriptor length {length}; expected {expected_length}"));
+                                }
+                                if ac.clock_selectors.insert(d[3], (d[5..controls_index].to_vec(), d[controls_index])).is_some() {
+                                    return Err(format!("Duplicate UAC2 Clock Selector entity ID {}", d[3]));
+                                }
+                            }
+                            // UAC3 Clock Selector: pins, then 4-byte bmControls, then string index.
+                            (0x30, 0x0C) => {
+                                if length < 11 {
+                                    return Err(format!("Truncated UAC3 Clock Selector descriptor at byte {offset}"));
+                                }
+                                let count = d[4] as usize;
+                                let controls_index = 5 + count;
+                                let expected_length = 11 + count;
+                                if count == 0 || length != expected_length {
+                                    return Err(format!("Invalid UAC3 Clock Selector descriptor length {length}; expected {expected_length}"));
+                                }
+                                // Clock Selector CUR is still one byte (pin); only the low
+                                // capability pair is required for host programmability.
+                                let controls = d[controls_index];
+                                if ac.clock_selectors.insert(d[3], (d[5..controls_index].to_vec(), controls)).is_some() {
+                                    return Err(format!("Duplicate UAC3 Clock Selector entity ID {}", d[3]));
+                                }
+                            }
+                            // UAC2 Clock Multiplier.
+                            (0x20, 0x0C) => {
+                                if length != 7 {
+                                    return Err(format!("Invalid UAC2 Clock Multiplier descriptor length {length}; expected 7"));
+                                }
                                 if ac.clock_multipliers.insert(d[3], (d[4], d[5])).is_some() {
                                     return Err(format!("Duplicate UAC2 Clock Multiplier entity ID {}", d[3]));
+                                }
+                            }
+                            // UAC3 Clock Multiplier: 4-byte bmControls after bCSourceID.
+                            (0x30, 0x0D) => {
+                                if length != 13 {
+                                    return Err(format!("Invalid UAC3 Clock Multiplier descriptor length {length}; expected 13"));
+                                }
+                                if ac.clock_multipliers.insert(d[3], (d[4], d[5])).is_some() {
+                                    return Err(format!("Duplicate UAC3 Clock Multiplier entity ID {}", d[3]));
                                 }
                             }
                             _ => {}
@@ -244,7 +307,7 @@ pub fn parse_playback_clock_info_for_interface(
         for ac in &ac_interfaces {
             if ac.input_terminal_type.get(&terminal_link) != Some(&0x0101) { continue; }
             let Some(&clock_id) = ac.input_terminal_clock.get(&terminal_link) else {
-                return Err(format!("UAC2 playback terminal {terminal_link} has no clock link"));
+                return Err(format!("UAC playback terminal {terminal_link} has no clock link"));
             };
             let mut paths = Vec::new();
             ac.resolve_paths(
@@ -341,7 +404,7 @@ mod tests {
     #[test]
     fn resolves_selector_multiplier_source_chain() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,7,0x05,0]);
         d.extend_from_slice(&[7,0x24,0x0C,11,8,0x05,0]);
         append_playback_terminal(&mut d, 9);
@@ -355,9 +418,29 @@ mod tests {
     }
 
     #[test]
+    fn accepts_host_programmable_multiplier_controls() {
+        let mut d = descriptor_prefix();
+        // Numerator and denominator are both present and host-programmable (0b11).
+        d.extend_from_slice(&[7,0x24,0x0C,10,7,0x0F,0]);
+        append_playback_terminal(&mut d, 10);
+        let info = parse_playback_clock_info(&d).unwrap();
+        assert_eq!(info.clock_paths[0].multipliers[0].controls, 0x0F);
+    }
+
+    #[test]
+    fn rejects_absent_or_reserved_multiplier_controls() {
+        for controls in [0x00, 0x02, 0x04, 0x08, 0x09, 0x0A] {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(&[7,0x24,0x0C,10,7,controls,0]);
+            append_playback_terminal(&mut d, 10);
+            assert!(parse_playback_clock_info(&d).is_err(), "controls={controls:#04x}");
+        }
+    }
+
+    #[test]
     fn resolves_multiple_selector_and_multiplier_hops() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,11,0x05,0]);
         d.extend_from_slice(&[7,0x24,0x0C,11,7,0x05,0]);
         append_playback_terminal(&mut d, 9);
@@ -369,9 +452,9 @@ mod tests {
     #[test]
     fn resolves_nested_selector_and_multiplier_entity_order() {
         let mut d = descriptor_prefix();
-        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,9,2,10,7,1,0]);
         d.extend_from_slice(&[7,0x24,0x0C,10,7,0x05,0]);
-        d.extend_from_slice(&[9,0x24,0x0B,12,2,9,8,2,0]);
+        d.extend_from_slice(&[9,0x24,0x0B,12,2,9,8,1,0]);
         append_playback_terminal(&mut d, 12);
 
         let info = parse_playback_clock_info(&d).unwrap();
@@ -394,6 +477,33 @@ mod tests {
     }
 
     #[test]
+    fn rejects_absent_or_reserved_selector_controls() {
+        for controls in [0x00, 0x02] {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(&[8,0x24,0x0A,10,0x03,0x03,0,0]);
+            d.extend_from_slice(&[8,0x24,0x0A,11,0x03,0x03,0,0]);
+            d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
+            append_playback_terminal(&mut d, 9);
+            let error = parse_playback_clock_info(&d).unwrap_err();
+            assert!(error.contains("absent or reserved"), "controls={controls:#04x}: {error}");
+        }
+    }
+
+    #[test]
+    fn accepts_read_only_and_host_programmable_selector_controls() {
+        for controls in [0x01, 0x03] {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(&[8,0x24,0x0A,10,0x03,0x03,0,0]);
+            d.extend_from_slice(&[8,0x24,0x0A,11,0x03,0x03,0,0]);
+            d.extend_from_slice(&[9,0x24,0x0B,9,2,10,11,controls,0]);
+            append_playback_terminal(&mut d, 9);
+            let info = parse_playback_clock_info(&d).unwrap();
+            assert_eq!(info.clock_paths.len(), 2, "controls={controls:#04x}");
+            assert_eq!(info.clock_paths[0].selectors[0].controls, controls);
+        }
+    }
+
+    #[test]
     fn rejects_dangling_selector_reference() {
         let mut d = descriptor_prefix();
         d.extend_from_slice(&[8,0x24,0x0B,9,1,99,2,0]);
@@ -409,10 +519,50 @@ mod tests {
     }
 
     #[test]
+    fn rejects_noncanonical_clock_entity_descriptor_lengths() {
+        let cases: [(&str, &[u8]); 6] = [
+            ("short source", &[7,0x24,0x0A,7,0x03,0x02,0]),
+            ("long source", &[9,0x24,0x0A,7,0x03,0x02,0,0,0]),
+            ("short multiplier", &[6,0x24,0x0C,10,7,0x05]),
+            ("long multiplier", &[8,0x24,0x0C,10,7,0x05,0,0]),
+            ("short selector", &[8,0x24,0x0B,9,2,10,11,1]),
+            ("long selector", &[10,0x24,0x0B,9,2,10,11,1,0,0]),
+        ];
+        for (label, descriptor) in cases {
+            let mut d = descriptor_prefix();
+            d.extend_from_slice(descriptor);
+            append_playback_terminal(&mut d, 7);
+            assert!(parse_playback_clock_info(&d).is_err(), "{label}");
+        }
+    }
+
+    #[test]
     fn rejects_duplicate_entity_ids() {
         let mut d = descriptor_prefix();
         d.extend_from_slice(&[7,0x24,0x0C,7,8,0x05,0]);
         append_playback_terminal(&mut d, 7);
         assert!(parse_playback_clock_info(&d).unwrap_err().contains("duplicate"));
     }
+
+    #[test]
+    fn resolves_uac3_clock_source_path_for_streaming_terminal() {
+        let d = [
+            // AC interface protocol UAC3
+            9, 4, 0, 0, 0, 1, 1, 0x30, 0,
+            // Clock Source id 5, host programmable freq (bmControls low byte 0x03)
+            12, 0x24, 0x0B, 5, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            // Input Terminal id 1, USB Streaming, clock link 5
+            20, 0x24, 0x02, 1, 0x01, 0x01, 0, 5, 0, 0, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0,
+            // AS interface
+            9, 4, 1, 1, 0, 1, 2, 0x30, 0,
+            // AS_GENERAL terminal link 1
+            23, 0x24, 0x01, 1, 0, 0, 0, 0, 0x01, 0, 0x01, 0, 0, 0, 0, 0, 0, 0, 3, 24, 0, 0, 0,
+        ];
+        let clock = parse_playback_clock_info_for_interface(&d, Some(1)).unwrap();
+        assert_eq!(clock.streaming_interface_number, 1);
+        assert_eq!(clock.control_interface_number, 0);
+        assert_eq!(clock.clock_source_entity_id, 5);
+        assert_eq!(clock.clock_controls & 0x03, 0x03);
+    }
+
 }

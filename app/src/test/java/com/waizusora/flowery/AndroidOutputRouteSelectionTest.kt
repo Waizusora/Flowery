@@ -7,6 +7,13 @@ import org.junit.Before
 import org.junit.Test
 
 class AndroidOutputRouteSelectionTest {
+    @Test fun usbDetachBroadcastRequestsRouteReenumerationAndIgnoresNonBroadcastActions() {
+        assertEquals(UsbHotplugEventPolicy.DETACH_RECHECK_DELAY_MS,
+            UsbHotplugEventPolicy.recheckDelayMs(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED))
+        assertNull(UsbHotplugEventPolicy.recheckDelayMs(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED))
+        assertNull(UsbHotplugEventPolicy.recheckDelayMs("com.example.UNRELATED"))
+    }
+
     private fun device(id: Int, type: Int, name: String) =
         OutputDeviceCandidate(id, type, name)
 
@@ -83,24 +90,10 @@ class AndroidOutputRouteSelectionTest {
         assertEquals(AndroidOutputTarget.AUX, AndroidOutputRouteSelection.detectCurrent(ordered))
     }
 
-    @Test fun outputRouteTransitionsRequireManualResume() {
-        val usb = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.USB, 42_000L)
-        assertEquals(0L, usb.positionMs)
-        assertEquals(true, usb.startPaused)
-
-        val aaudio = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.AUX, 42_000L)
-        assertEquals(42_000L, aaudio.positionMs)
-        assertEquals(true, aaudio.startPaused)
-
-        val speaker = OutputRouteTransitionPolicy.forTarget(AndroidOutputTarget.SPEAKER, 0L)
-        assertEquals(0L, speaker.positionMs)
-        assertEquals(true, speaker.startPaused)
+    @Test fun outputDeviceTransitionAlwaysRestartsAtTrackBeginningAndRequiresManualResume() {
+        val transition = OutputRouteTransitionPolicy.forDeviceChange()
+        assertEquals(0L, transition.positionMs)
+        assertEquals(true, transition.startPaused)
     }
 
-    @Test fun preferenceDefaultsToSpeaker() {
-        assertEquals(AndroidOutputTarget.SPEAKER, AndroidOutputTarget.fromPreference(null))
-        assertEquals(AndroidOutputTarget.USB, AndroidOutputTarget.fromPreference("usb"))
-        assertEquals(AndroidOutputTarget.AUX, AndroidOutputTarget.fromPreference("aux"))
-        assertEquals(AndroidOutputTarget.BLUETOOTH, AndroidOutputTarget.fromPreference("bluetooth"))
-    }
 }

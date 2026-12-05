@@ -194,71 +194,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     output.into_raw()
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreatePlaybackSession(
-    mut env: JNIEnv, _class: JClass, decoder_handle: jlong, route: jint,
-) -> jlong {
-    if !valid_route(route) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid playback route");
-        return 0;
-    }
-    let Some(decoder) = decoder_ref(decoder_handle) else {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid stream decoder handle");
-        return 0;
-    };
-    register_session(SessionState {
-        epoch: AtomicU64::new(0),
-        cancelled: AtomicBool::new(false),
-        phase: AtomicI64::new(SessionPhase::Created as i64),
-        route,
-        decoder_handle,
-        gate: Mutex::new(()),
-        decoder,
-        error_code: AtomicI32::new(0),
-        seek_error: Mutex::new(String::new()),
-        seek_request: Mutex::new(None),
-        last_seek_position_ms: AtomicI64::new(-1),
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionBeginSeek(
-    mut env: JNIEnv, _class: JClass, handle: jlong,
-) -> jlong {
-    let Some(session) = session_ref(handle) else {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback session is no longer valid");
-        return -1;
-    };
-    if session.route == 0 {
-        let _ = env.throw_new("java/lang/IllegalStateException", "AAudio seeks must be submitted as native seek requests");
-        return -1;
-    }
-    let _gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
-    advance_epoch(&session.epoch, &session.cancelled).map(|epoch| epoch as jlong).unwrap_or(-1)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionSetPhase(
-    mut env: JNIEnv, _class: JClass, handle: jlong, phase: jint,
-) -> jint {
-    if !(0..=7).contains(&phase) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid playback session phase");
-        return -1;
-    }
-    let Some(session) = session_ref(handle) else { return -1; };
-    let _gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
-    if session.cancelled.load(Ordering::Acquire) && phase != SessionPhase::Cancelled as jint {
-        return -1;
-    }
-    let current = session.phase.load(Ordering::Acquire) as i32;
-    if !valid_phase_transition(current, phase) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid playback session phase transition");
-        return -1;
-    }
-    store_session_phase(&session.phase, &session.cancelled, phase);
-    0
-}
-
 /// Applies a playback lifecycle command under the session gate. Commands 0..=7
 /// are lifecycle phases; command 8 advances the seek epoch without changing phase.
 #[no_mangle]
@@ -405,13 +340,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionEpoch(
-    _env: JNIEnv, _class: JClass, handle: jlong,
-) -> jlong {
-    session_ref(handle).map(|session| session.epoch.load(Ordering::Acquire) as jlong).unwrap_or(-1)
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionIsCancelled(
     _env: JNIEnv, _class: JClass, handle: jlong,
 ) -> jboolean {
@@ -435,22 +363,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
         .map(|session| session.seek_error.lock().unwrap_or_else(|error| error.into_inner()).clone())
         .unwrap_or_else(|| "Playback session is no longer valid".to_string());
     env.new_string(detail).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCancelPlaybackSession(
-    _env: JNIEnv, _class: JClass, handle: jlong,
-) {
-    if let Some(session) = session_ref(handle) {
-        let _gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
-        session.cancelled.store(true, Ordering::Release);
-        session.phase.store(SessionPhase::Cancelled as i64, Ordering::Release);
-        drop(_gate);
-        #[cfg(target_os = "android")]
-        if session.route == 0 {
-            crate::aaudio::stop_output_for_session(handle);
-        }
-    }
 }
 
 #[no_mangle]

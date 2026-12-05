@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioDeviceInfo
+import android.hardware.usb.UsbManager
 import android.media.AudioDeviceCallback
 import android.net.Uri
 import android.graphics.Bitmap
@@ -25,6 +26,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.media.session.MediaButtonReceiver
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -79,6 +81,10 @@ class PlaybackService : Service() {
         const val EXTRA_OUTPUT_SAMPLE_RATE = "output_sample_rate_hz"
         const val EXTRA_OUTPUT_BIT_DEPTH = "output_bit_depth"
         const val EXTRA_OUTPUT_BACKEND = "output_backend"
+        const val EXTRA_OUTPUT_ROUTE = "output_route"
+        const val EXTRA_OUTPUT_ROUTE_NAME = "output_route_name"
+        const val EXTRA_OUTPUT_ROUTE_DEVICE_ID = "output_route_device_id"
+        const val EXTRA_OUTPUT_ROUTE_DEVICE_TYPE = "output_route_device_type"
         const val EXTRA_DECODED_SAMPLE_RATE = "decoded_sample_rate_hz"
         const val EXTRA_DECODED_PCM_FORMAT = "decoded_pcm_format"
         const val EXTRA_OUTPUT_PCM_FORMAT = "output_pcm_format"
@@ -135,6 +141,7 @@ class PlaybackService : Service() {
     private var currentTitle = "Flowery"
     private var currentArtist = "Local music"
     private var currentArtwork: Bitmap? = null
+    private var currentArtworkBytes: ByteArray? = null
     private var currentArtworkKey = ""
     @Volatile private var playbackState = PlaybackStateCompat.STATE_STOPPED
     @Volatile private var playRequestGeneration = 0L
@@ -182,7 +189,7 @@ class PlaybackService : Service() {
                 val segmentEndMs = queueCueEnds.getOrNull(queueIndex)?.takeIf { it > 0L }
                 // USB attach always starts from the track's beginning. AAudio-to-AAudio
                 // changes (and USB removal back to AAudio) preserve the elapsed position.
-                val transition = OutputRouteTransitionPolicy.forTarget(nextTarget, previousPositionMs)
+                val transition = OutputRouteTransitionPolicy.forDeviceChange()
                 val restartPositionMs = transition.positionMs
                 recoveryPositionMs = restartPositionMs
                 persistPlaybackSnapshot()
@@ -203,6 +210,9 @@ class PlaybackService : Service() {
                 else "Output changed to $outputLabel · paused · press Play")
                 io.execute {
                     runCatching {
+                        // Stop the old output immediately; the replacement session is also
+                        // opened paused so no route transition can resume without user input.
+                        if (wasPlaying) player.pause()
                         player.reopenOutputRoute(
                             Uri.parse(uriText), segmentStartMs, segmentEndMs,
                             restartPositionMs, startPaused = transition.startPaused
@@ -240,6 +250,16 @@ class PlaybackService : Service() {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausePlayback()
         }
     }
+    private val usbHotplugReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val delayMs = UsbHotplugEventPolicy.recheckDelayMs(action) ?: return
+            // Detach is a broadcast; attach is detected by AudioDeviceCallback.
+            // AudioManager enumeration remains authoritative for the active route.
+            Log.i("FloweryDiagnostics", "USB_HOTPLUG_EVENT action=$action recheckDelayMs=$delayMs")
+            scheduleOutputRouteCheck(delayMs)
+        }
+    }
     private var lastStandaloneVolumeProbeMs = 0L
 
     private val progressUpdates = object : Runnable {
@@ -270,12 +290,17 @@ class PlaybackService : Service() {
                     }
                     publishSessionState(position)
                 }
+                val detectedRoute = detectedOutputRoute()
                 sendBroadcast(Intent(BROADCAST_STATE).setPackage(packageName)
                     .putExtra(EXTRA_POSITION, position)
                     .putExtra(EXTRA_DURATION, duration)
                     .putExtra(EXTRA_OUTPUT_SAMPLE_RATE, player.outputSampleRateHz())
                     .putExtra(EXTRA_OUTPUT_BIT_DEPTH, player.outputBitDepth())
                     .putExtra(EXTRA_OUTPUT_BACKEND, player.outputBackendLabel())
+                    .putExtra(EXTRA_OUTPUT_ROUTE, detectedRoute.target)
+                    .putExtra(EXTRA_OUTPUT_ROUTE_NAME, detectedRoute.name)
+                    .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_ID, detectedRoute.deviceId)
+                    .putExtra(EXTRA_OUTPUT_ROUTE_DEVICE_TYPE, detectedRoute.deviceType)
             .putExtra(EXTRA_DECODED_SAMPLE_RATE, player.decodedSampleRateHz())
             .putExtra(EXTRA_DECODED_PCM_FORMAT, player.decodedPcmFormatLabel())
             .putExtra(EXTRA_OUTPUT_PCM_FORMAT, player.outputPcmFormatLabel())
@@ -318,8 +343,10 @@ class PlaybackService : Service() {
             if (message.startsWith("Playing") || message.startsWith("Paused")) {
                 enginePositionAvailable = true
             }
-            if (message.startsWith("Playing") || message.startsWith("Paused") ||
-                message.startsWith("Playback error")) {
+            val outputRestartReady = message.startsWith("Playing") ||
+                message == "Paused · native USB audio" ||
+                message == "Paused · audio output changed"
+            if (outputRestartReady || message.startsWith("Playback error")) {
                 val wasSwitchingOutput = outputRouteRestartPending
                 outputRouteRestartPending = false
                 if (wasSwitchingOutput) mainHandler.postDelayed(outputRouteCheck, 100L)
@@ -333,11 +360,31 @@ class PlaybackService : Service() {
         }
         createNotificationChannel()
         session = MediaSessionCompat(this, "FloweryPlayback").apply {
+            // Advertise transport-control support to Android's media-button routing,
+            // including Bluetooth AVRCP devices.
+            setFlags(
+                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            setMediaButtonReceiver(
+                PendingIntent.getBroadcast(
+                    this@PlaybackService,
+                    0,
+                    Intent(Intent.ACTION_MEDIA_BUTTON).setClass(
+                        this@PlaybackService,
+                        MediaButtonReceiver::class.java
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() = resumePlayback()
                 override fun onPause() = pausePlayback()
+                override fun onStop() = stopPlayback()
                 override fun onSkipToNext() = skipNext()
                 override fun onSkipToPrevious() = skipPrevious()
+                override fun onFastForward() = seekBy(10_000L)
+                override fun onRewind() = seekBy(-10_000L)
                 override fun onSeekTo(position: Long) {
                     recoveryPositionMs = position.coerceAtLeast(0L)
                     player.seekTo(recoveryPositionMs)
@@ -350,6 +397,10 @@ class PlaybackService : Service() {
         publishSessionState()
         mainHandler.post(progressUpdates)
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        val usbHotplugFilter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(this, usbHotplugReceiver, usbHotplugFilter, ContextCompat.RECEIVER_EXPORTED)
         lastOutputDeviceSnapshot = outputDeviceSnapshot()
         lastOutputRouteTarget = AndroidOutputRouteResolver(this).detectCurrent()
         audioManager.registerAudioDeviceCallback(outputDeviceCallback, mainHandler)
@@ -362,6 +413,12 @@ class PlaybackService : Service() {
             publishState("Playback session restored · press Play to continue")
             Log.i("FloweryDiagnostics", "RECOVERY_SERVICE_RESTART queueSize=${queue.size} index=$queueIndex positionMs=$recoveryPositionMs autoPlay=false")
             return START_STICKY
+        }
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            // MediaButtonReceiver forwards legacy/system media-button intents into
+            // the active MediaSession; callbacks above own all transport behavior.
+            MediaButtonReceiver.handleIntent(session, intent)
+            return if (recoverySessionAvailable && queue.isNotEmpty()) START_STICKY else START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_RESTORE -> {
@@ -487,12 +544,9 @@ class PlaybackService : Service() {
             ACTION_UPDATE_METADATA -> {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: currentArtist
-                session.setMetadata(MediaMetadataCompat.Builder()
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, player.durationMs())
-                    .build())
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                publishTrackMetadata(
+                    player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
+                )
                 publishState("Metadata updated")
             }
         }
@@ -679,6 +733,7 @@ class PlaybackService : Service() {
         currentTitle = fallbackTitle
         currentArtist = fallbackArtist
         currentArtwork = null
+        currentArtworkBytes = null
         currentArtworkKey = ""
         sourceMetadataDurationMs = 0L
         lastPublishedMetadataDuration = -1L
@@ -721,6 +776,7 @@ class PlaybackService : Service() {
             var resolvedArtist = fallbackArtist
             var resolvedDurationMs = 0L
             var resolvedArtwork: AlbumArtworkDecoder.DecodedArtwork? = null
+            var resolvedArtworkBytes: ByteArray? = null
             Log.i("FloweryDiagnostics", "PLAY_PHASE phase=metadata_retrieval_start index=$selectedIndex")
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -732,6 +788,11 @@ class PlaybackService : Service() {
                         ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                     resolvedArtwork = retriever.embeddedPicture
                         ?.let(AlbumArtworkDecoder::decode)
+                    resolvedArtworkBytes = resolvedArtwork?.bitmap?.let { bitmap ->
+                        java.io.ByteArrayOutputStream().use { output ->
+                            if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) output.toByteArray() else null
+                        }
+                    }
                     if (!virtualEntry) resolvedTitle = embeddedTitle?.takeIf { it.isNotBlank() } ?: resolvedTitle
                     if (resolvedArtist == "Unknown artist") {
                         resolvedArtist = embeddedArtist?.takeIf { it.isNotBlank() } ?: resolvedArtist
@@ -748,10 +809,11 @@ class PlaybackService : Service() {
                 currentTitle = resolvedTitle
                 currentArtist = resolvedArtist
                 currentArtwork = resolvedArtwork?.bitmap
+                currentArtworkBytes = resolvedArtworkBytes
                 currentArtworkKey = resolvedArtwork?.cacheKey.orEmpty()
                 sourceMetadataDurationMs = resolvedDurationMs
                 publishTrackMetadata(sourceMetadataDurationMs)
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                publishState("Metadata updated")
             }
         }
     }
@@ -767,6 +829,8 @@ class PlaybackService : Service() {
         session.setMetadata(MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, currentTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, currentArtist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs.coerceAtLeast(0L))
             .apply {
                 currentArtwork?.let { bitmap ->
@@ -780,6 +844,30 @@ class PlaybackService : Service() {
         lastPublishedMetadataArtist = currentArtist
         lastPublishedArtworkKey = currentArtworkKey
     }
+
+    /**
+     * Reports the newest connected output candidate known to Android. AudioManager
+     * device enumeration is not a guarantee of the exact per-track routed device.
+     */
+    private fun detectedOutputRoute(): OutputRouteBroadcast {
+        val resolver = AndroidOutputRouteResolver(this)
+        val target = resolver.detectCurrent()
+        val route = resolver.resolve(target)
+        val known = route.deviceId != 0
+        return OutputRouteBroadcast(
+            if (known) target.preferenceValue else "unknown",
+            if (known) route.deviceName?.takeIf { it.isNotBlank() } ?: target.displayName else "Unknown",
+            route.deviceId,
+            route.deviceType ?: -1
+        )
+    }
+
+    private data class OutputRouteBroadcast(
+        val target: String,
+        val name: String,
+        val deviceId: Int,
+        val deviceType: Int,
+    )
 
     private fun outputDeviceSnapshot(): List<String> {
         val monitoredTypes = setOf(
@@ -806,9 +894,9 @@ class PlaybackService : Service() {
             .sorted()
     }
 
-    private fun scheduleOutputRouteCheck() {
+    private fun scheduleOutputRouteCheck(delayMs: Long = 350L) {
         mainHandler.removeCallbacks(outputRouteCheck)
-        mainHandler.postDelayed(outputRouteCheck, 350L)
+        mainHandler.postDelayed(outputRouteCheck, delayMs.coerceAtLeast(0L))
     }
 
     private fun pausePlayback() {
@@ -894,6 +982,20 @@ class PlaybackService : Service() {
     @Suppress("DEPRECATION")
     private fun abandonLegacyAudioFocus() {
         focusListener?.let { audioManager.abandonAudioFocus(it) }
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        if (playbackState != PlaybackStateCompat.STATE_PLAYING &&
+            playbackState != PlaybackStateCompat.STATE_PAUSED) return
+        val duration = player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
+        val current = if (recoveryNeedsPrepare) recoveryPositionMs else player.positionMs()
+        val target = (current + deltaMs).coerceAtLeast(0L).let {
+            if (duration > 0L) it.coerceAtMost(duration) else it
+        }
+        recoveryPositionMs = target
+        player.seekTo(target)
+        persistPlaybackSnapshot()
+        publishSessionState(target)
     }
 
     private fun skipNext() {
@@ -1020,6 +1122,7 @@ class PlaybackService : Service() {
         if (effectiveMessage.startsWith("Playing") || effectiveMessage.startsWith("Paused")) {
             persistPlaybackSnapshot()
         }
+        val detectedRoute = detectedOutputRoute()
         val intent = Intent(BROADCAST_STATE).setPackage(packageName).putExtra(EXTRA_STATUS, effectiveMessage)
             .putExtra(EXTRA_POSITION, if (recoveryNeedsPrepare) recoveryPositionMs else player.positionMs())
             .putExtra(EXTRA_DURATION, player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs)
@@ -1041,6 +1144,11 @@ class PlaybackService : Service() {
             .putExtra(EXTRA_CURRENT_PLAYLIST_ORDER, queuePlaylistOrders.getOrNull(queueIndex) ?: -1)
             .putExtra(EXTRA_CURRENT_TITLE, currentTitle)
             .putExtra(EXTRA_CURRENT_ARTIST, currentArtist)
+            .apply {
+                if (effectiveMessage == "Metadata updated") {
+                    putExtra(EXTRA_CURRENT_ARTWORK, currentArtworkBytes)
+                }
+            }
             .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackStateCompat.STATE_PLAYING)
             .putExtra(EXTRA_SHUFFLE_ENABLED, shuffle)
             .putExtra(EXTRA_REPEAT_MODE, repeatMode)
@@ -1074,6 +1182,7 @@ class PlaybackService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
+            .setLargeIcon(currentArtwork)
             .setContentIntent(openIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
@@ -1120,6 +1229,7 @@ class PlaybackService : Service() {
         focusRequest = null
         focusListener = null
         runCatching { unregisterReceiver(noisyReceiver) }
+        runCatching { unregisterReceiver(usbHotplugReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(outputDeviceCallback) }
         mainHandler.removeCallbacks(outputRouteCheck)
         session.isActive = false

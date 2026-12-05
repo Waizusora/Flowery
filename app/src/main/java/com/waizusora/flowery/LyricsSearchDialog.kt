@@ -11,13 +11,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +50,65 @@ private data class LyricsSearchHit(
     val hasWordSync: Boolean
 )
 
+private val enhancedWordMarker = Regex("""<\d{1,3}:\d{2}\.\d{1,3}>""")
+private val lyricsFileLinesMarker = Regex("""(?m)^lines:\s*$""")
+
+private fun hasEnhancedWordMarkers(content: String): Boolean =
+    enhancedWordMarker.containsMatchIn(content)
+
+private fun formatLrcTime(timeMs: Long): String {
+    val safe = timeMs.coerceAtLeast(0L)
+    val minutes = safe / 60_000L
+    val seconds = (safe % 60_000L) / 1_000L
+    val millis = safe % 1_000L
+    return "%02d:%02d.%03d".format(java.util.Locale.ROOT, minutes, seconds, millis)
+}
+
+private fun renderLrc(lines: List<LyricLine>, enhanced: Boolean): String =
+    lines.joinToString("\n") { line ->
+        buildString {
+            append('[').append(formatLrcTime(line.timeMs)).append(']')
+            if (enhanced && line.words.isNotEmpty()) {
+                line.words.forEach { word ->
+                    append('<').append(formatLrcTime(word.timeMs)).append('>').append(word.text)
+                }
+            } else {
+                append(line.text)
+            }
+        }
+    }
+
+private fun lyricsFileLines(record: JSONObject): List<LyricLine> {
+    val yaml = record.optString("lyricsfile").takeUnless { it == "null" }.orEmpty()
+    if (yaml.isBlank()) return emptyList()
+    return runCatching { LrcParser.parseLyricsFile(yaml) }.getOrDefault(emptyList())
+}
+
+private fun enhancedLyrics(record: JSONObject, fileLines: List<LyricLine>): String {
+    val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
+    if (hasEnhancedWordMarkers(synced)) return synced
+    return if (fileLines.any { it.words.isNotEmpty() }) renderLrc(fileLines, enhanced = true) else ""
+}
+
+private fun lineSyncedLyrics(
+    content: String,
+    enhanced: String,
+    fileLines: List<LyricLine>
+): String {
+    val source = content.ifBlank { enhanced }
+    if (source.isNotBlank()) {
+        val lines = runCatching { LrcParser.parse(source) }.getOrDefault(emptyList())
+        if (lines.isNotEmpty()) return renderLrc(lines, enhanced = false)
+    }
+    return if (fileLines.any { it.synchronized }) renderLrc(fileLines, enhanced = false) else ""
+}
+
+private fun plainLyrics(record: JSONObject, fileLines: List<LyricLine>): String {
+    val plain = record.optString("plainLyrics").takeUnless { it == "null" }.orEmpty()
+    if (plain.isNotBlank()) return plain
+    return fileLines.joinToString("\n") { it.text }.trim()
+}
+
 @Composable
 internal fun LyricsSearchDialog(
     initialQuery: String,
@@ -59,9 +121,10 @@ internal fun LyricsSearchDialog(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
 
     fun search(value: String) {
-        if (value.isBlank()) return
+        if (value.isBlank() || loading) return
         scope.launch {
             loading = true
             error = ""
@@ -69,7 +132,7 @@ internal fun LyricsSearchDialog(
             try {
                 val body = withContext(Dispatchers.IO) { NativeAudio.nativeSearchLyrics(value.trim()) }
                 val array = JSONArray(body)
-                results = buildList {
+                val hits = buildList {
                     for (index in 0 until array.length()) {
                         val item = array.getJSONObject(index)
                         add(LyricsSearchHit(
@@ -77,13 +140,18 @@ internal fun LyricsSearchDialog(
                             title = item.optString("trackName", item.optString("name")),
                             artist = item.optString("artistName"),
                             album = item.optString("albumName"),
-                            hasPlain = !item.isNull("plainLyrics") && item.optString("plainLyrics").isNotBlank(),
-                            hasSynced = !item.isNull("syncedLyrics") && item.optString("syncedLyrics").isNotBlank(),
-                            hasWordSync = item.optBoolean("hasWordSync")
+                            hasPlain = (!item.isNull("plainLyrics") && item.optString("plainLyrics").isNotBlank()) ||
+                                (!item.isNull("lyricsfile") && item.optString("lyricsfile").isNotBlank()),
+                            hasSynced = (!item.isNull("syncedLyrics") && item.optString("syncedLyrics").isNotBlank()) ||
+                                item.optBoolean("hasWordSync") ||
+                                lyricsFileLinesMarker.containsMatchIn(item.optString("lyricsfile")),
+                            hasWordSync = item.optBoolean("hasWordSync") ||
+                                hasEnhancedWordMarkers(item.optString("syncedLyrics"))
                         ))
                     }
                 }
-                if (results.isEmpty()) error = "No matching lyrics found."
+                results = hits
+                if (hits.isEmpty()) error = "No matching lyrics found."
             } catch (failure: Throwable) {
                 error = failure.message ?: "Lyrics search failed."
                 results = emptyList()
@@ -115,68 +183,113 @@ internal fun LyricsSearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Search lyrics · LRCLIB") },
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
+        title = { Text("Search Lyric LRC LIB", fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Song title or artist") }
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Song title or artist") },
+                        trailingIcon = {
+                            IconButton(onClick = { search(query) }, enabled = query.isNotBlank() && !loading) {
+                                Icon(Icons.Default.Search, contentDescription = "Search lyrics", tint = colors.primary)
+                            }
+                        }
                     )
-                    Button(onClick = { search(query) }, enabled = query.isNotBlank() && !loading) {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
+                }
+                if (loading) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(color = colors.primary)
                     }
                 }
-                if (loading) CircularProgressIndicator()
-                if (error.isNotBlank()) Text(error)
+                if (error.isNotBlank()) {
+                    Text(error, color = colors.error, style = MaterialTheme.typography.bodySmall)
+                }
                 val record = selected
                 if (record != null) {
-                    Text(record.optString("trackName"))
-                    Text(record.optString("artistName"))
-                    val lyricsFile = record.optString("lyricsfile").takeUnless { it == "null" }.orEmpty()
+                    Text(record.optString("trackName"), color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text(record.optString("artistName"), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
                     val synced = record.optString("syncedLyrics").takeUnless { it == "null" }.orEmpty()
-                    val plain = record.optString("plainLyrics").takeUnless { it == "null" }.orEmpty()
-                    if (record.optBoolean("hasWordSync") && lyricsFile.isNotBlank()) {
-                        Button(onClick = { onDownload(lyricsFile, "lyricsfile.yaml") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Download word-synced lyrics")
-                        }
+                    val fileLines = remember(record) { lyricsFileLines(record) }
+                    val plain = remember(record) { plainLyrics(record, fileLines) }
+                    val enhanced = remember(record) { enhancedLyrics(record, fileLines) }
+                    val hasLineSync = synced.isNotBlank() || enhanced.isNotBlank() ||
+                        fileLines.any { it.synchronized }
+                    if (enhanced.isNotBlank()) {
+                        TextButton(
+                            onClick = { onDownload(enhanced, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Enhanced Synced Lyrics") }
                     }
-                    if (synced.isNotBlank()) {
-                        Button(onClick = { onDownload(synced, "lrc") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Download synchronized LRC")
+                    if (hasLineSync) {
+                        val lineLrc = remember(synced, enhanced, fileLines) {
+                            lineSyncedLyrics(synced, enhanced, fileLines)
                         }
+                        TextButton(
+                            onClick = { onDownload(lineLrc, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Synced Lyrics") }
                     }
                     if (plain.isNotBlank()) {
-                        TextButton(onClick = { onDownload(plain, "txt") }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Download plain lyrics")
-                        }
+                        TextButton(
+                            onClick = { onDownload(plain, "lrc") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .LRC · Plain Lyrics") }
+                        TextButton(
+                            onClick = { onDownload(plain, "txt") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Save .TXT · Plain Lyrics") }
                     }
-                    TextButton(onClick = { selected = null }) { Text("Back to results") }
+                    TextButton(onClick = { selected = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Back to results")
+                    }
                 } else {
-                    LazyColumn(modifier = Modifier.height(300.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         items(results, key = { it.id }) { hit ->
-                            Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) { select(hit) }) {
-                                Column(Modifier.padding(vertical = 8.dp)) {
-                                    Text(hit.title)
-                                    Text(hit.artist)
-                                    if (hit.album.isNotBlank()) Text(hit.album)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) { select(hit) },
+                                color = colors.surface,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(hit.title, color = colors.onSurface,
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(hit.artist, color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall)
                                     val available = buildList {
-                                        if (hit.hasWordSync) add("word sync")
-                                        if (hit.hasSynced) add("synced")
-                                        if (hit.hasPlain) add("plain")
+                                        if (hit.hasWordSync) add("Enhanced")
+                                        if (hit.hasSynced) add("Synced")
+                                        if (hit.hasPlain) add("Plain")
                                     }.joinToString(" · ")
-                                    Text(available.ifBlank { "No lyric text" })
+                                    if (available.isNotBlank()) {
+                                        Text(available, color = colors.primary,
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
-                            HorizontalDivider()
+                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = colors.primary) }
+        }
     )
 }

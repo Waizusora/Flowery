@@ -20,9 +20,43 @@ import java.util.concurrent.TimeUnit
 /**
  * Owns one class-compliant USB Audio playback stream.
  *
- * UAC1 endpoint frequency and UAC2 Clock Source frequency are negotiated
- * before the native isochronous stream is started.
+ * UAC1 endpoint frequency is programmed only when its class-specific endpoint
+ * descriptor advertises sampling-frequency control. UAC2 Clock Source frequency
+ * is negotiated through its descriptor-resolved clock topology.
  */
+internal data class UsbDeviceIdentity(
+    val deviceName: String,
+    val deviceId: Int,
+    val vendorId: Int,
+    val productId: Int
+)
+
+internal fun isSameUsbDeviceAfterReenumeration(
+    expected: UsbDeviceIdentity,
+    current: UsbDeviceIdentity
+): Boolean =
+    expected.deviceName == current.deviceName &&
+        expected.deviceId == current.deviceId &&
+        expected.vendorId == current.vendorId &&
+        expected.productId == current.productId
+
+private fun usbDeviceIdentity(device: UsbDevice) = UsbDeviceIdentity(
+    deviceName = device.deviceName,
+    deviceId = device.deviceId,
+    vendorId = device.vendorId,
+    productId = device.productId
+)
+
+private fun currentConnectedUsbDevice(
+    manager: UsbManager,
+    expected: UsbDevice
+): UsbDevice? {
+    val expectedIdentity = usbDeviceIdentity(expected)
+    return manager.deviceList.values.firstOrNull { candidate ->
+        isSameUsbDeviceAfterReenumeration(expectedIdentity, usbDeviceIdentity(candidate))
+    }
+}
+
 internal fun startUsbPlaybackTransaction(
     negotiateClock: () -> Result<Unit>,
     startNativePlayback: () -> Result<Unit>,
@@ -99,6 +133,11 @@ internal class UsbNativePlaybackSession private constructor(
     private val dataFormat: Int,
     private val feedbackEndpoint: Int,
     private val feedbackMaxPacketSize: Int,
+    private val feedbackInterval: Int,
+    private val feedbackIntervalMode: Int,
+    private val synchronizationType: Int,
+    private val usesImplicitFeedback: Boolean,
+    private val uac1SampleRateControlAdvertised: Boolean,
     private val uac2ControlInterface: Int?,
     private val uac2ClockSourceEntity: Int?,
     private val uac2ClockControls: Int?,
@@ -110,10 +149,13 @@ internal class UsbNativePlaybackSession private constructor(
     private val uac2ClockMultiplierControls: Int?,
     private val uac2ClockPaths: List<Uac2ClockPath>,
     private val uacVolumeControl: UacVolumeControl?,
+    private val interfaceNumber: Int,
+    private val alternateSetting: Int,
     private val requiresResampling: Boolean,
     private val requiresBitDepthConversion: Boolean,
     private val requiresSampleFormatConversion: Boolean,
-    private val bitPerfectCandidate: Boolean
+    private val bitPerfectCandidate: Boolean,
+    private val rateAuthority: String
 ) : Closeable {
     internal val outputSampleRateHz: Int get() = sampleRate
     internal val outputBitDepth: Int get() = validBits
@@ -129,10 +171,15 @@ internal class UsbNativePlaybackSession private constructor(
     internal val sampleFormatConversionRequired: Boolean get() = requiresSampleFormatConversion
     internal val isBitPerfectCandidate: Boolean get() = bitPerfectCandidate
     internal val clockNegotiationMode: String
-        get() = if (uac2ClockSourceEntity != null) "UAC2_GET_CUR_SET_CUR_VERIFIED" else "UAC1_SET_CUR_UNVERIFIED"
+        get() = when {
+            uac2ClockSourceEntity != null -> "UAC2_GET_CUR_SET_CUR_VERIFIED"
+            uac1SampleRateControlAdvertised -> "UAC1_SET_CUR"
+            else -> "UAC1_FIXED_RATE_DESCRIPTOR"
+        }
     internal val feedbackEndpointConfigured: Boolean get() = feedbackEndpoint != 0
 
     private var clockNegotiationCompleted = false
+    @Volatile private var clockSnapshot: UacClockNegotiationSnapshot? = null
     private var closed = false
     @Volatile private var cachedVolumeSnapshot: UacVolumeSnapshot? = null
     @Volatile private var volumeWriteVerified = false
@@ -160,11 +207,15 @@ internal class UsbNativePlaybackSession private constructor(
                 )
             }
             operation
-        } else {
+        } else if (uac1SampleRateControlAdvertised) {
             val operation: () -> Result<Unit> = {
                 usb.setUac1SampleRate(endpoint, sampleRate)
             }
             operation
+        } else {
+            // The selected UAC1 alternate advertises a fixed discrete rate;
+            // do not send an unsupported endpoint SET_CUR request.
+            { Result.success(Unit) }
         }
         val result = startUsbPlaybackTransaction(
             negotiateClock = negotiateClock,
@@ -173,7 +224,7 @@ internal class UsbNativePlaybackSession private constructor(
                 usb.startPlayback(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
-                    feedbackMaxPacketSize, initialPositionMs
+                    feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
                 )
             },
             rollbackClock = { usb.rollbackClockNegotiation() },
@@ -182,7 +233,29 @@ internal class UsbNativePlaybackSession private constructor(
         )
         if (result.isSuccess) {
             clockNegotiationCompleted = true
-            Log.i("FloweryUsbNative", "PLAYBACK_START_SUCCESS sampleRate=$sampleRate clockVerification=$clockNegotiationMode busSpeed=${usb.busSpeed()} status=${usb.playbackStatus()}")
+            clockSnapshot = usb.lastClockNegotiationSnapshot() ?: when {
+                uac2ClockSourceEntity != null -> null
+                uac1SampleRateControlAdvertised -> null
+                else -> UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sampleRate,
+                    activeSourceHz = sampleRate,
+                    previousSourceHz = null,
+                    sourceWritable = false,
+                    confidence = "descriptor_fixed",
+                    sourceEntityId = null,
+                    pathEntityCount = 0,
+                    protocol = 0x00
+                )
+            }
+            Log.i(
+                "FloweryUsbNative",
+                "PLAYBACK_START_SUCCESS sampleRate=$sampleRate clockVerification=$clockNegotiationMode " +
+                    "clockConfidence=${clockSnapshot?.confidence ?: "incomplete"} " +
+                    "requiredSourceHz=${clockSnapshot?.requiredSourceHz} " +
+                    "activeSourceHz=${clockSnapshot?.activeSourceHz} " +
+                    "busSpeed=${usb.busSpeed()} status=${usb.playbackStatus()}"
+            )
             Log.i(
                 "FloweryUsbNative",
                 "USB_VOLUME_CAPABILITY detected=${uacVolumeControl?.supportsRead == true} " +
@@ -310,23 +383,98 @@ internal class UsbNativePlaybackSession private constructor(
 
     @Synchronized
     fun status(): JSONObject = JSONObject(usb.playbackStatus()).apply {
+        val snapshot = clockSnapshot
+        val feedbackConfigured = feedbackEndpointConfigured
+        val feedbackEstimate = optDouble("feedbackEstimatedRateHz", Double.NaN).takeIf { it.isFinite() }
+        val feedbackObserved = optDouble("feedbackLastObservedRateHz", Double.NaN).takeIf { it.isFinite() }
+        val feedbackAge = optLong("feedbackAgeMs", -1L).takeIf { it >= 0L }
+        val feedbackCount = optLong("feedbackSampleCount", 0L)
+        val feedbackRejected = optLong("feedbackRejectedSamples", 0L)
+        val feedbackStale = optBoolean("feedbackStale", true)
+        val feedbackConfidence = when {
+            usesImplicitFeedback -> "implicit_nominal"
+            !feedbackConfigured -> "not_configured"
+            feedbackCount == 0L -> "acquiring"
+            feedbackStale -> "stale"
+            feedbackEstimate != null -> "locked"
+            else -> "acquiring"
+        }
+        val clockConfidence = when {
+            !clockNegotiationCompleted -> "incomplete"
+            snapshot != null -> snapshot.confidence
+            uac2ClockSourceEntity != null -> "incomplete"
+            uac1SampleRateControlAdvertised -> "set_without_readback"
+            else -> "descriptor_fixed"
+        }
+        val rateConfirmed = clockNegotiationCompleted && when (clockConfidence) {
+            "verified", "read_only_matched", "descriptor_fixed" -> true
+            else -> false
+        }
+        // Bit-perfect remains a candidate only when the planner said so and the
+        // negotiated (or fixed) clock still matches the selected output rate.
+        val clockMatchesOutput = snapshot?.activeSourceHz?.let { it == sampleRate }
+            ?: snapshot?.requiredSourceHz?.let { it == sampleRate }
+            ?: (clockConfidence == "descriptor_fixed" || clockConfidence == "set_without_readback")
+        val effectiveBitPerfectCandidate = bitPerfectCandidate && rateConfirmed && clockMatchesOutput
+
         put("outputSampleRateHz", sampleRate)
         put("outputValidBits", validBits)
         put("outputDataFormat", dataFormat)
+        put("interfaceNumber", interfaceNumber)
+        put("alternateSetting", alternateSetting)
+        put("uacVersion", when {
+            uac2ClockSourceEntity != null || snapshot?.protocol == 0x20 -> "UAC2"
+            else -> "UAC1"
+        })
+        put("uacProtocol", if (uac2ClockSourceEntity != null || snapshot?.protocol == 0x20) 0x20 else 0x00)
+        put("rateAuthority", rateAuthority)
+        put("rateConfirmation", when {
+            !clockNegotiationCompleted -> "pending"
+            rateConfirmed -> "confirmed"
+            clockConfidence == "set_without_readback" -> "set_without_readback"
+            else -> "unconfirmed"
+        })
         put("clockNegotiationMode", clockNegotiationMode)
         put("clockNegotiationCompleted", clockNegotiationCompleted)
-        put("clockRateVerified", clockNegotiationCompleted && uac2ClockSourceEntity != null)
+        put("clockRateVerified", clockConfidence == "verified")
+        put("clockConfidence", clockConfidence)
+        put("requiredClockRateHz", snapshot?.requiredSourceHz ?: sampleRate)
+        put("negotiatedClockRateHz", snapshot?.activeSourceHz ?: JSONObject.NULL)
+        put("previousClockRateHz", snapshot?.previousSourceHz ?: JSONObject.NULL)
+        put("clockSourceWritable", snapshot?.sourceWritable ?: JSONObject.NULL)
+        put("clockSourceEntityId", snapshot?.sourceEntityId ?: JSONObject.NULL)
+        put("clockPathEntityCount", snapshot?.pathEntityCount ?: 0)
         put("uac1RateReadbackAvailable", false)
-        put("feedbackEndpointConfigured", feedbackEndpointConfigured)
-        put("feedbackRateTelemetryAvailable", optDouble("feedbackEstimatedRateHz", Double.NaN).isFinite())
-        put("feedbackEstimatedRateHz", optDouble("feedbackEstimatedRateHz", Double.NaN).takeIf { it.isFinite() } ?: JSONObject.NULL)
-        put("feedbackLastObservedRateHz", optDouble("feedbackLastObservedRateHz", Double.NaN).takeIf { it.isFinite() } ?: JSONObject.NULL)
-        put("feedbackAgeMs", optLong("feedbackAgeMs", -1L).takeIf { it >= 0L } ?: JSONObject.NULL)
-        put("feedbackSampleCount", optLong("feedbackSampleCount", 0L))
-        put("feedbackRejectedSamples", optLong("feedbackRejectedSamples", 0L))
-        put("feedbackStale", optBoolean("feedbackStale", true))
+        put("feedbackEndpointConfigured", feedbackConfigured)
+        put("usesImplicitFeedback", usesImplicitFeedback)
+        put("synchronizationType", if (synchronizationType >= 0) synchronizationType else JSONObject.NULL)
+        put("feedbackConfidence", feedbackConfidence)
+        put("feedbackRateTelemetryAvailable", feedbackEstimate != null)
+        put("feedbackEstimatedRateHz", feedbackEstimate ?: JSONObject.NULL)
+        put("feedbackLastObservedRateHz", feedbackObserved ?: JSONObject.NULL)
+        put("feedbackAgeMs", feedbackAge ?: JSONObject.NULL)
+        put("feedbackSampleCount", feedbackCount)
+        put("feedbackRejectedSamples", feedbackRejected)
+        put("feedbackStale", feedbackStale)
         put("feedbackRateIsClockObservation", true)
-        put("bitPerfectCandidate", bitPerfectCandidate)
+        put("bitPerfectCandidate", effectiveBitPerfectCandidate)
+        put("bitPerfectPlannerCandidate", bitPerfectCandidate)
+        put("requiresResampling", requiresResampling)
+        put("requiresBitDepthConversion", requiresBitDepthConversion)
+        put("requiresSampleFormatConversion", requiresSampleFormatConversion)
+        put(
+            "transportConfidence",
+            when {
+                !clockNegotiationCompleted -> "incomplete"
+                clockConfidence == "verified" && feedbackConfidence == "locked" -> "high"
+                clockConfidence == "verified" && feedbackConfidence in setOf("not_configured", "implicit_nominal") -> "high"
+                clockConfidence in setOf("verified", "read_only_matched", "descriptor_fixed", "set_without_readback") &&
+                    feedbackConfidence in setOf("locked", "not_configured", "acquiring", "implicit_nominal") -> "medium"
+                clockConfidence == "set_without_readback" -> "medium"
+                feedbackConfidence == "stale" -> "low"
+                else -> "low"
+            }
+        )
     }
 
     @Synchronized
@@ -359,17 +507,21 @@ internal class UsbNativePlaybackSession private constructor(
                     if (intent?.action != action) return
                     val returnedDevice = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
                     val sameDevice = returnedDevice == null ||
-                        returnedDevice.deviceName == device.deviceName
+                        isSameUsbDeviceAfterReenumeration(
+                            usbDeviceIdentity(device), usbDeviceIdentity(returnedDevice)
+                        )
                     val permissionExtra = intent.getBooleanExtra(
                         UsbManager.EXTRA_PERMISSION_GRANTED, false
                     )
                     // The action is unique to this request, so always release the waiter.
                     // Some Android USB stacks omit or re-parcel the device extra differently.
-                    granted = sameDevice && permissionExtra && manager.hasPermission(device)
+                    val currentDevice = currentConnectedUsbDevice(manager, device)
+                    granted = sameDevice && permissionExtra && currentDevice != null &&
+                        manager.hasPermission(currentDevice)
                     Log.i(
                         "FloweryUsbPermission",
                         "callback device=${device.deviceName} returnedDevice=${returnedDevice?.deviceName} " +
-                            "permissionExtra=$permissionExtra hasPermission=${manager.hasPermission(device)}"
+                            "permissionExtra=$permissionExtra hasPermission=${currentDevice?.let(manager::hasPermission) == true}"
                     )
                     latch.countDown()
                 }
@@ -391,7 +543,8 @@ internal class UsbNativePlaybackSession private constructor(
                 )
                 manager.requestPermission(device, permissionIntent)
                 val callbackReceived = latch.await(30, TimeUnit.SECONDS)
-                val hasPermission = manager.hasPermission(device)
+                val currentDevice = currentConnectedUsbDevice(manager, device)
+                val hasPermission = currentDevice?.let(manager::hasPermission) == true
                 Log.i(
                     "FloweryUsbPermission",
                     "result device=${device.deviceName} callbackReceived=$callbackReceived " +
@@ -432,7 +585,8 @@ internal class UsbNativePlaybackSession private constructor(
             }
 
             var lastError: Throwable? = null
-            for (device in candidates) {
+            for (candidate in candidates) {
+                var device = candidate
                 if (!manager.hasPermission(device)) {
                     val granted = requestUsbPermission(context, manager, device)
                     if (!granted) {
@@ -440,19 +594,33 @@ internal class UsbNativePlaybackSession private constructor(
                         continue
                     }
                 }
+                val connectedDevice = currentConnectedUsbDevice(manager, device)
+                if (connectedDevice == null) {
+                    lastError = IllegalStateException("USB device detached or re-enumerated before descriptor discovery")
+                    Log.w("FloweryUsbNative", "USB_DEVICE_STALE original=${candidate.deviceName}")
+                    continue
+                }
+                device = connectedDevice
+                if (!manager.hasPermission(device)) {
+                    lastError = SecurityException("USB permission is no longer valid for ${device.deviceName}")
+                    continue
+                }
                 val probe = manager.openDevice(device)
                 if (probe == null) {
                     lastError = IllegalStateException("Unable to open USB device ${device.deviceName}")
                     continue
                 }
                 Log.i("FloweryUsbNative", "USB_PROBE_OPEN device=${device.deviceName} vendorId=${device.vendorId} productId=${device.productId}")
-                val rawDescriptors = probe.rawDescriptors
+                val rawDescriptors = probe.rawDescriptors.copyOf()
                 // Preserve the exact AudioControl entity topology in diagnostics. This
                 // distinguishes a DAC with no Feature Unit from a parser/topology mismatch.
                 var descriptorOffset = 0
                 var descriptorInterfaceClass = -1
                 var descriptorInterfaceSubclass = -1
                 var audioControlDescriptorsLogged = 0
+                var audioStreamingDescriptorsLogged = 0
+                var audioEndpointDescriptorsLogged = 0
+                var audioInterfaceDescriptorsLogged = 0
                 while (descriptorOffset + 2 <= rawDescriptors.size) {
                     val descriptorLength = rawDescriptors[descriptorOffset].toInt() and 0xff
                     val descriptorType = rawDescriptors[descriptorOffset + 1].toInt() and 0xff
@@ -463,6 +631,21 @@ internal class UsbNativePlaybackSession private constructor(
                     if (descriptorType == 0x04 && descriptorLength >= 9) {
                         descriptorInterfaceClass = rawDescriptors[descriptorOffset + 5].toInt() and 0xff
                         descriptorInterfaceSubclass = rawDescriptors[descriptorOffset + 6].toInt() and 0xff
+                        val descriptorProtocol = rawDescriptors[descriptorOffset + 7].toInt() and 0xff
+                        if (descriptorInterfaceClass == 0x01 && audioInterfaceDescriptorsLogged < 32) {
+                            val descriptorHex = rawDescriptors.copyOfRange(
+                                descriptorOffset, descriptorOffset + descriptorLength
+                            ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                            Log.i(
+                                "FloweryUsbNative",
+                                "USB_AUDIO_INTERFACE offset=$descriptorOffset " +
+                                    "iface=${rawDescriptors[descriptorOffset + 2].toInt() and 0xff} " +
+                                    "alt=${rawDescriptors[descriptorOffset + 3].toInt() and 0xff} " +
+                                    "endpoints=${rawDescriptors[descriptorOffset + 4].toInt() and 0xff} " +
+                                    "subclass=$descriptorInterfaceSubclass protocol=$descriptorProtocol bytes=$descriptorHex"
+                            )
+                            audioInterfaceDescriptorsLogged++
+                        }
                     } else if (descriptorType == 0x24 &&
                         descriptorInterfaceClass == 0x01 && descriptorInterfaceSubclass == 0x01 &&
                         audioControlDescriptorsLogged < 64
@@ -472,10 +655,40 @@ internal class UsbNativePlaybackSession private constructor(
                         ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
                         Log.i("FloweryUsbNative", "USB_AC_DESCRIPTOR offset=$descriptorOffset bytes=$descriptorHex")
                         audioControlDescriptorsLogged++
+                    } else if (descriptorType == 0x24 &&
+                        descriptorInterfaceClass == 0x01 && descriptorInterfaceSubclass == 0x02 &&
+                        audioStreamingDescriptorsLogged < 64
+                    ) {
+                        val descriptorHex = rawDescriptors.copyOfRange(
+                            descriptorOffset, descriptorOffset + descriptorLength
+                        ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                        Log.i("FloweryUsbNative", "USB_AS_DESCRIPTOR offset=$descriptorOffset bytes=$descriptorHex")
+                        audioStreamingDescriptorsLogged++
+                    } else if (descriptorType == 0x05 &&
+                        descriptorInterfaceClass == 0x01 &&
+                        audioEndpointDescriptorsLogged < 64
+                    ) {
+                        val descriptorHex = rawDescriptors.copyOfRange(
+                            descriptorOffset, descriptorOffset + descriptorLength
+                        ).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                        Log.i("FloweryUsbNative", "USB_AUDIO_ENDPOINT offset=$descriptorOffset bytes=$descriptorHex")
+                        audioEndpointDescriptorsLogged++
                     }
                     descriptorOffset += descriptorLength
                 }
-                Log.i("FloweryUsbNative", "USB_AC_DESCRIPTOR_SUMMARY count=$audioControlDescriptorsLogged rawBytes=${rawDescriptors.size}")
+                Log.i(
+                    "FloweryUsbNative",
+                    "USB_DESCRIPTOR_SUMMARY rawBytes=${rawDescriptors.size} " +
+                        "audioInterfaces=$audioInterfaceDescriptorsLogged " +
+                        "ac=$audioControlDescriptorsLogged " +
+                        "as=$audioStreamingDescriptorsLogged " +
+                        "endpoints=$audioEndpointDescriptorsLogged"
+                )
+                // Bounded config dump for offline reconstruction when the parser accepts no alternates.
+                if (rawDescriptors.size in 1..2048) {
+                    val configHex = rawDescriptors.joinToString("") { "%02X".format(it.toInt() and 0xff) }
+                    Log.i("FloweryUsbNative", "USB_CONFIG_DESCRIPTOR_HEX bytes=${rawDescriptors.size} hex=$configHex")
+                }
                 val volumeControl = UsbAudioVolumeDescriptorParser.parse(rawDescriptors)
                 Log.i(
                     "FloweryUsbNative",
@@ -497,11 +710,71 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 if (!compatibilityJson.optBoolean("ok")) {
-                    probe.close()
-                    lastError = IllegalStateException(
-                        compatibilityJson.optString("error", "No compatible DAC output tuple")
+                    val rejectError = compatibilityJson.optString("error", "No compatible DAC output tuple")
+                    val parsedFormatCount = compatibilityJson.optInt("parsed_format_count", -1)
+                    val warningArray = compatibilityJson.optJSONArray("warnings")
+                    val warningCount = warningArray?.length() ?: 0
+                    Log.w(
+                        "FloweryUsbNative",
+                        "USB_COMPATIBILITY_REJECTED device=${device.deviceName} error=$rejectError " +
+                            "parsedFormatCount=$parsedFormatCount warningCount=$warningCount " +
+                            "sourceRate=$sampleRate channels=$channels sourceBits=$sourceBits sourceFormat=$sourceDataFormat"
                     )
-                    Log.w("FloweryUsbNative", "USB_COMPATIBILITY_REJECTED device=${device.deviceName} error=${lastError?.message}")
+                    if (warningArray != null) {
+                        for (warningIndex in 0 until warningArray.length()) {
+                            Log.w(
+                                "FloweryUsbNative",
+                                "USB_PARSE_WARNING device=${device.deviceName} index=$warningIndex " +
+                                    "message=${warningArray.optString(warningIndex)}"
+                            )
+                        }
+                    }
+                    try {
+                        val parseJson = JSONObject(NativeAudio.nativeParseUsbAudioDescriptors(rawDescriptors))
+                        val formats = parseJson.optJSONArray("formats")
+                        val formatCount = formats?.length() ?: 0
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_PARSE_SUMMARY device=${device.deviceName} uacVersion=${parseJson.optString("uac_version", "none")} " +
+                                "formatCount=$formatCount"
+                        )
+                        if (formats != null) {
+                            for (formatIndex in 0 until formats.length()) {
+                                val format = formats.optJSONObject(formatIndex) ?: continue
+                                Log.w(
+                                    "FloweryUsbNative",
+                                    "USB_PARSE_FORMAT index=$formatIndex " +
+                                        "iface=${format.optInt("interface_number")} " +
+                                        "alt=${format.optInt("alternate_setting")} " +
+                                        "protocol=${format.optInt("protocol")} " +
+                                        "channels=${format.opt("channels")} " +
+                                        "bits=${format.opt("bit_resolution")} " +
+                                        "subslot=${format.opt("subslot_bytes")} " +
+                                        "sync=${format.opt("synchronization_type")} " +
+                                        "endpoint=${format.opt("endpoint_address")} " +
+                                        "feedback=${format.opt("feedback_endpoint_address")} " +
+                                        "rates=${format.optJSONArray("sample_rates")}"
+                                )
+                            }
+                        }
+                        val parseWarnings = parseJson.optJSONArray("warnings")
+                        if (parseWarnings != null) {
+                            for (warningIndex in 0 until parseWarnings.length()) {
+                                Log.w(
+                                    "FloweryUsbNative",
+                                    "USB_PARSE_WARNING device=${device.deviceName} source=parse index=$warningIndex " +
+                                        "message=${parseWarnings.optString(warningIndex)}"
+                                )
+                            }
+                        }
+                    } catch (parseError: Throwable) {
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_PARSE_SUMMARY_FAILED device=${device.deviceName} error=${parseError.message}"
+                        )
+                    }
+                    probe.close()
+                    lastError = IllegalStateException(rejectError)
                     continue
                 }
                 val outputRate = compatibilityJson.optInt("output_sample_rate", -1)
@@ -571,7 +844,10 @@ internal class UsbNativePlaybackSession private constructor(
                 }
                 val feedbackEndpoint = plan.optInt("feedback_endpoint_address", 0)
                 val feedbackPacket = plan.optInt("feedback_max_packet_size", 0)
+                val feedbackInterval = plan.optInt("feedback_interval", 0)
                 val synchronizationType = plan.optInt("synchronization_type", -1)
+                val usesImplicitFeedback = plan.optBoolean("uses_implicit_feedback")
+                    || (synchronizationType == 1 && feedbackEndpoint == 0)
                 val synchronizationName = when (synchronizationType) {
                     1 -> "asynchronous"
                     2 -> "adaptive"
@@ -579,6 +855,8 @@ internal class UsbNativePlaybackSession private constructor(
                     else -> "unknown"
                 }
                 val isUac2 = plan.optBoolean("requires_uac2_clock_negotiation")
+                val uac1SampleRateControlAdvertised =
+                    plan.optBoolean("requires_uac1_sample_rate_control")
                 val clockControlInterface = if (isUac2) plan.optInt("uac2_control_interface_number", -1) else -1
                 val clockSourceEntity = if (isUac2) plan.optInt("uac2_clock_source_entity_id", -1) else -1
                 val clockControls = if (isUac2) plan.optInt("uac2_clock_controls", -1) else -1
@@ -647,20 +925,43 @@ internal class UsbNativePlaybackSession private constructor(
                         clockPaths.isEmpty() ||
                         invalidClockPaths
                     )
-                Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
+                Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
                 if (interfaceNumber !in 0..255 || alternate !in 1..255 ||
                     endpoint !in 1..127 || packet <= 0 || interval !in 1..16 ||
                     subslot !in 1..4 || bits != outputBits || subslot != outputSubslot ||
                     planDataFormat != expectedDataFormat ||
-                    (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4)) ||
+                    (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4 || (if (isUac2) feedbackInterval !in 1..16 else feedbackInterval !in 1..9))) ||
+                    (feedbackEndpoint == 0 && (feedbackPacket != 0 || feedbackInterval != 0)) ||
                     invalidUac2ClockPlan
                 ) {
                     lastError = IllegalStateException("Native USB planner returned invalid endpoint parameters")
                     continue
                 }
 
+                val currentDevice = currentConnectedUsbDevice(manager, device)
+                if (currentDevice == null || !manager.hasPermission(currentDevice)) {
+                    lastError = IllegalStateException("USB device detached or permission expired before native session open")
+                    Log.w("FloweryUsbNative", "USB_SESSION_OPEN_ABORTED reason=device-stale original=${device.deviceName}")
+                    continue
+                }
+                val descriptorProbe = manager.openDevice(currentDevice)
+                if (descriptorProbe == null) {
+                    lastError = IllegalStateException("Unable to re-open USB device for descriptor revalidation")
+                    continue
+                }
+                val currentDescriptors = try {
+                    descriptorProbe.rawDescriptors.copyOf()
+                } finally {
+                    descriptorProbe.close()
+                }
+                if (!rawDescriptors.contentEquals(currentDescriptors)) {
+                    lastError = IllegalStateException("USB descriptors changed after planning; refusing to open a session with a stale playback plan")
+                    Log.w("FloweryUsbNative", "USB_SESSION_OPEN_ABORTED reason=descriptor-snapshot-changed device=${currentDevice.deviceName}")
+                    continue
+                }
+                Log.i("FloweryUsbNative", "USB_DESCRIPTOR_REVALIDATED device=${currentDevice.deviceName} bytes=${currentDescriptors.size}")
                 val opened = UsbLibusbSession.open(
-                    manager, device, interfaceNumber, alternate
+                    manager, currentDevice, interfaceNumber, alternate
                 )
                 val native = opened.getOrNull()
                 if (native == null) {
@@ -669,10 +970,21 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=${native.busSpeed()} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
+                val rateAuthority = compatibilityJson.optString("rate_authority").ifBlank {
+                    when {
+                        isUac2 -> "provisional_uac2_clock"
+                        plan.optJSONArray("sample_rates")?.length()?.let { it > 0 } == true -> "descriptor_discrete"
+                        else -> "descriptor_fixed"
+                    }
+                }
                 return Result.success(
                     UsbNativePlaybackSession(
                         native, decoderHandle, outputRate, endpoint, packet,
-                        interval, channels, bits, subslot, outputDataFormat, feedbackEndpoint, feedbackPacket,
+                        interval, channels, bits, subslot, outputDataFormat, feedbackEndpoint, feedbackPacket, feedbackInterval,
+                        if (feedbackEndpoint == 0) 0 else if (isUac2) 2 else 1,
+                        synchronizationType,
+                        usesImplicitFeedback,
+                        uac1SampleRateControlAdvertised,
                         if (isUac2) clockControlInterface else null,
                         if (isUac2) clockSourceEntity else null,
                         if (isUac2) clockControls else null,
@@ -684,10 +996,13 @@ internal class UsbNativePlaybackSession private constructor(
                         if (isUac2) clockMultiplierControls else null,
                         clockPaths,
                         volumeControl,
+                        interfaceNumber,
+                        alternate,
                         compatibilityJson.optBoolean("requires_resampling"),
                         compatibilityJson.optBoolean("requires_bit_depth_conversion"),
                         compatibilityJson.optBoolean("requires_sample_format_conversion"),
-                        compatibilityJson.optString("bit_perfect") == "candidate"
+                        compatibilityJson.optString("bit_perfect") == "candidate",
+                        rateAuthority
                     )
                 )
             }
