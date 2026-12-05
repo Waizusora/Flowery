@@ -1428,6 +1428,7 @@ mod tests {
         assert!(parsed.warnings.iter().any(|warning| warning.contains("Truncated endpoint")));
     }
 
+    #[test]
     fn rejects_truncated_uac2_audio_streaming_format_descriptors() {
         let cases = [
             vec![12, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3],
