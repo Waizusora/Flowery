@@ -138,7 +138,7 @@ object LrcParser {
         return result.sortedBy { it.timeMs }
     }
 
-    private fun parseTtmlTime(value: String, frameRate: Double): Long? {
+    private fun parseTtmlTime(value: String, frameRate: Double, tickRate: Double): Long? {
         val input = value.trim()
         ttmlClock.matchEntire(input)?.let { match ->
             val hours = match.groupValues[1].toLongOrNull() ?: 0L
@@ -166,7 +166,7 @@ object LrcParser {
             "s" -> amount * 1_000.0
             "ms" -> amount
             "f" -> amount * 1_000.0 / frameRate
-            "t" -> amount // TTML tick rate defaults to 1 tick per second only when declared below.
+            "t" -> amount * 1_000.0 / tickRate
             else -> return null
         }
         return milliseconds.takeIf { it.isFinite() && it >= 0.0 && it <= Long.MAX_VALUE }?.toLong()
@@ -232,9 +232,9 @@ object LrcParser {
             var implicitCursor = 0L
             paragraphs.mapNotNull { paragraph ->
                 val beginText = paragraph.getAttribute("begin")
-                val begin = if (beginText.isNotBlank()) parseTtmlTime(beginText, frameRate) else implicitCursor
+                val begin = if (beginText.isNotBlank()) parseTtmlTime(beginText, frameRate, tickRate) else implicitCursor
                 val duration = paragraph.getAttribute("dur").takeIf { it.isNotBlank() }
-                    ?.let { parseTtmlTime(it, frameRate) }
+                    ?.let { parseTtmlTime(it, frameRate, tickRate) }
                 val end = paragraph.getAttribute("end").takeIf { it.isNotBlank() }
                     ?.let { parseTtmlTime(it, frameRate) }
                 val text = ttmlText(paragraph)
