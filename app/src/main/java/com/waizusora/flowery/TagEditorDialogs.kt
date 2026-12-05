@@ -97,6 +97,7 @@ internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferen
 @androidx.compose.runtime.Composable
 internal fun TagEditorDialog(
     tag: AudioTag,
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (AudioTag) -> Unit,
     onAddArtwork: (Uri, (ByteArray?, String?, String?) -> Unit) -> Unit,
@@ -239,8 +240,9 @@ internal fun TagEditorDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
                     TextButton(
+                        enabled = !isSaving,
                         onClick = {
                             if (!tag.writable) {
                                 showReadOnlyTagDialog = true
@@ -251,7 +253,7 @@ internal fun TagEditorDialog(
                                 pictureBase64 = pictureBase64, pictureMime = pictureMime
                             ))
                         }
-                    ) { Text("Save") }
+                    ) { Text(if (isSaving) "Saving…" else "Save") }
                 }
             }
         }
