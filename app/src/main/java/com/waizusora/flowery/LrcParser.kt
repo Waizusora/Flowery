@@ -1,6 +1,11 @@
 package com.waizusora.flowery
 
 import org.json.JSONArray
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
+import java.io.StringReader
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
 
 data class LyricWord(val timeMs: Long, val text: String)
 data class LyricLine(
@@ -20,7 +25,7 @@ object LrcParser {
     fun parseLyricsFile(content: String): List<LyricLine> =
         parseEncoded(NativeAudio.nativeParseLyricsFile(content))
 
-    /** Normalize timed subtitle formats into the same model used by the LRC renderer. */
+    /** Normalize supported downloaded subtitle formats into the renderer's lyric model. */
     fun parseDownloaded(content: String, extension: String): List<LyricLine> =
         when (extension.lowercase().removePrefix(".")) {
             "txt" -> parsePlain(content)
@@ -28,16 +33,24 @@ object LrcParser {
             "lrc" -> parse(content).ifEmpty { parsePlain(content) }
             "srt", "vtt" -> parseSubtitle(content)
             "ass", "ssa" -> parseAss(content)
+            "ttml", "dfxp", "xml" -> parseTtml(content)
+            "sami", "smi" -> parseSami(content)
             else -> parse(content).ifEmpty { parsePlain(content) }
         }
 
     private val subtitleTimestamp =
         Regex("""(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})""")
     private val assTimestamp =
-        Regex("""(\d{1,2}):(\d{2}):(\d{2})[.](\d{1,2})""")
+        Regex("""(\d{1,2}):(\d{2}):(\d{2})[.](\d{1,3})""")
+    private val ttmlClock =
+        Regex("""^(?:(\d{2,}):)?(\d{2}):(\d{2})(?:\.(\d+))?$""")
+    private val ttmlFrames =
+        Regex("""^(?:(\d{2,}):)?(\d{2}):(\d{2}):(\d+)(?:\.(\d+))?$""")
+    private val ttmlOffset =
+        Regex("""^(\d+(?:\.\d+)?)(h|m|s|ms|f|t)$""", RegexOption.IGNORE_CASE)
 
     private fun timestampMs(value: String, pattern: Regex): Long? {
-        val match = pattern.find(value) ?: return null
+        val match = pattern.find(value.trim()) ?: return null
         val hours = match.groupValues[1].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
         val minutes = match.groupValues[2].toLongOrNull() ?: return null
         val seconds = match.groupValues[3].toLongOrNull() ?: return null
@@ -52,21 +65,32 @@ object LrcParser {
         return hours * 3_600_000L + minutes * 60_000L + seconds * 1_000L + milliseconds
     }
 
-    private fun cleanSubtitleText(value: String): String =
-        value.replace(Regex("""<[^>]*>"""), "")
+    private fun decodeEntities(value: String): String {
+        val named = value
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
+            .replace("&apos;", "'")
             .replace("&#39;", "'")
+        return Regex("""&#(?:x([0-9a-fA-F]+)|(\d+));""").replace(named) { match ->
+            val codePoint = match.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull(16)
+                ?: match.groupValues[2].toIntOrNull()
+            codePoint?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) }
+                ?: match.value
+        }
+    }
+
+    private fun cleanSubtitleText(value: String): String =
+        decodeEntities(value.replace(Regex("""(?i)<br\s*/?>"""), "\n")
+            .replace(Regex("""<[^>]*>"""), ""))
             .trim()
 
     private fun parseSubtitle(content: String): List<LyricLine> {
         val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val result = mutableListOf<LyricLine>()
-        val blocks = normalized.split(Regex("""\n\s*\n"""))
-        for (block in blocks) {
+        for (block in normalized.split(Regex("""\n\s*\n"""))) {
             val lines = block.lines()
             val timingIndex = lines.indexOfFirst { "-->" in it }
             if (timingIndex < 0) continue
@@ -82,18 +106,162 @@ object LrcParser {
 
     private fun parseAss(content: String): List<LyricLine> {
         val result = mutableListOf<LyricLine>()
+        var eventFields: List<String>? = null
+        var inEvents = false
         for (rawLine in content.removePrefix("\uFEFF").lineSequence()) {
             val line = rawLine.trim()
+            if (line.startsWith("[") && line.endsWith("]")) {
+                inEvents = line.equals("[Events]", ignoreCase = true)
+                continue
+            }
+            if (!inEvents) continue
+            if (line.startsWith("Format:", ignoreCase = true)) {
+                eventFields = line.substringAfter(':').split(',').map { it.trim().lowercase() }
+                continue
+            }
             if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
-            // ASS Dialogue has nine comma-separated metadata fields followed by free text.
-            val fields = line.substringAfter(':').trim().split(',', limit = 10)
-            if (fields.size != 10) continue
-            val start = timestampMs(fields[1].trim(), assTimestamp) ?: continue
-            val lyric = fields[9]
+            val format = eventFields ?: continue
+            val startIndex = format.indexOf("start")
+            val textIndex = format.indexOf("text")
+            if (startIndex < 0 || textIndex < 0 || textIndex != format.lastIndex) continue
+            val fields = line.substringAfter(':').trim().split(',', limit = format.size)
+            if (fields.size != format.size) continue
+            val start = timestampMs(fields[startIndex].trim(), assTimestamp) ?: continue
+            val lyric = fields[textIndex]
                 .replace(Regex("""\{[^}]*}"""), "")
                 .replace(Regex("""\\[Nn]"""), "\n")
                 .replace("""\\h""", " ")
+                .replace("""\\[{}]""", "")
                 .trim()
+            if (lyric.isNotEmpty()) result += LyricLine(start, lyric, synchronized = true)
+        }
+        return result.sortedBy { it.timeMs }
+    }
+
+    private fun parseTtmlTime(value: String, frameRate: Double): Long? {
+        val input = value.trim()
+        ttmlClock.matchEntire(input)?.let { match ->
+            val hours = match.groupValues[1].toLongOrNull() ?: 0L
+            val minutes = match.groupValues[2].toLongOrNull() ?: return null
+            val seconds = match.groupValues[3].toLongOrNull() ?: return null
+            if (minutes > 59 || seconds > 59) return null
+            val fraction = match.groupValues[4].takeIf { it.isNotEmpty() }?.toDoubleOrNull() ?: 0.0
+            return ((hours * 3600L + minutes * 60L + seconds) * 1000.0 + fraction * 1000.0).toLong()
+        }
+        ttmlFrames.matchEntire(input)?.let { match ->
+            val hours = match.groupValues[1].toLongOrNull() ?: 0L
+            val minutes = match.groupValues[2].toLongOrNull() ?: return null
+            val seconds = match.groupValues[3].toLongOrNull() ?: return null
+            val frames = match.groupValues[4].toLongOrNull() ?: return null
+            val subframes = match.groupValues[5].toLongOrNull() ?: 0L
+            if (minutes > 59 || seconds > 59 || frameRate <= 0.0) return null
+            val base = (hours * 3600L + minutes * 60L + seconds) * 1000.0
+            return (base + (frames + subframes / 100.0) * 1000.0 / frameRate).toLong()
+        }
+        val offset = ttmlOffset.matchEntire(input) ?: return null
+        val amount = offset.groupValues[1].toDoubleOrNull() ?: return null
+        val milliseconds = when (offset.groupValues[2].lowercase()) {
+            "h" -> amount * 3_600_000.0
+            "m" -> amount * 60_000.0
+            "s" -> amount * 1_000.0
+            "ms" -> amount
+            "f" -> amount * 1_000.0 / frameRate
+            "t" -> amount // TTML tick rate defaults to 1 tick per second only when declared below.
+            else -> return null
+        }
+        return milliseconds.takeIf { it.isFinite() && it >= 0.0 && it <= Long.MAX_VALUE }?.toLong()
+    }
+
+    private fun ttmlText(node: Node): String = buildString {
+        fun appendNode(current: Node) {
+            when (current.nodeType) {
+                Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> append(current.nodeValue.orEmpty())
+                Node.ELEMENT_NODE -> {
+                    if (current.localName.equals("br", ignoreCase = true) ||
+                        current.nodeName.substringAfter(':').equals("br", ignoreCase = true)
+                    ) {
+                        append('\n')
+                    } else {
+                        val child = current.firstChild
+                        var cursor = child
+                        while (cursor != null) {
+                            appendNode(cursor)
+                            cursor = cursor.nextSibling
+                        }
+                    }
+                }
+            }
+        }
+        var child = node.firstChild
+        while (child != null) {
+            appendNode(child)
+            child = child.nextSibling
+        }
+    }.replace(Regex("""[\t ]+"""), " ").trim()
+
+    private fun parseTtml(content: String): List<LyricLine> {
+        if (content.isBlank()) return emptyList()
+        return runCatching {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+            }
+            val document = factory.newDocumentBuilder().parse(InputSource(StringReader(content.removePrefix("\uFEFF"))))
+            val root = document.documentElement
+            val frameRate = root.getAttribute("ttp:frameRate").toDoubleOrNull()
+                ?: root.getAttribute("frameRate").toDoubleOrNull() ?: 30.0
+            val tickRate = root.getAttribute("ttp:tickRate").toDoubleOrNull()
+                ?: root.getAttribute("tickRate").toDoubleOrNull() ?: 1.0
+            val paragraphs = mutableListOf<org.w3c.dom.Element>()
+            fun collect(node: Node) {
+                if (node.nodeType == Node.ELEMENT_NODE &&
+                    (node.localName.equals("p", true) || node.nodeName.substringAfter(':').equals("p", true))
+                ) paragraphs += node as org.w3c.dom.Element
+                var child = node.firstChild
+                while (child != null) {
+                    collect(child)
+                    child = child.nextSibling
+                }
+            }
+            collect(root)
+            var implicitCursor = 0L
+            paragraphs.mapNotNull { paragraph ->
+                val beginText = paragraph.getAttribute("begin")
+                val begin = if (beginText.isNotBlank()) parseTtmlTime(beginText, frameRate) else implicitCursor
+                val duration = paragraph.getAttribute("dur").takeIf { it.isNotBlank() }
+                    ?.let { parseTtmlTime(it, frameRate) }
+                val end = paragraph.getAttribute("end").takeIf { it.isNotBlank() }
+                    ?.let { parseTtmlTime(it, frameRate) }
+                val text = ttmlText(paragraph)
+                if (duration != null) implicitCursor = begin + duration
+                else if (end != null) implicitCursor = end
+                if (text.isBlank()) null else LyricLine(begin, text, synchronized = true)
+            }.sortedBy { it.timeMs }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseSami(content: String): List<LyricLine> {
+        val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+        val syncTags = Regex("""(?is)<sync\b([^>]*)>""").findAll(normalized).toList()
+        val result = mutableListOf<LyricLine>()
+        for (index in syncTags.indices) {
+            val tag = syncTags[index]
+            val attributes = tag.groupValues[1]
+            val startText = Regex("""(?i)\bstart\s*=\s*["']?(\d+)""")
+                .find(attributes)?.groupValues?.get(1) ?: continue
+            val start = startText.toLongOrNull()?.takeIf { it >= 0L } ?: continue
+            val blockEnd = syncTags.getOrNull(index + 1)?.range?.first ?: normalized.length
+            val block = normalized.substring(tag.range.last + 1, blockEnd)
+            val paragraphs = Regex("""(?is)<p\b[^>]*>(.*?)(?=<p\b|$)""")
+                .findAll(block).map { cleanSubtitleText(it.groupValues[1]) }
+                .filter { it.isNotBlank() && !it.replace("\u00a0", " ").isBlank() }
+                .toList()
+            val lyric = paragraphs.joinToString("\n").trim()
             if (lyric.isNotEmpty()) result += LyricLine(start, lyric, synchronized = true)
         }
         return result.sortedBy { it.timeMs }
