@@ -456,7 +456,7 @@ class MainActivity : ComponentActivity() {
                 usbVolumeMinDb = usbVolumeMinDb,
                 usbVolumeMaxDb = usbVolumeMaxDb,
                 usbVolumeResolutionDb = usbVolumeResolutionDb,
-                onAddFolder = { folderPicker.launch(null) },
+                onAddFolder = { if (!libraryScanActive) folderPicker.launch(null) },
                 onRequestNotificationPermission = {
                     if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 },
@@ -623,6 +623,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun removeFolder(folder: LibraryFolder) {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_FOLDER_REMOVE_IGNORED reason=scan_in_progress")
+            return
+        }
         folders.remove(folder)
         runCatching {
             val uri = Uri.parse(folder.uri)
@@ -639,6 +643,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleFolder(folder: LibraryFolder, enabled: Boolean) {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_FOLDER_TOGGLE_IGNORED reason=scan_in_progress")
+            return
+        }
         val index = folders.indexOf(folder)
         if (index >= 0) folders[index] = folder.copy(enabled = enabled)
         persistFolders()
