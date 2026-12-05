@@ -234,7 +234,7 @@ internal fun FoldersDestination(
                             modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                         )
                     }
-                    if (selectedTrack.uri == item.uri &&
+                    if (selectedTrack?.uri == item.uri &&
                         selectedTrack.cueStartMs == item.cueStartMs
                     ) {
                         Icon(
@@ -365,7 +365,7 @@ internal fun FoldersDestination(
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
-                if (selectedTrack.uri == track.uri &&
+                if (selectedTrack?.uri == track.uri &&
                     selectedTrack.cueStartMs == null &&
                     selectedTrack.playlistName == null
                 ) {
