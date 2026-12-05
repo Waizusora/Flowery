@@ -255,8 +255,11 @@ class MainActivity : ComponentActivity() {
     private var usbVolumeResolutionDb by mutableStateOf(Float.NaN)
     private val io = Executors.newSingleThreadExecutor()
     private val metadataIo = Executors.newFixedThreadPool(2)
+    private val lyricsIo = Executors.newSingleThreadExecutor()
     private var playbackMetadataGeneration = 0L
     private var inspectionGeneration = 0L
+    private var tagEditorGeneration = 0L
+    private var tagEditorLoadingKey: String? = null
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
@@ -343,6 +346,7 @@ class MainActivity : ComponentActivity() {
                 selectedTrack = nextTrack
                 val generation = ++playbackMetadataGeneration
                 inspectionGeneration++
+                invalidateTagEditorLoad()
                 infoTag = null
                 editingTag = null
                 playbackDurationMs = 0L
@@ -351,19 +355,29 @@ class MainActivity : ComponentActivity() {
                 metadataIo.execute {
                     val startedAt = System.nanoTime()
                     val tag = runCatching { readTag(nextTrack) }.getOrNull()
-                    val parsed = runCatching { readTrackLyrics(nextTrack, tag) }.getOrDefault(emptyList())
                     val durationMs = resolveTrackDurationMs(nextTrack, tag)
-                    Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null} lyrics=${parsed.size}")
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null}")
                     runOnUiThread {
                         if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, nextTrack)) return@runOnUiThread
                         currentTag = tag
-                        lyrics = parsed
                         if (playbackDurationMs <= 0L) playbackDurationMs = durationMs
                         sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
                             val virtualTitle = nextTrack.cuePlaylist != null || nextTrack.playlistName != null
                             putExtra(PlaybackService.EXTRA_TITLE,
                                 if (virtualTitle) nextTrack.title else tag?.title?.ifBlank { nextTrack.title } ?: nextTrack.title)
                             putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                        }
+                    }
+                    lyricsIo.execute {
+                        val lyricStartedAt = System.nanoTime()
+                        val parsed = runCatching { readTrackLyrics(nextTrack, tag) }.getOrDefault(emptyList())
+                        Log.i("FloweryDiagnostics", "TRACK_LYRICS_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - lyricStartedAt) / 1_000_000L} lines=${parsed.size}")
+                        runOnUiThread {
+                            if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, nextTrack)) {
+                                lyrics = parsed
+                            } else {
+                                Log.i("FloweryDiagnostics", "TRACK_LYRICS_DISCARDED source=service_track generation=$generation currentGeneration=$playbackMetadataGeneration")
+                            }
                         }
                     }
                 }
@@ -539,7 +553,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         playbackMetadataGeneration++
         inspectionGeneration++
+        invalidateTagEditorLoad()
         metadataIo.shutdownNow()
+        lyricsIo.shutdownNow()
         io.shutdownNow()
         super.onDestroy()
     }
@@ -739,17 +755,23 @@ class MainActivity : ComponentActivity() {
         val generation = ++playbackMetadataGeneration
         metadataIo.execute {
             val tag = runCatching { readTag(track) }.getOrNull()
-            val parsedLyrics = readTrackLyrics(track, tag)
             val durationMs = resolveTrackDurationMs(track, tag)
             runOnUiThread {
                 if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
                     currentTag = tag
-                    lyrics = parsedLyrics
                     playbackDurationMs = durationMs
                     nowPlayingTitle = tag?.title?.takeIf { it.isNotBlank() }
                         ?: track.title.ifBlank { "Unknown track" }
                     nowPlayingArtist = tag?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
                     if (!hasPlaybackSession) status = "Ready to resume · $nowPlayingTitle"
+                }
+            }
+            lyricsIo.execute {
+                val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+                runOnUiThread {
+                    if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
+                        lyrics = parsedLyrics
+                    }
                 }
             }
         }
@@ -854,6 +876,7 @@ class MainActivity : ComponentActivity() {
 
         val generation = ++playbackMetadataGeneration
         inspectionGeneration++
+        invalidateTagEditorLoad()
         selectedTrack = track
         persistLastPlayedTrack(track)
         hasPlaybackSession = false
@@ -892,22 +915,17 @@ class MainActivity : ComponentActivity() {
             val tag = runCatching { readTag(track) }.getOrNull()
             val tagElapsedMs = (System.nanoTime() - tagStartedAt) / 1_000_000L
             Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_tag elapsedMs=$tagElapsedMs available=${tag != null}")
-            val lyricsStartedAt = System.nanoTime()
-            val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
-            val lyricsElapsedMs = (System.nanoTime() - lyricsStartedAt) / 1_000_000L
-            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_lyrics elapsedMs=$lyricsElapsedMs lines=${parsedLyrics.size}")
             val durationStartedAt = System.nanoTime()
             val durationMs = resolveTrackDurationMs(track, tag)
             val durationElapsedMs = (System.nanoTime() - durationStartedAt) / 1_000_000L
             Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=resolve_duration elapsedMs=$durationElapsedMs durationMs=$durationMs")
-            Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=selection generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null} lyrics=${parsedLyrics.size}")
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=selection generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null}")
             runOnUiThread {
                 if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, track)) {
                     Log.i("FloweryDiagnostics", "TRACK_METADATA_DISCARDED generation=$generation currentGeneration=$playbackMetadataGeneration")
                     return@runOnUiThread
                 }
                 currentTag = tag
-                lyrics = parsedLyrics
                 playbackDurationMs = durationMs
                 status = if (tag == null) "Tags unavailable · playback continues" else "Playing · metadata loaded"
                 sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
@@ -915,6 +933,19 @@ class MainActivity : ComponentActivity() {
                     putExtra(PlaybackService.EXTRA_TITLE,
                         if (virtualTitle) track.title else tag?.title?.ifBlank { track.title } ?: track.title)
                     putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                }
+            }
+            lyricsIo.execute {
+                val lyricsStartedAt = System.nanoTime()
+                val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+                val lyricsElapsedMs = (System.nanoTime() - lyricsStartedAt) / 1_000_000L
+                Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_lyrics elapsedMs=$lyricsElapsedMs lines=${parsedLyrics.size}")
+                runOnUiThread {
+                    if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
+                        lyrics = parsedLyrics
+                    } else {
+                        Log.i("FloweryDiagnostics", "TRACK_LYRICS_DISCARDED source=selection generation=$generation currentGeneration=$playbackMetadataGeneration")
+                    }
                 }
             }
         }
@@ -947,6 +978,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun tagEditorSelectionKey(track: AudioTrackItem): String =
+        listOf(
+            track.uri.toString(),
+            track.cueStartMs ?: 0L,
+            track.cuePlaylist.orEmpty(),
+            track.playlistName.orEmpty(),
+            track.playlistOrder ?: -1
+        ).joinToString("\u0000")
+
+    private fun invalidateTagEditorLoad() {
+        tagEditorGeneration++
+        tagEditorLoadingKey = null
+    }
+
     private fun openTagEditor() {
         val track = selectedTrack ?: run {
             status = "Select a track before editing tags"
@@ -960,7 +1005,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val generation = ++inspectionGeneration
+        val selectionKey = tagEditorSelectionKey(track)
+        if (tagEditorLoadingKey == selectionKey) {
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_DEDUPLICATED uri=${track.uri}")
+            return
+        }
+        val generation = ++tagEditorGeneration
+        tagEditorLoadingKey = selectionKey
         status = "Loading metadata for Tag Editor…"
         Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_START generation=$generation uri=${track.uri}")
         metadataIo.execute {
@@ -968,10 +1019,11 @@ class MainActivity : ComponentActivity() {
             val result = runCatching { readTag(track) }
             Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_FINISH generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} success=${result.isSuccess}")
             runOnUiThread {
-                if (generation != inspectionGeneration || !sameTrackSelection(selectedTrack, track)) {
+                if (generation != tagEditorGeneration || !sameTrackSelection(selectedTrack, track)) {
                     Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_DISCARDED generation=$generation")
                     return@runOnUiThread
                 }
+                tagEditorLoadingKey = null
                 result.onSuccess { tag ->
                     currentTag = tag
                     if (tag.writable) editingTag = tag else infoTag = tag
