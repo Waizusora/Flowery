@@ -690,7 +690,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("libc", "0.2.x · Android native system bindings · MIT OR Apache-2.0\nCopyright: The Rust Project Developers", color, muted)
             Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0\nCopyright attribution: Matthias Geier and rtrb contributors", color, muted)
             Detail("libusb1-sys", "0.7.x · Rust USB bindings · MIT\nCopyright: 2015 David Cuddeback; 2019 Ilya Averyanov", color, muted)
-            Detail("libusb (vendored)", "Bundled native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors; upstream notices must be retained", color, muted)
+            Detail("libusb", "1.0.27 · shared native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors\nSource: https://github.com/libusb/libusb/releases/tag/v1.0.27\nLicense text: LICENSES/LGPL-2.1.txt", color, muted)
             Detail("ureq", "2.12.x · HTTPS client for lyrics lookup · MIT OR Apache-2.0\nCopyright attribution: Sean McArthur and ureq contributors", color, muted)
             Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0\nCopyright attribution: Servo Project Developers and contributors", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
