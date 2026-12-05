@@ -689,6 +689,7 @@ class MainActivity : ComponentActivity() {
             Log.e("FloweryDiagnostics", "LIBRARY_SCAN_FAILED generation=$generation operation=$operation elapsedMs=$elapsedMs errorType=${error.javaClass.simpleName} message=${error.message}", error)
         }
         libraryScanActive = false
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_STATE_COMMITTED generation=$generation active=$libraryScanActive status=${libraryScanStatus}")
     }
 
     private fun scanLibrary() {
