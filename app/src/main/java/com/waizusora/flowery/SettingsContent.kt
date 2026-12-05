@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.hardware.usb.UsbManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -63,6 +64,10 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     usbVolumeMinDb: Float,
     usbVolumeMaxDb: Float,
     usbVolumeResolutionDb: Float) {
+    LaunchedEffect(libraryScanActive, libraryScanStatus) {
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_UI_STATE active=$libraryScanActive status=$libraryScanStatus")
+    }
+
     val context = LocalContext.current
     val replayGainInitial = remember(context) { ReplayGainPreferences.read(context) }
     var replayGainMode by remember(context) { mutableStateOf(replayGainInitial.mode) }
