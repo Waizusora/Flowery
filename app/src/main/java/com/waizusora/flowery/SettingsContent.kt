@@ -545,6 +545,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = addFolder,
+                    enabled = !libraryScanActive,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(28.dp)
@@ -611,7 +612,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text("Included in library", color = muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { removeFolder(folder) }) {
+                    IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
                         Icon(Icons.Default.Close, "Remove folder from Flowery", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(25.dp))
                     }
