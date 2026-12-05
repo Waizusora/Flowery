@@ -8,6 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 #[cfg(target_os = "android")]
 use crate::write_text_to_java;
+#[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(target_os = "android")]
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
@@ -194,6 +195,7 @@ pub(super) struct StreamDecoder {
     time_base: Option<symphonia::core::units::TimeBase>,
     discard_source_frames: u64,
     consecutive_decode_errors: u32,
+    #[cfg(target_os = "android")]
     replay_gain_metadata: crate::replay_gain::ReplayGainMetadata,
 }
 
@@ -209,6 +211,7 @@ fn apply_stream_replay_gain(
     crate::pcm_format::apply_replay_gain(samples, plan.linear_gain)
 }
 
+#[cfg(target_os = "android")]
 fn read_replay_gain_metadata(fd: i32) -> crate::replay_gain::ReplayGainMetadata {
     let duplicate = unsafe { libc::dup(fd) };
     if duplicate < 0 {
@@ -244,6 +247,7 @@ fn gapless_format_options() -> FormatOptions {
 
 impl StreamDecoder {
     fn new(fd: i32, extension: &str) -> Result<Self,String> {
+        #[cfg(target_os = "android")]
         let replay_gain_metadata = read_replay_gain_metadata(fd);
         let duplicate = unsafe { libc::dup(fd) };
         if duplicate < 0 { return Err("Unable to duplicate the selected document descriptor".into()); }
@@ -331,6 +335,7 @@ impl StreamDecoder {
             usb_pending: None, eof: false,
             duration_ms, time_base, discard_source_frames: 0,
             consecutive_decode_errors: 0,
+            #[cfg(target_os = "android")]
             replay_gain_metadata,
         })
     }
@@ -355,10 +360,6 @@ impl StreamDecoder {
         Ok(requested_ms)
     }
 
-
-    pub(super) fn replay_gain_metadata(&self) -> crate::replay_gain::ReplayGainMetadata {
-        self.replay_gain_metadata
-    }
 
     pub(super) fn playback_metadata(&self) -> (usize, usize, u8, u8) {
         (self.source_rate, self.channels, self.source_bits, self.source_data_format)
@@ -599,18 +600,6 @@ pub(super) fn read_usb_output_chunk_from_decoder(
     }
     pipeline.process(&samples).map(Some).map_err(str::to_string)
 }
-
-#[cfg(target_os = "android")]
-pub(super) fn read_usb_output_chunk(
-    handle: jlong,
-    max_source_frames: usize,
-    pipeline: &mut crate::pcm_format::UsbPcmOutputPipeline,
-) -> Result<Option<Vec<u8>>, String> {
-    let decoder = decoder_ref(handle).ok_or("Unknown stream decoder handle")?;
-    let not_stopping = std::sync::atomic::AtomicBool::new(false);
-    read_usb_output_chunk_from_decoder(&decoder, max_source_frames, pipeline, &not_stopping)
-}
-
 
 #[cfg(target_os = "android")]
 struct StreamPumpWorker {
