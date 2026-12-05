@@ -1233,8 +1233,6 @@ mod tests {
     }
 
     #[test]
-
-    #[test]
     fn super_speed_companion_replaces_endpoint_packet_budget() {
         // Minimal UAC2 AS alternate with isochronous async OUT + companion.
         let descriptors = [
