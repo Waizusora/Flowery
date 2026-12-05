@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                     requestUsbPermissionForConnectedAudioDevice()
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    val detached = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    val detached = androidx.core.content.IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     detached?.deviceName?.let(usbPermissionTracker::onDetached)
                     Log.i("FloweryUsbPermission", "USB_DEVICE_DETACHED device=${detached?.deviceName}")
                     status = "USB DAC disconnected"
