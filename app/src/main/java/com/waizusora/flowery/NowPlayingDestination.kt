@@ -178,7 +178,7 @@ internal fun NowPlayingDestination(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     IconButton(
-                        onClick = { selectedTrack?.let(onInspect) },
+                        onClick = { selectedTrack.let(onInspect) },
                         modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Default.Info, "File information", tint = MaterialTheme.colorScheme.primary,
