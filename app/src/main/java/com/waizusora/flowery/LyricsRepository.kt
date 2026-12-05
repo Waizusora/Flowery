@@ -33,13 +33,20 @@ internal object LyricsRepository {
         return directory
     }
 
-    private fun loadSidecar(context: Context, track: AudioTrackItem, extension: String): List<LyricLine>? {
-        val expectedName = "${audioStem(track)}.$extension"
-        val directory = trackDirectory(context, track)
-        val files = directory?.listFiles().orEmpty().filter { it.isFile }
-        val sidecar = files.firstOrNull { it.name.equals(expectedName, ignoreCase = true) }
+    internal fun resolveSidecarName(expectedName: String, availableNames: List<String>): String? =
+        availableNames.firstOrNull { it.equals(expectedName, ignoreCase = true) }
             // Read legacy files created by SAF providers that appended .txt to a lyric extension.
-            ?: files.firstOrNull { it.name.equals("$expectedName.txt", ignoreCase = true) }
+            ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
+
+    private fun loadSidecar(
+        context: Context,
+        track: AudioTrackItem,
+        extension: String,
+        files: List<DocumentFile>
+    ): List<LyricLine>? {
+        val expectedName = "${audioStem(track)}.$extension"
+        val sidecarName = resolveSidecarName(expectedName, files.mapNotNull { it.name })
+        val sidecar = sidecarName?.let { name -> files.firstOrNull { it.name == name } }
         val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null) ?: return null
         return runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
@@ -92,8 +99,20 @@ internal object LyricsRepository {
         val directory = File(context.filesDir, "lyrics")
         val stableId = track.uri.toString().hashCode().toUInt().toString(16)
 
+        val directoryStartedAt = System.nanoTime()
+        val directory = trackDirectory(context, track)
+        val directoryElapsedMs = (System.nanoTime() - directoryStartedAt) / 1_000_000L
+        val listingStartedAt = System.nanoTime()
+        val files = runCatching { directory?.listFiles()?.filter { it.isFile }.orEmpty() }
+            .getOrDefault(emptyList())
+        val listingElapsedMs = (System.nanoTime() - listingStartedAt) / 1_000_000L
+        android.util.Log.i(
+            "FloweryLyrics",
+            "LYRICS_SIDECAR_INDEX directoryResolveMs=$directoryElapsedMs listFilesMs=$listingElapsedMs entries=${files.size}"
+        )
+
         for (extension in sidecarExtensions) {
-            val sidecarLyrics = loadSidecar(context, track, extension)
+            val sidecarLyrics = loadSidecar(context, track, extension, files)
             if (!sidecarLyrics.isNullOrEmpty()) return sidecarLyrics
         }
 
