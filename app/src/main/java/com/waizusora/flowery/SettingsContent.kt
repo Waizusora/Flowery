@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.hardware.usb.UsbManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -14,8 +15,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,6 +38,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     libraryEncoding: String, availableEncodings: List<String>, changeEncoding: (String) -> Unit,
     battery: () -> Unit, update: () -> Unit, openFolders: () -> Unit,
     addFolder: () -> Unit, removeFolder: (LibraryFolder) -> Unit, status: String,
+    libraryScanActive: Boolean, libraryScanStatus: String,
     folders: List<LibraryFolder>, tracks: List<AudioTrackItem>, scan: () -> Unit,
     playTrack: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     audioSourceLabel: String,
@@ -60,6 +64,10 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     usbVolumeMinDb: Float,
     usbVolumeMaxDb: Float,
     usbVolumeResolutionDb: Float) {
+    LaunchedEffect(libraryScanActive, libraryScanStatus) {
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_UI_STATE active=$libraryScanActive status=$libraryScanStatus")
+    }
+
     val context = LocalContext.current
     val replayGainInitial = remember(context) { ReplayGainPreferences.read(context) }
     var replayGainMode by remember(context) { mutableStateOf(replayGainInitial.mode) }
@@ -142,7 +150,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
                 navigate(SettingsPage.INFO_AUDIO)
             }
-            Text("OUTPUT ROUTE", color = color, fontWeight = FontWeight.SemiBold,
+            Text("Output Device", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             Text(detectedOutput.displayName, color = color,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
@@ -236,14 +244,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 }
             }
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("USB AUDIO DEVICES", modifier = Modifier.weight(1f), color = color,
-                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = { usbAudioScan = usbAudioScanner.scan() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Text(" RESCAN")
-                }
-            }
+            Text("USB AUDIO DEVICES", color = color,
+                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
             if (usbAudioScan.usbDevices.isEmpty()) {
                 Text("No USB Audio Class devices detected.", color = muted,
                     style = MaterialTheme.typography.bodySmall)
@@ -261,11 +263,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         Text("Isochronous OUT: ${if (device.hasIsochronousOutput) "Yes" else "No"} · " +
                             "Isochronous IN: ${if (device.hasIsochronousInput) "Yes" else "No"}",
                             color = muted, style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            if (device.isPotentialExclusiveOutput) "Potential exclusive output · not verified"
-                            else "Exclusive output capability not established",
-                            color = muted, style = MaterialTheme.typography.bodySmall
-                        )
                     }
                     HorizontalDivider(color = muted.copy(alpha = .16f))
                 }
@@ -277,11 +274,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     output.sampleRates.joinToString().ifBlank { "unspecified" },
                     color = muted, style = MaterialTheme.typography.bodySmall)
             }
-            Text(
-                "Detection does not enable direct USB streaming or prove bit-perfect playback. " +
-                    "Android's public USB Host API does not expose isochronous streaming transfers.",
-                color = muted, style = MaterialTheme.typography.bodySmall
-            )
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("REPLAYGAIN", color = color, fontWeight = FontWeight.SemiBold,
@@ -359,17 +351,17 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val resamplingLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputResamplingRequired) "Yes · Flowery SRC" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val bitDepthConversionLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputBitDepthConversionRequired) "Yes" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val sampleFormatConversionLabel = when {
                 !active -> "—"
                 usbDirect -> if (outputSampleFormatConversionRequired) "Yes" else "No"
-                else -> "Android-managed · not exposed"
+                else -> "Android-managed"
             }
             val usbStatus = remember(usbPlaybackStatusJson) {
                 runCatching { org.json.JSONObject(usbPlaybackStatusJson) }.getOrNull()
@@ -379,11 +371,34 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val clockMode = usbStatus?.optString("clockNegotiationMode").orEmpty()
             val clockCompleted = usbBoolean("clockNegotiationCompleted") == true
             val clockVerified = usbBoolean("clockRateVerified") == true
-            val clockLabel = when {
-                !clockCompleted -> "Negotiation incomplete"
-                clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
-                clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
-                else -> "Negotiated · verification unavailable"
+            val clockConfidence = usbStatus?.optString("clockConfidence").orEmpty()
+            val uacVersion = usbStatus?.optString("uacVersion").orEmpty().ifBlank {
+                when {
+                    clockMode.startsWith("UAC2") -> "UAC2"
+                    clockMode.startsWith("UAC1") -> "UAC1"
+                    else -> ""
+                }
+            }
+            val rateConfirmation = usbStatus?.optString("rateConfirmation").orEmpty()
+            val rateAuthority = usbStatus?.optString("rateAuthority").orEmpty()
+            val requiredClockHz = usbNumber("requiredClockRateHz")?.toLong()
+            val negotiatedClockHz = usbNumber("negotiatedClockRateHz")?.toLong()
+            val transportConfidence = usbStatus?.optString("transportConfidence").orEmpty()
+            val feedbackConfidence = usbStatus?.optString("feedbackConfidence").orEmpty()
+            val interfaceNumber = usbNumber("interfaceNumber")?.toInt()
+            val alternateSetting = usbNumber("alternateSetting")?.toInt()
+            val clockLabel = when (clockConfidence) {
+                "verified" -> "UAC2 · GET_CUR / SET_CUR verified"
+                "read_only_matched" -> "UAC2 · read-only source matched GET_RANGE"
+                "set_without_readback" -> "UAC1 · SET_CUR, readback unavailable"
+                "descriptor_fixed" -> "UAC1 · fixed rate from descriptor"
+                "incomplete" -> "Negotiation incomplete"
+                else -> when {
+                    !clockCompleted -> "Negotiation incomplete"
+                    clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
+                    clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
+                    else -> "Negotiated · verification unavailable"
+                }
             }
             val feedbackConfigured = usbBoolean("feedbackEndpointConfigured") == true
             val feedbackStale = usbBoolean("feedbackStale") != false
@@ -392,6 +407,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val feedbackAge = usbNumber("feedbackAgeMs")
             val feedbackCount = usbNumber("feedbackSampleCount")?.toLong()
             val feedbackRejected = usbNumber("feedbackRejectedSamples")?.toLong()
+            val statusBitPerfect = usbBoolean("bitPerfectCandidate")
+            val effectiveBitPerfect = statusBitPerfect ?: outputBitPerfectCandidate
             Text(
                 if (active) "PLAYBACK ACTIVE" else "NO ACTIVE PLAYBACK",
                 color = if (active) MaterialTheme.colorScheme.primary else muted,
@@ -427,13 +444,69 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 AudioInfoRow("Output bit depth", outputBitDepth.takeIf { active && it > 0 }?.let { "$it-bit" } ?: "—", color, muted)
                 AudioInfoRow("Output format", outputPcmFormat.takeIf { active && it.isNotBlank() } ?: "—", color, muted)
                 if (usbDirect) {
-                    AudioInfoRow("USB Audio Class", when {
-                        clockMode.startsWith("UAC2") -> "UAC2"
-                        clockMode.startsWith("UAC1") -> "UAC1"
-                        else -> "—"
-                    }, color, muted)
+                    AudioInfoRow("USB Audio Class", uacVersion.ifBlank { "—" }, color, muted)
+                    AudioInfoRow(
+                        "Streaming alternate",
+                        if (interfaceNumber != null && alternateSetting != null) {
+                            "Interface $interfaceNumber · alternate $alternateSetting"
+                        } else "—",
+                        color, muted
+                    )
                     AudioInfoRow("Clock negotiation", clockLabel, color, muted)
+                    AudioInfoRow(
+                        "Clock confidence",
+                        when (clockConfidence) {
+                            "verified" -> "Verified"
+                            "read_only_matched" -> "Read-only matched"
+                            "set_without_readback" -> "Set without readback"
+                            "descriptor_fixed" -> "Descriptor fixed"
+                            "incomplete" -> "Incomplete"
+                            else -> clockConfidence.ifBlank { "—" }
+                        },
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Required clock rate",
+                        requiredClockHz?.let { "$it Hz" } ?: "—",
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Negotiated clock rate",
+                        negotiatedClockHz?.let { "$it Hz" } ?: "—",
+                        color, muted
+                    )
+                    AudioInfoRow(
+                        "Rate confirmation",
+                        when (rateConfirmation) {
+                            "confirmed" -> "Confirmed"
+                            "set_without_readback" -> "Set without readback"
+                            "pending" -> "Pending"
+                            "unconfirmed" -> "Unconfirmed"
+                            else -> rateConfirmation.ifBlank { "—" }
+                        } + if (rateAuthority.isNotBlank()) " · $rateAuthority" else "",
+                        color, muted
+                    )
                     AudioInfoRow("Feedback endpoint", if (feedbackConfigured) "Configured" else "Not configured", color, muted)
+                    AudioInfoRow(
+                        "Feedback confidence",
+                        when (feedbackConfidence) {
+                            "locked" -> "Locked"
+                            "acquiring" -> "Acquiring"
+                            "stale" -> "Stale"
+                            "implicit_nominal" -> "Implicit · nominal rate"
+                            "not_configured" -> "Not configured"
+                            "failed" -> "Failed"
+                            else -> feedbackConfidence.ifBlank {
+                                when {
+                                    !feedbackConfigured -> "Not configured"
+                                    feedbackCount == null || feedbackCount == 0L -> "Acquiring"
+                                    feedbackStale -> "Stale"
+                                    else -> "Locked"
+                                }
+                            }
+                        },
+                        color, muted
+                    )
                     AudioInfoRow("Feedback estimate", feedbackEstimate?.let { "%.3f Hz".format(java.util.Locale.ROOT, it) } ?: "No sample", color, muted)
                     AudioInfoRow("Last feedback observation", feedbackObserved?.let { "%.3f Hz".format(java.util.Locale.ROOT, it) } ?: "—", color, muted)
                     AudioInfoRow("Feedback telemetry", when {
@@ -443,22 +516,31 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         else -> "Fresh · " + (feedbackAge?.toLong() ?: 0L) + " ms old"
                     }, color, muted)
                     AudioInfoRow("Feedback samples", "${feedbackCount ?: 0} accepted · ${feedbackRejected ?: 0} rejected", color, muted)
+                    AudioInfoRow(
+                        "Transport confidence",
+                        when (transportConfidence) {
+                            "high" -> "High"
+                            "medium" -> "Medium"
+                            "low" -> "Low"
+                            "incomplete" -> "Incomplete"
+                            else -> transportConfidence.ifBlank { "—" }
+                        },
+                        color, muted
+                    )
                     AudioInfoRow("Transfer type", "— · not exposed", color, muted)
                     AudioInfoRow(
                         "Bit-perfect",
-                        if (outputBitPerfectCandidate) "Candidate · not verified" else "Not bit-perfect",
+                        if (effectiveBitPerfect) "Candidate · not verified" else "Not bit-perfect",
                         color, muted
                     )
                 }
             }
-            Text(
-                if (usbDirect) {
-                    "Feedback observations describe the USB feedback endpoint, not the negotiated clock or analog output rate. UAC2 clock verification uses GET_CUR / SET_CUR; UAC1 SET_CUR has no readback here. Transfer type is not exposed. Bit-perfect is only a candidate until end-to-end verification."
-                } else {
-                    "Values marked — are not exposed by the active AAudio telemetry. AAudio uses Android-managed audio output; bit-perfect assessment is not part of this route."
-                },
-                color = muted, style = MaterialTheme.typography.bodySmall
-            )
+            if (usbDirect) {
+                Text(
+                    "Clock confidence and negotiated rate are separate from the selected output tuple. Feedback observations describe the explicit-feedback endpoint only. UAC2 rates remain provisional until clock negotiation confirms them. Bit-perfect stays a software candidate until end-to-end hardware verification.",
+                    color = muted, style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         SettingsPage.LIBRARY -> {
             Text("FOLDER SELECTION", color = color, fontWeight = FontWeight.SemiBold,
@@ -468,6 +550,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = addFolder,
+                    enabled = !libraryScanActive,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(28.dp)
@@ -475,8 +558,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Icon(Icons.Default.Add, null)
                     Text(" ADD")
                 }
-                val scanInProgress = status.startsWith("Scanning selected folders") ||
-                    status.startsWith("Refreshing ")
+                val scanInProgress = libraryScanActive
                 val scanTransition = rememberInfiniteTransition(label = "library-scan")
                 val scanRotation by scanTransition.animateFloat(
                     initialValue = 0f,
@@ -501,6 +583,27 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             Text("${folders.size} folders in library", color = muted,
                 style = MaterialTheme.typography.labelSmall)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(libraryScanStatus, color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}",
+                        color = muted, style = MaterialTheme.typography.labelSmall
+                    )
+                    if (libraryScanActive) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
             folders.forEach { folder ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
@@ -512,7 +615,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text("Included in library", color = muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { removeFolder(folder) }) {
+                    IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
                         Icon(Icons.Default.Close, "Remove folder from Flowery", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(25.dp))
                     }
@@ -521,7 +624,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
                 color = muted)
-            Text(status, color = muted, style = MaterialTheme.typography.labelSmall)
         }
         SettingsPage.APPEARANCE -> {
             Text("Theme", color = color, fontWeight = FontWeight.SemiBold)
@@ -546,11 +648,14 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 DropdownMenu(
                     expanded = encodingExpanded,
                     onDismissRequest = { encodingExpanded = false },
-                    modifier = Modifier.heightIn(max = 360.dp)
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 8.dp
                 ) {
                     availableEncodings.forEach { encoding ->
                         DropdownMenuItem(
-                            text = { Text(encoding) },
+                            text = { Text(encoding, color = MaterialTheme.colorScheme.onSurface) },
                             onClick = {
                                 changeEncoding(encoding)
                                 encodingExpanded = false
@@ -570,33 +675,36 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
-            Text("Production dependencies bundled or used by Flowery · build and test tooling excluded",
-                color = muted)
+            Text("Direct production dependencies used by Flowery. Versions follow the Gradle and Cargo declarations; build, test, and transitive dependencies are not listed here.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0", color, muted)
-            Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0", color, muted)
-            Detail("Lofty", "0.25.5 · audio metadata and tag reading/writing · MIT OR Apache-2.0", color, muted)
-            Detail("jni", "0.21 · Rust/JVM native interface · MIT OR Apache-2.0", color, muted)
-            Detail("serde / serde_json", "1.x · data serialization and JSON · MIT OR Apache-2.0", color, muted)
-            Detail("yaml-serde", "0.10 · Serde-compatible YAML parsing for lyrics · MIT OR Apache-2.0", color, muted)
-            Detail("base64", "0.22 · embedded artwork encoding · MIT OR Apache-2.0", color, muted)
-            Detail("libc", "0.2 · Android native system bindings · MIT OR Apache-2.0", color, muted)
-            Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0", color, muted)
-            Detail("libusb1-sys", "0.7 · USB bindings · MIT; vendored libusb library · LGPL-2.1-or-later", color, muted)
-            Detail("ureq", "2.12 · HTTPS client for lyrics lookup · MIT OR Apache-2.0", color, muted)
-            Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0", color, muted)
+            Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0\nCopyright: The Project Symphonia Developers (2019–2026)", color, muted)
+            Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0\nCopyright: The Project Symphonia Developers; RFC excerpts retain IETF Trust and RFC-author attribution", color, muted)
+            Detail("Lofty", "0.25.5 · audio metadata and tag reading/writing · MIT OR Apache-2.0\nCopyright attribution: Serial and Lofty contributors", color, muted)
+            Detail("jni", "0.21.x · Rust/JVM native interface · MIT OR Apache-2.0\nCopyright attribution: Josh Chase and JNI-RS contributors", color, muted)
+            Detail("serde", "1.x · data serialization · MIT OR Apache-2.0\nCopyright attribution: Erick Tryzelaar, David Tolnay, and contributors", color, muted)
+            Detail("serde_json", "1.x · JSON serialization · MIT OR Apache-2.0\nCopyright attribution: David Tolnay and contributors", color, muted)
+            Detail("yaml_serde", "0.10.x · YAML parsing for lyrics · MIT OR Apache-2.0\nCopyright attribution: YAML Organization; original serde_yaml work by David Tolnay", color, muted)
+            Detail("base64", "0.22.x · embedded artwork encoding · MIT OR Apache-2.0\nCopyright: 2015 Alice Maz", color, muted)
+            Detail("libc", "0.2.x · Android native system bindings · MIT OR Apache-2.0\nCopyright: The Rust Project Developers", color, muted)
+            Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0\nCopyright attribution: Matthias Geier and rtrb contributors", color, muted)
+            Detail("libusb1-sys", "0.7.x · Rust USB bindings · MIT\nCopyright: 2015 David Cuddeback; 2019 Ilya Averyanov", color, muted)
+            Detail("libusb (vendored)", "Bundled native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors; upstream notices must be retained", color, muted)
+            Detail("ureq", "2.12.x · HTTPS client for lyrics lookup · MIT OR Apache-2.0\nCopyright attribution: Sean McArthur and ureq contributors", color, muted)
+            Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0\nCopyright attribution: Servo Project Developers and contributors", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Detail("Jetpack Compose", "Compose BOM 2024.12.01 · Compose UI, Material 3 and extended icons · Apache-2.0", color, muted)
-            Detail("Activity Compose", "androidx.activity:activity-compose 1.9.3 · Apache-2.0", color, muted)
-            Detail("AndroidX Core", "core-ktx 1.15.0 · Apache-2.0", color, muted)
-            Detail("Android media", "androidx.media:media 1.7.0 · Apache-2.0", color, muted)
-            Detail("Document provider", "androidx.documentfile:documentfile 1.0.1 · Apache-2.0", color, muted)
-            Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1", color, muted)
-            Detail("AAudio", "Android NDK platform API · Android platform component, not a bundled library", color, muted)
-            Text("Only direct production dependencies are listed here. Transitive dependency notices are supplied by their respective distributions. The vendored libusb component has separate LGPL-2.1-or-later obligations; see the project's third-party notices.",
+            Detail("Jetpack Compose", "Compose BOM 2025.10.00 · Compose UI, Material 3 and extended icons · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Compose UI Tooling Preview", "androidx.compose.ui:ui-tooling-preview · Compose preview annotations and tooling integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Activity Compose", "androidx.activity:activity-compose 1.10.1 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("AndroidX Core KTX", "androidx.core:core-ktx 1.16.0 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("AndroidX Media", "androidx.media:media 1.8.0 · media session and media integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("DocumentFile", "androidx.documentfile:documentfile 1.1.0 · document provider access · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2022 The Noto Project Authors", color, muted)
+            Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
+            Text("Copyright attributions identify the upstream projects and notices associated with these components; they do not imply sole ownership. Refer to THIRD_PARTY_NOTICES.md and the included license texts for full notices and distribution terms. Transitive dependencies retain their own upstream notices.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
         }
         SettingsPage.TRANSLATOR -> Text("Translator credits will be listed when localization work begins.", color = muted)

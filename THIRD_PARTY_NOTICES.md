@@ -1,35 +1,37 @@
 # Third-Party Notices
 
-This notice lists direct production dependencies used by the Flowery Android application and its native Rust runtime. Build plugins, test-only dependencies, and transitive dependencies are excluded from this direct-dependency inventory. Transitive notices must be retained from their upstream distributions.
+This inventory covers direct production dependencies used by the Flowery Android application and its native Rust runtime. Build plugins, test-only dependencies, and transitive dependencies are not listed individually here. Their upstream copyright and license notices remain applicable and must be retained from their distributions.
+
+The copyright attribution column identifies the upstream notice or project authorship associated with each component. It is not a claim that the named project or person is the sole copyright holder. Where upstream work is contributor-owned, the applicable individual contributor notices remain authoritative.
 
 ## Rust native runtime
 
-| Dependency | Version declaration | Application use | License |
-| --- | --- | --- | --- |
-| Symphonia | 0.6.1 | Audio demuxing and decoding | MPL-2.0 |
-| symphonia-opus | 0.1.1 | Pure-Rust Opus decoding | MPL-2.0 |
-| Lofty | 0.25.5 | Audio metadata and tag reading/writing | MIT OR Apache-2.0 |
-| jni | 0.21 | Rust/JVM native interface | MIT OR Apache-2.0 |
-| serde | 1.x | Data serialization | MIT OR Apache-2.0 |
-| serde_json | 1.x | JSON serialization | MIT OR Apache-2.0 |
-| yaml_serde | 0.10 | Serde-compatible YAML parsing for lyrics | MIT OR Apache-2.0 |
-| base64 | 0.22 | Embedded artwork encoding | MIT OR Apache-2.0 |
-| libc | 0.2 | Android native system bindings | MIT OR Apache-2.0 |
-| rtrb | 0.3.6 | Bounded SPSC PCM transport | MIT OR Apache-2.0 |
-| libusb1-sys | 0.7 | Rust USB bindings | MIT |
-| libusb (vendored) | bundled by libusb1-sys | USB host transport implementation | LGPL-2.1-or-later |
-| ureq | 2.12 | HTTPS client for lyrics lookup | MIT OR Apache-2.0 |
-| url | 2.x | URL parsing and form encoding | MIT OR Apache-2.0 |
+| Dependency | Version declaration | Application use | Copyright attribution | License |
+| --- | --- | --- | --- | --- |
+| Symphonia | 0.6.1 | Audio demuxing and decoding | The Project Symphonia Developers (2019–2026) | MPL-2.0 |
+| symphonia-opus | 0.1.1 | Pure-Rust Opus decoding | The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution | MPL-2.0 |
+| Lofty | 0.25.5 | Audio metadata and tag reading/writing | Serial and Lofty contributors; retain upstream notices | MIT OR Apache-2.0 |
+| jni | 0.21.x | Rust/JVM native interface | Josh Chase and JNI-RS contributors; retain upstream notices | MIT OR Apache-2.0 |
+| serde | 1.x | Data serialization | Erick Tryzelaar, David Tolnay, and contributors | MIT OR Apache-2.0 |
+| serde_json | 1.x | JSON serialization | David Tolnay and contributors | MIT OR Apache-2.0 |
+| yaml_serde | 0.10.x | Serde-compatible YAML parsing for lyrics | YAML Organization; original serde_yaml work by David Tolnay | MIT OR Apache-2.0 |
+| base64 | 0.22.x | Embedded artwork encoding | Copyright (c) 2015 Alice Maz | MIT OR Apache-2.0 |
+| libc | 0.2.x | Android native system bindings | The Rust Project Developers | MIT OR Apache-2.0 |
+| rtrb | 0.3.6 | Bounded SPSC PCM transport | Matthias Geier and rtrb contributors; retain upstream notices | MIT OR Apache-2.0 |
+| libusb1-sys | 0.7.x | Rust bindings for USB host transport | Copyright (c) 2015 David Cuddeback; 2019 Ilya Averyanov | MIT |
+| libusb (vendored) | Bundled by libusb1-sys | Native USB host transport implementation | libusb project contributors; retain all notices in the vendored source | LGPL-2.1-or-later |
+| ureq | 2.12.x | HTTPS client for lyrics lookup | Sean McArthur and ureq contributors; retain upstream notices | MIT OR Apache-2.0 |
+| url | 2.x | URL parsing and form encoding | Servo Project Developers and contributors; retain upstream notices | MIT OR Apache-2.0 |
 
 ## Android application runtime
 
-| Dependency | Version declaration | Application use | License |
-| --- | --- | --- | --- |
-| Jetpack Compose UI | Compose BOM 2024.12.01 | Compose UI, Material 3, and extended icons | Apache-2.0 |
-| Activity Compose | 1.9.3 | Android activity integration | Apache-2.0 |
-| DocumentFile | 1.0.1 | Document provider access | Apache-2.0 |
-| AndroidX Core KTX | 1.15.0 | Android platform compatibility utilities | Apache-2.0 |
-| AndroidX Media | 1.7.0 | Media session and media integration | Apache-2.0 |
+| Dependency | Version declaration | Application use | Copyright attribution | License |
+| --- | --- | --- | --- | --- |
+| Jetpack Compose UI | Compose BOM 2025.10.00 | Compose UI, Material 3, and extended icons | Android Open Source Project contributors | Apache-2.0 |\n| Compose UI Tooling Preview | Compose BOM 2025.10.00 | Compose preview annotations used by the application | Android Open Source Project contributors | Apache-2.0 |
+| Activity Compose | 1.10.1 | Android activity integration | Android Open Source Project contributors | Apache-2.0 |
+| DocumentFile | 1.1.0 | Document provider access | Android Open Source Project contributors | Apache-2.0 |
+| AndroidX Core KTX | 1.16.0 | Android platform compatibility utilities | Android Open Source Project contributors | Apache-2.0 |
+| AndroidX Media | 1.8.0 | Media session and media integration | Android Open Source Project contributors | Apache-2.0 |
 
 ## Noto Sans
 

@@ -157,4 +157,28 @@ class PlaybackPrefetchCoordinatorTest {
         coordinator.close()
     }
 
+    @Test
+    fun outputRouteInvalidationDiscardsOldPrefetchAndResumeCanPrepareNextTrackAgain() {
+        val coordinator = PlaybackPrefetchCoordinator<Resource>(DirectExecutor())
+        val oldRouteResource = Resource()
+        val resumedRouteResource = Resource()
+
+        coordinator.beginGeneration(20L)
+        assertTrue(coordinator.prefetch(20L, "next-before-route-change") { oldRouteResource })
+
+        // Output-route transitions invalidate resources prepared for the old output.
+        coordinator.invalidate()
+        assertEquals(1, oldRouteResource.closeCount)
+        assertNull(coordinator.take(20L, "next-before-route-change"))
+
+        // The explicit user resume starts a fresh generation and schedules prefetch again.
+        coordinator.beginGeneration(21L)
+        assertTrue(coordinator.prefetch(21L, "next-after-resume") { resumedRouteResource })
+        assertSame(resumedRouteResource, coordinator.take(21L, "next-after-resume"))
+        assertEquals(0, resumedRouteResource.closeCount)
+
+        coordinator.close()
+        assertEquals(0, resumedRouteResource.closeCount)
+    }
+
 }

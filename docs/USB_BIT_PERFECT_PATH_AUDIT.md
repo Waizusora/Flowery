@@ -1,6 +1,6 @@
 # USB DAC bit-perfect path audit
 
-This audit covers Flowery's native USB Audio playback path on the `trial` branch.
+This audit covers Flowery's native USB Audio playback path on the `try` branch.
 It describes transformations performed by Flowery before submitting isochronous
 USB transfers. It does not certify the DAC hardware, USB host controller, or
 analog output.
@@ -43,6 +43,15 @@ analog output.
   values. It is deliberately separate from the audio sample buffer and does not
   imply Float64 PCM support.
 
+## UAC1 continuous sample rates
+
+When a UAC1 alternate advertises a continuous sample-rate range, Flowery selects
+a rate inside that range only if endpoint sampling-frequency control is present,
+issues UAC1 endpoint `SET_CUR` for that rate, and schedules isochronous packets
+at the selected rate. This path does not resample inside the USB transport; any
+source-to-output rate change is performed by the adaptive PCM pipeline before
+packing.
+
 ## USB format and clock negotiation
 
 - UAC1 format tags are treated as a single advertised Type I format. UAC2
@@ -54,28 +63,127 @@ analog output.
   and multiplier paths, verifies `GET_CUR` after `SET_CUR` when the source is
   host-programmable, and restores the previous clock/selector state if native
   stream startup fails.
-- Clock Source frequency control (`bmControls` bits 1:0) follows the UAC2 bit-pair
-  encoding: `0b00` absent, `0b01` present and read-only, `0b11` present and
-  host-programmable. `0b10` is not allowed by the specification; it is treated
-  as writable, matching the Linux USB audio driver, which tests only the high
-  bit of the pair.
-  - Host-programmable (`0b11`, or tolerated `0b10`): `SET_CUR` is issued whenever
+- Clock Source frequency control (`bmControls` bits 1:0) follows the UAC2
+  bit-pair encoding: `0b00` absent, `0b01` present and read-only, and
+  `0b11` present and host-programmable. The specification reserves `0b10`;
+  Flowery deliberately tolerates it as writable for compatibility with the
+  Linux USB audio driver's high-bit test. This compatibility exception applies
+  to Clock Source frequency control only; it must not be generalized to other
+  descriptor controls.
+  - Host-programmable (`0b11`, or compatibility-tolerated `0b10`): `SET_CUR` is issued whenever
     `GET_CUR` differs from the required rate and the result is verified with
     `GET_CUR`. A failed write or verification rejects the clock path and
     triggers rollback. This prevents a DAC from retaining a stale rate (for
     example 384 kHz while 96 kHz PCM is streamed), which would consume samples
     at the wrong speed and shift the pitch by the ratio of the two rates.
-  - Read-only or absent (`0b01` / `0b00`): `GET_RANGE` is the capability gate. If
-    the requested rate is advertised, negotiation succeeds without requiring
-    `GET_CUR` to already match and without issuing `SET_CUR`. Rate selection is
-    expected to follow the chosen AudioStreaming alternate setting, which is the
-    common behavior for fixed-clock class-compliant DACs.
+  - Read-only (`0b01`): `GET_RANGE` is the capability gate. If the requested
+    rate is advertised, negotiation succeeds without requiring `GET_CUR` to
+    already match and without issuing `SET_CUR`; the active rate is expected to
+    follow the chosen AudioStreaming alternate setting.
+  - Absent (`0b00`): no Clock Frequency control exists, so Flowery must not send
+    `GET_RANGE` or `GET_CUR`. Because UAC2 AudioStreaming descriptors do not
+    provide a substitute discrete-rate list, the engine fails closed rather than
+    claiming that the requested rate is supported.
   - `UAC2_CLOCK_READY` logs `sourceCurrentHz` (before negotiation) and
     `sourceActiveHz` (after negotiation). A `sourceActiveHz` that differs from
     `sourceRequiredHz` indicates the clock was not aligned.
   - The same bit-pair rules apply to Clock Selector controls.
 - These control-transfer checks are covered by Kotlin fake-control tests;
   actual DAC behavior and host-controller timing still require hardware tests.
+
+## Isochronous service interval
+
+- The runtime and pure packet scheduler share one USB 2.0 `bInterval`
+  conversion: the period is `2^(bInterval-1)` bus intervals.
+- Full-Speed uses 1 ms frames; High-Speed uses 125 μs microframes. Therefore,
+  Full-Speed `bInterval=3` is 4 ms, not 3 ms. Values outside 1–16 are rejected.
+- Regression tests cover the Full-Speed exponent (including the upper descriptor
+  value) and the High-Speed microframe period. This is descriptor/scheduler
+  validation; actual controller scheduling still requires hardware testing.
+
+## Asynchronous playback feedback association
+
+- UAC1 asynchronous OUT uses its 9-byte standard data endpoint descriptor's
+  `bSynchAddress`. The referenced IN synch endpoint must have the exact
+  endpoint address and reside in the same alternate setting. UAC1 data and
+  synch endpoint descriptors are 9 bytes. The synch endpoint uses isochronous
+  transfer type, no synchronization, `bInterval=1`, a `bRefresh` exponent
+  in the defined 1..9 range, and zero `bSynchAddress`. UAC1 usage-type bits
+  are reserved and must be zero.
+- UAC2 asynchronous OUT uses 7-byte standard endpoint descriptors and has no
+  `bSynchAddress` field. Its explicit feedback IN endpoint is associated using
+  USB endpoint-number matching (same endpoint number, opposite direction) in
+  the same alternate setting. The feedback endpoint must advertise
+  isochronous transfer, no synchronization, and Feedback usage type `01`.
+- An asynchronous OUT endpoint with no protocol-valid explicit feedback
+  association or invalid feedback parameters is rejected. UAC1 and UAC2
+  association rules are not interchangeable. Implicit feedback is not
+  implemented and is not advertised as supported.
+- The feedback endpoint's address, maximum packet size, and protocol-specific
+  cadence field are carried into the stream plan only after that association
+  succeeds. For UAC1, the parser carries `bRefresh` (1..9), not `bInterval`
+  (which must be 1); the feedback-value freshness threshold uses
+  `2^bRefresh` ms (2..512 ms). Transfer completion deadlines and callback
+  cadence diagnostics continue to use the 1 ms endpoint polling interval.
+  UAC2 uses `bInterval` for both polling and freshness, converted with the
+  USB 2.0 service interval encoding and detected bus speed (Full-Speed frames
+  or High-Speed microframes). The JNI boundary carries an explicit cadence
+  mode so these descriptor fields cannot be interpreted interchangeably.
+- Merely finding an IN feedback endpoint in the same alternate setting is not
+  sufficient. Regression coverage includes a UAC1 descriptor where `bRefresh=4`
+  while `bInterval=1`, plus the UAC1 refresh exponent conversion boundaries.
+- Parser/planner regression tests cover UAC1 exact-address association,
+  UAC2 endpoint-number association, mismatched and duplicate feedback
+  candidates, unreferenced feedback, and malformed protocol-specific endpoint
+  lengths. These tests validate descriptor handling, not feedback timing on a
+  physical DAC or host controller.
+
+## Explicit feedback transfer lifecycle
+
+- The feedback IN transfer is kept in flight independently of the audio OUT
+  ring. The worker consumes its completion signal, validates transfer status,
+  packet status, and exact packet length, decodes one clock sample, then
+  resubmits the feedback transfer. Only the worker thread resubmits; callbacks
+  publish completion state and do not mutate the estimator.
+- The first valid feedback sample is required before asynchronous audio OUT
+  packets are submitted. The parser carries the associated feedback endpoint's
+  own `bInterval` into the playback plan. Runtime converts it with the USB 2.0
+  isochronous service-interval rule for the negotiated bus speed; it does not
+  substitute the audio OUT endpoint interval or guess from device identity.
+- Feedback clock staleness is evaluated after at least two advertised feedback
+  polling periods (with a 250 ms minimum). The feedback transfer deadline is
+  at least three polling periods (with a 500 ms minimum). This avoids treating
+  a descriptor-advertised slow feedback endpoint as stalled merely because
+  its next legal poll is later than a fixed timeout.
+- If a valid clock sample becomes stale while the feedback transfer itself is
+  still completing normally, the worker enters `Quiescing`: it stops new audio
+  OUT submissions and lets every already-submitted audio transfer complete.
+  Only after the audio ring is empty does it reset the packet scheduler's
+  fractional phase and enter `AwaitingFreshFeedback`.
+- Feedback samples observed during `Quiescing` are validated but not used to
+  seed the new clock epoch. The first valid sample after the ring drains
+  initializes a reset estimator; `Repriming` then allows the audio ring to be
+  filled again. The first successful audio submission returns the lifecycle
+  to `Running`. No stale estimate or old fractional scheduler phase is reused.
+- A failed feedback transfer, invalid sample, repeated abrupt clock outliers,
+  or event-loop failure remains fail-closed. The reacquisition lifecycle has an
+  absorbing `Failed` state: the worker latches it whenever the stream status
+  becomes terminal, and ring-drain notifications or late feedback cannot move
+  it back to `AwaitingFreshFeedback`, `Repriming`, or `Running`. Audio
+  submission is permitted only in `Running` or `Repriming`, in addition to
+  the worker's independent stop/error/EOF gates. Cancellation/drain ownership
+  rules are unchanged; if draining times out, callback-visible buffers and
+  the libusb session are retained to prevent use-after-free.
+- Pure tests cover the reacquisition transitions, estimator and scheduler
+  reset, interval-derived deadlines, packet completion validation, and
+  feedback sample validation. Deterministic integration simulations additionally
+  cover a delayed-but-not-stale sample, stale feedback followed by ring drain
+  and successful fresh-clock recovery, out-of-order audio transfer completion,
+  and a disconnected feedback transfer that latches the absorbing terminal
+  state and refuses further audio submissions even after ring drain and a
+  late valid-looking feedback sample. The
+  simulations inject transfer events without USB hardware; they do not replace
+  timing validation with physical DACs and Android host controllers.
 
 ## Hardware volume (UAC Feature Unit)
 
@@ -140,8 +248,10 @@ resampler is present in this path.
 This is not yet a complete end-to-end bit-perfect certification. Remaining
 work includes:
 
-- Confirm the current CI run completes successfully, including Rust tests,
-  Kotlin unit tests, JNI contract validation, and Android native builds.
+- Software CI is green on commit `87f509a3414033cb422879f3e81c359b098eeb7a`
+  (GitHub Actions run `46608756783`): native Rust tests, Kotlin/JNI contract
+  validation, Android native target compilation, Android unit tests, and debug /
+  release APK builds all passed.
 - Exercise real UAC1/UAC2 DACs at multiple rates and bit depths, including
   asynchronous feedback, and capture/compare USB payloads against source PCM.
 - Confirm the DAC's negotiated clock, accepted format, and downstream DSP
@@ -149,3 +259,68 @@ work includes:
 
 A strict bit-perfect claim should be made only for supported integer source
 formats after those software and hardware checks pass.
+
+
+### Pause/stop concurrency
+
+Pause requests release the lifecycle gate while waiting for submitted audio
+transfers to drain, allowing stop or close to proceed. The waiter observes the
+worker status as well as the drain acknowledgement: a worker that fails or
+stops before acknowledging pause now terminates the wait with an explicit
+error instead of waiting until the pause deadline. Each pause/resume transition advances a request generation. The worker
+acknowledges only a stable generation observed with the paused flag, and the
+waiter accepts only the acknowledgement for its exact generation. A resume
+therefore invalidates an older pause acknowledgement, including a delayed
+acknowledgement published after resume. After drain acknowledgement, the
+waiter reacquires the lifecycle gate and verifies the same worker, request
+generation, acknowledgement generation, and paused state before reporting
+success. This covers pause/resume supersession and pause-versus-stop/close
+ordering at the state-machine level; device-level concurrency stress testing
+remains outstanding.
+
+### Transfer allocation ownership and cleanup
+
+`TransferSlot` and `FeedbackSlot` are the single owners of their
+`libusb_transfer` allocations. Their destructors now apply one invariant:
+an unsubmitted transfer is freed together with its slot-owned buffer, callback
+signal, and session reference; a submitted transfer is not freed, and its
+callback-visible buffer, signal, and session reference are deliberately
+retained until callback completion has been observed. Explicit free calls were
+removed from startup-error, normal-shutdown, and timeout cleanup paths so a
+transfer cannot be freed twice or leak merely because a worker unwinds before
+reaching its normal cleanup block. Timeout teardown still intentionally retains
+submitted slots and the session. The pure ownership-policy test covers both
+submitted and unsubmitted states; Android/libusb runtime behavior still
+requires device-level validation.
+
+### Cancellation callback drain ordering
+
+The runtime now uses one shared `all_transfer_callbacks_observed` gate before treating the audio/feedback transfer set as drained. A successful `libusb_cancel_transfer` request and `LIBUSB_ERROR_NOT_FOUND` are both requests/results, not proof that the callback has been observed. Each slot remains marked submitted until its callback signal is consumed by the worker. The drain gate therefore remains closed while any audio or feedback slot is still submitted, independent of callback completion order. Deterministic unit tests cover out-of-order audio completions, a pending feedback callback after all audio callbacks, and cancellation results that must not be mistaken for completion. This is software-level lifecycle validation, not physical USB hardware validation. The worker now classifies the drain as `Draining`, `Drained`, or `TimedOutRetain`; observing every callback takes precedence even if the deadline has elapsed. A timeout with any callback outstanding enters a distinct terminal status and exits through slot drop guards, which intentionally retain the transfer allocation, callback-visible buffer and signal, and an `Arc` reference to the libusb session. Tests cover the timeout boundary, callback completion at/after the deadline, and drop probes proving those allocations remain alive after the timeout decision. This validates the software ownership policy only; it does not emulate a real libusb host-controller callback that never arrives. The lifecycle guard is sticky: a worker join timeout, worker panic, transfer-drain timeout, or previously unsafe session all classify the Android USB connection as requiring retention. `stop_worker_locked` keeps the libusb registry entry and Java-owned fd in that state; repeated `close_session` calls continue to fail without removing the session, and restart/seek are rejected. Unit tests exercise the sticky classification across initial stop and repeated close conditions. This remains a pure lifecycle-policy test rather than an Android fd or physical-device integration test.
+
+
+## Stage 35 software verification snapshot
+
+The USB software validation suite is green on branch `try` at commit
+`87f509a3414033cb422879f3e81c359b098eeb7a` (Actions run
+`46608756783`). This includes Full-Speed / High-Speed service interval and
+wMaxPacketSize boundaries, explicit-feedback packet lengths, UAC1 bRefresh
+cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
+negotiation tests, native stream lifecycle tests, Kotlin control-transfer
+fakes, JNI contract checks, and Android debug / release builds.
+
+This snapshot is software-CI evidence only. Stage 35 is not a hardware
+certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
+payload comparison, negotiated-clock observation, and Android host-controller
+stress testing remain outstanding. Implicit feedback is supported on Full- and High-Speed asynchronous alternates.
+SuperSpeed uses the dedicated SuperSpeed schedule and companion interval budget when present.
+
+
+## Stage 36 descriptor parser hardening
+
+The descriptor parser is covered by prefix-truncation checks for UAC1 and UAC2
+fixtures, malformed descriptor-length mutations, and deterministic malformed
+byte sequences. The parser must return a result or warning without panicking.
+UAC1 AudioStreaming class-specific endpoint descriptors (EP_GENERAL) are
+required to use their canonical seven-byte length; oversized descriptors are
+rejected instead of being partially interpreted. These are host-side software
+regressions and do not replace testing against physical DAC descriptors.

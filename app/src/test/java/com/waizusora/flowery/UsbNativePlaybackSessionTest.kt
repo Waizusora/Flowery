@@ -7,6 +7,21 @@ import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
     @Test
+    fun rejectsStaleUsbDeviceAfterDetachAndReenumeration() {
+        val original = UsbDeviceIdentity(
+            deviceName = "/dev/bus/usb/001/004",
+            deviceId = 4,
+            vendorId = 0x1234,
+            productId = 0x5678
+        )
+        assertTrue(isSameUsbDeviceAfterReenumeration(original, original))
+        assertFalse(isSameUsbDeviceAfterReenumeration(original, original.copy(deviceId = 5)))
+        assertFalse(isSameUsbDeviceAfterReenumeration(original, original.copy(deviceName = "/dev/bus/usb/001/005")))
+        assertFalse(isSameUsbDeviceAfterReenumeration(original, original.copy(vendorId = 0x4321)))
+        assertFalse(isSameUsbDeviceAfterReenumeration(original, original.copy(productId = 0x8765)))
+    }
+
+    @Test
     fun doesNotStartNativePcmWhenClockNegotiationFails() {
         var nativeStartCalled = false
         var rollbackCalled = false

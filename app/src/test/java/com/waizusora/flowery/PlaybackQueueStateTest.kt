@@ -16,9 +16,10 @@ class PlaybackQueueStateTest {
     }
 
     @Test
-    fun activeLineSelectionHandlesEmptyLyricsAndPositionsBeforeFirstLine() {
+    fun activeLineSelectionHandlesEmptyLyricsAndPositionsBeforeFirstTimestamp() {
         assertEquals(-1, LrcParser.activeLineIndex(emptyList(), 0L))
-        assertEquals(0, LrcParser.activeLineIndex(listOf(LyricLine(1_000L, "First")), 0L))
+        assertEquals(-1, LrcParser.activeLineIndex(listOf(LyricLine(1_000L, "First")), 0L))
+        assertEquals(0, LrcParser.activeLineIndex(listOf(LyricLine(0L, "Intro")), 0L))
     }
 
     @Test

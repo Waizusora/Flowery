@@ -79,6 +79,14 @@ pub struct OutputCompatibilityPlan {
     pub interface_number: Option<u8>,
     pub alternate_setting: Option<u8>,
     pub endpoint_address: Option<u8>,
+    /// Where the selected sample rate is authoritative before clock negotiation.
+    /// `descriptor_discrete` / `descriptor_continuous` for UAC1 lists or ranges;
+    /// `provisional_uac2_clock` when UAC2 AudioStreaming omits rates and the
+    /// Clock Source GET_RANGE must confirm the rate at startup.
+    pub rate_authority: Option<&'static str>,
+    /// Number of playback alternates accepted by the descriptor parser.
+    /// Zero usually means every AudioStreaming candidate was rejected during parse.
+    pub parsed_format_count: usize,
     pub warnings: Vec<String>,
     pub error: Option<String>,
 }
@@ -107,6 +115,8 @@ impl OutputCompatibilityPlan {
             interface_number: None,
             alternate_setting: None,
             endpoint_address: None,
+            rate_authority: None,
+            parsed_format_count: 0,
             warnings: Vec::new(),
             error: Some(error.into()),
         }
@@ -243,6 +253,7 @@ fn plan_from_usb_formats(
             source,
             "No USB playback alternate supports the source channel count and a compatible PCM encoding",
         );
+        failure.parsed_format_count = formats.len();
         failure.warnings = parser_warnings;
         return failure;
     };
@@ -267,7 +278,24 @@ fn plan_from_usb_formats(
         && !requires_sample_format_conversion
         && format.channels == Some(source.channels);
 
+    let rate_authority: &'static str = if format.protocol == 0x20
+        && format.sample_rates.is_empty()
+        && format.continuous_rate_range.is_none()
+    {
+        "provisional_uac2_clock"
+    } else if format.continuous_rate_range.is_some() && !format.sample_rates.contains(&output_rate) {
+        "descriptor_continuous"
+    } else {
+        "descriptor_discrete"
+    };
+
     let mut warnings = parser_warnings;
+    if rate_authority == "provisional_uac2_clock" {
+        warnings.push(
+            "UAC2 sample rate is provisional until Clock Source GET_RANGE confirms it during startup"
+                .into(),
+        );
+    }
     if requires_resampling {
         warnings.push("High-quality sample-rate conversion is required before USB packing".into());
     }
@@ -308,6 +336,8 @@ fn plan_from_usb_formats(
         interface_number: Some(format.interface_number),
         alternate_setting: Some(format.alternate_setting),
         endpoint_address: format.endpoint_address,
+        rate_authority: Some(rate_authority),
+        parsed_format_count: formats.len(),
         warnings,
         error: None,
     }
@@ -330,6 +360,7 @@ mod tests {
             supported_data_formats: vec![UsbAudioDataFormat::Pcm],
             sample_rates: vec![rate],
             continuous_rate_range: None,
+            uac1_sampling_frequency_control: None,
             endpoint_address: Some(0x01),
             max_packet_size: Some(196),
             interval: Some(1),
@@ -429,4 +460,48 @@ mod tests {
         assert!(!plan.ok);
         assert!(plan.error.is_some());
     }
+    #[test]
+    fn continuous_uac1_range_selects_source_rate_and_marks_authority() {
+        let mut continuous = format(48_000, 24, 3);
+        continuous.protocol = 0x00;
+        continuous.sample_rates.clear();
+        continuous.continuous_rate_range = Some((44_100, 96_000));
+        continuous.uac1_sampling_frequency_control = Some(true);
+        let source = SourcePcm {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&[continuous], Vec::new(), source);
+        assert!(plan.ok);
+        assert_eq!(plan.output_sample_rate, Some(88_200));
+        assert!(!plan.requires_resampling);
+        assert_eq!(plan.rate_authority, Some("descriptor_continuous"));
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::Candidate);
+    }
+
+    #[test]
+    fn continuous_uac1_range_clamps_to_nearest_bound_when_source_outside() {
+        let mut continuous = format(48_000, 24, 3);
+        continuous.protocol = 0x00;
+        continuous.sample_rates.clear();
+        continuous.continuous_rate_range = Some((44_100, 48_000));
+        continuous.uac1_sampling_frequency_control = Some(true);
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&[continuous], Vec::new(), source);
+        assert!(plan.ok);
+        // candidate_rates includes min, max, and clamped source rate
+        assert!(plan.output_sample_rate == Some(44_100) || plan.output_sample_rate == Some(48_000));
+        assert!(plan.requires_resampling);
+        assert_eq!(plan.rate_authority, Some("descriptor_continuous"));
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+    }
+
+
 }

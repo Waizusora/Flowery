@@ -6,12 +6,8 @@ import android.media.AudioManager
 import android.os.Build
 
 internal enum class AndroidOutputTarget(val preferenceValue: String, val displayName: String) {
-    USB("usb", "USB DAC"), AUX("aux", "AUX"), SPEAKER("speaker", "Speaker"), BLUETOOTH("bluetooth", "Bluetooth");
+    USB("usb", "USB"), AUX("aux", "Wired"), SPEAKER("speaker", "Speaker"), BLUETOOTH("bluetooth", "Bluetooth");
 
-    companion object {
-        fun fromPreference(value: String?): AndroidOutputTarget =
-            entries.firstOrNull { it.preferenceValue == value } ?: SPEAKER
-    }
 }
 
 internal data class AndroidOutputRoute(
@@ -157,15 +153,20 @@ internal object AndroidOutputRouteSelection {
 }
 
 
+internal object UsbHotplugEventPolicy {
+    const val DETACH_RECHECK_DELAY_MS = 150L
+    fun recheckDelayMs(action: String): Long? = when (action) {
+        android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED -> DETACH_RECHECK_DELAY_MS
+        else -> null
+    }
+}
+
 internal data class OutputRouteTransition(
     val positionMs: Long,
     val startPaused: Boolean,
 )
 
 internal object OutputRouteTransitionPolicy {
-    fun forTarget(target: AndroidOutputTarget, currentPositionMs: Long): OutputRouteTransition =
-        OutputRouteTransition(
-            positionMs = if (target == AndroidOutputTarget.USB) 0L else currentPositionMs.coerceAtLeast(0L),
-            startPaused = true,
-        )
+    fun forDeviceChange(): OutputRouteTransition =
+        OutputRouteTransition(positionMs = 0L, startPaused = true)
 }

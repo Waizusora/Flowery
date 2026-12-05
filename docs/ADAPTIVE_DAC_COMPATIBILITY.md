@@ -54,7 +54,31 @@ Info Audio reports its actual stream characteristics without displaying a
 bit-perfect status. Android's AudioFlinger, Audio HAL, route DSP, and downstream
 device processing remain outside Flowery's control.
 
+## UAC2 clock multiplier control validation
+
+Clock Multiplier numerator and denominator controls accept only readable UAC2
+encodings: `0b01` (read-only) and `0b11` (read/write). Absent (`0b00`) and
+reserved (`0b10`) encodings are rejected before any `GET_CUR` request. This
+keeps descriptor capability checks aligned between the native topology parser
+and Android control negotiation.
+
 ## Validation and follow-up
+
+### Android AAudio negotiated stream contract
+
+AAudio is validated independently from USB Direct. After opening the stream,
+Flowery reads the actual sample rate, channel count, PCM format, sharing mode,
+and device ID. The opened PCM signature must match the requested sample rate,
+channel count, PCM format, and sharing mode; a mismatch closes the stream and
+fails startup. A requested device ID must also match the actual device ID.
+The requested performance mode is Balanced, while the actual performance
+mode is reported separately because Android controls final stream behavior.
+
+This is an open-time compatibility check, not an application resampler. AAudio
+uses Android-managed output and downstream conversion remains outside Flowery's
+control. The native regression tests exercise exact-match acceptance and
+fail-closed sample-rate, channel-count, PCM-format, and sharing-mode mismatch
+cases. Device-specific AAudio behavior still requires physical Android testing.
 
 Adaptive tuple selection is now connected to the USB Direct startup path. The
 compatibility planner selects the DAC tuple first; the transport planner then
@@ -70,6 +94,34 @@ stateful 64-tap windowed-sinc resampler, bit-depth reduction uses TPDF dither,
 and the resampler tail is flushed at EOF. A new pipeline is created after seek,
 resetting filter history and dither state.
 
+## Rate authority and confirmation
+
+The compatibility planner records a `rate_authority` for the selected output rate:
+
+| Authority | Meaning |
+| --- | --- |
+| `descriptor_discrete` | The rate appears in a UAC1 discrete sample-rate list or an equivalent advertised list. |
+| `descriptor_continuous` | The rate lies in a UAC1 continuous sample-rate range. |
+| `provisional_uac2_clock` | UAC2 AudioStreaming descriptors do not carry sample rates. The planner accepts the source rate provisionally; USB Direct startup must confirm it through the resolved Clock Source `GET_RANGE` (and `SET_CUR`/`GET_CUR` when the source is host-programmable). |
+
+A UAC2 provisional plan may still report `bit_perfect=candidate` when channels, valid bits, and sample representation match. After clock negotiation completes, the session status demotes the candidate when the active source rate does not equal the selected output rate or when confirmation did not reach a verified or read-only-matched confidence level.
+
+## Session confidence model
+
+USB Direct session status exposes structured confidence fields separate from the selected PCM tuple:
+
+| Field | Role |
+| --- | --- |
+| `uacVersion` / `uacProtocol` | Protocol of the active path (`UAC1` / `0x00` or `UAC2` / `0x20`). |
+| `interfaceNumber` / `alternateSetting` | Descriptor-selected streaming alternate. |
+| `clockConfidence` | `verified`, `read_only_matched`, `set_without_readback`, `descriptor_fixed`, or `incomplete`. |
+| `requiredClockRateHz` / `negotiatedClockRateHz` | Required source rate versus the rate observed or programmed after negotiation. |
+| `rateConfirmation` | `pending`, `confirmed`, `set_without_readback`, or `unconfirmed`. |
+| `feedbackConfidence` | `not_configured`, `acquiring`, `locked`, `stale`, or `failed`. |
+| `transportConfidence` | Aggregate of clock and feedback confidence (`high`, `medium`, `low`, `incomplete`). |
+
+Info Audio reads these fields from the live session status JSON. Logcat continues to emit `UAC2_CLOCK_READY`, `PLAYBACK_START_SUCCESS`, and feedback telemetry under `FloweryUsbNative`.
+
 Remaining work before considering adaptive playback production-ready:
 
 - Add frequency-response, alias-rejection, latency, CPU, seek-reset, and
@@ -79,10 +131,80 @@ Remaining work before considering adaptive playback production-ready:
   feedback behavior.
 - Expose the actual negotiated USB clock and feedback state separately from
   the selected output tuple, including readback confidence for UAC1/UAC2.
-- Define and test the independent AAudio compatibility policy using the
-  actual opened AAudio stream format and sample rate; do not infer the
-  negotiated format from the requested format.
 - Promote bit-perfect from candidate to verified only after all Flowery-side
   processing and transport invariants are checked. Hardware/analog output
   cannot be certified by software telemetry alone.
 No CI, log, or text-output files are created by this feature.
+
+
+## UAC1 continuous sample-rate ranges
+
+UAC1 Type I format descriptors may advertise a continuous sample-rate range
+(`bSamFreqType = 0`) instead of a discrete list. Flowery treats that range as
+authoritative only when the selected alternate also advertises endpoint
+sampling-frequency control (`bmAttributes` bit 0 in the class-specific
+endpoint descriptor). Planning then requires a UAC1 endpoint `SET_CUR` for the
+chosen rate; the session reports `rate_authority=descriptor_continuous` and
+`clockConfidence=set_without_readback` after a successful control transfer
+(UAC1 has no standard frequency readback on that path).
+
+Rates outside the advertised continuous range are rejected at planning time.
+Packet scheduling uses the selected integer sample rate and remains independent
+of whether the rate came from a discrete list or a continuous range.
+
+## Feedback association scope
+
+- Asynchronous OUT with a protocol-valid explicit feedback endpoint is supported
+  for UAC1 and UAC2. On UAC2, a single IN feedback endpoint in the same alternate
+  is associated even when its endpoint number differs from the data OUT endpoint
+  (common on dual-path class-compliant DACs). Session status reports
+  `feedbackConfidence=locked` once samples are accepted.
+- Asynchronous OUT without an explicit feedback endpoint uses **implicit
+  feedback**: packets are scheduled at the negotiated nominal sample rate and
+  no device feedback clock is read. UAC1 requires `bSynchAddress = 0` with no
+  feedback endpoint; UAC2 requires no feedback endpoint in the alternate.
+  Status reports `usesImplicitFeedback=true` and
+  `feedbackConfidence=implicit_nominal`.
+- Adaptive and synchronous OUT endpoints that correctly omit feedback remain
+  eligible; they rely on the host service interval rather than feedback.
+- Asynchronous OUT that names a missing or invalid explicit feedback association
+  (for example a non-zero UAC1 `bSynchAddress` without that endpoint) is still
+  rejected.
+
+### Asynchronous feedback priming
+
+UAC1/UAC2 asynchronous OUT with an explicit feedback endpoint may begin isochronous
+OUT transfers at the negotiated nominal sample rate while the feedback clock is
+still acquiring. Packet sizing switches to the measured feedback estimate once the
+tracker locks. Feedback completion failures before lock are retried without failing
+the stream; failures after lock remain terminal.
+
+## SuperSpeed USB Audio (P3)
+
+When the negotiated libusb bus speed is SuperSpeed or SuperSpeed Plus, the
+isochronous scheduler uses 125 µs service-interval units and four-byte
+high-speed-style feedback packets. Configuration parsing records SuperSpeed
+Endpoint Companion (`bDescriptorType = 0x30`) `wBytesPerInterval` values and
+prefers them as the per-interval payload budget so burst capacity is not
+under-counted relative to the base endpoint `wMaxPacketSize`.
+
+## USB Audio Class 3.0 (UAC3)
+
+Configuration parsing recognizes Audio class protocol `0x30`. UAC3
+AudioStreaming alternates use the 23-byte AS_GENERAL descriptor for Type I
+PCM geometry (`bmFormats`, `bSubslotSize`, `bBitResolution`) and resolve
+channel counts from Cluster high-capability headers (`bDescriptorSubtype =
+0x47`) referenced by `wClusterDescrID`. Endpoint and explicit/implicit
+feedback association follow the UAC2 rules. Sample rates remain clock-sourced;
+planning accepts the host rate without issuing UAC2-layout clock controls
+until a dedicated UAC3 control path exists.
+
+## UAC3 clock control runtime
+
+UAC3 Clock Source, Selector, and Multiplier entities are resolved from the
+AudioControl interface (protocol `0x30`). Frequency CUR/RANGE transfers reuse
+the UAC2 request codes (`0x01` / `0x02`) with entity-indexed `wIndex` layout.
+Descriptor subtypes differ from UAC2 (`0x0B` source, `0x0C` selector, `0x0D`
+multiplier) and `bmControls` fields are 32-bit; the host programmability bits
+for sample frequency remain in the low pair and drive the existing negotiation
+path (`negotiateUac2Clock`).

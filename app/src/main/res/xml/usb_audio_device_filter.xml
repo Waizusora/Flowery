@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match the standard USB Audio device class only; never match by VID/PID. -->
+    <usb-device class="1" />
+</resources>

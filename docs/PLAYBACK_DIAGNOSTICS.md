@@ -61,3 +61,58 @@ adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics
 ## AAudio performance mode
 
 AAudio requests `AAUDIO_PERFORMANCE_MODE_NONE` (Balanced) for every Android-managed output stream. Flowery does not expose Low Latency, Power Saving, or Adaptive performance profiles. The stream's actual performance mode is available in the native output diagnostics (`AAudioStream_getPerformanceMode`); Android may negotiate a mode different from the request. Sharing mode (Exclusive or Shared) is a separate property and must not be interpreted as a performance profile.
+
+
+## USB Direct confidence and clock diagnostics
+
+When USB Direct is active, Info Audio and `usbPlaybackStatusJson()` expose a structured confidence summary in addition to the existing feedback telemetry:
+
+- `uacVersion`: `UAC1` or `UAC2` for the negotiated path.
+- `clockConfidence`: outcome of clock negotiation (`verified` for host-programmable UAC2 with GET_CUR confirmation, `read_only_matched` when a read-only UAC2 source already matches, `set_without_readback` for UAC1 endpoint SET_CUR, `descriptor_fixed` when the alternate advertises a fixed rate).
+- `requiredClockRateHz` / `negotiatedClockRateHz`: the rate demanded by the selected alternate versus the rate observed or programmed on the device.
+- `rateConfirmation`: whether the planned rate was confirmed after negotiation.
+- `feedbackConfidence`: state of the explicit-feedback endpoint (`locked`, `acquiring`, `stale`, `not_configured`).
+- `transportConfidence`: coarse aggregate of clock and feedback confidence for diagnostics only.
+
+These fields describe Flowery-side negotiation and feedback observation. They do not certify DAC analog output or host-controller timing.
+
+### Implicit feedback
+
+When the USB plan sets `uses_implicit_feedback`, Info Audio reports
+`feedbackConfidence=implicit_nominal` and does not open a feedback endpoint.
+Isochronous scheduling uses the negotiated nominal sample rate.
+
+
+### USB compatibility rejection diagnostics
+
+When `USB_COMPATIBILITY_REJECTED` is logged, Flowery also emits:
+
+- `USB_AUDIO_INTERFACE` / `USB_AC_DESCRIPTOR` / `USB_AS_DESCRIPTOR` / `USB_AUDIO_ENDPOINT` — raw descriptor slices for Audio class interfaces
+- `USB_DESCRIPTOR_SUMMARY` — counts of those slices and total configuration size
+- `USB_CONFIG_DESCRIPTOR_HEX` — full configuration blob (up to 2048 bytes) for offline reconstruction
+- `parsedFormatCount` and each `USB_PARSE_WARNING` / `USB_PARSE_FORMAT` entry from the native parser
+
+A `parsedFormatCount` of zero means every AudioStreaming candidate was rejected during descriptor parse (for example invalid feedback association or endpoint layout), not merely that the source PCM tuple was unmatched.
+
+### USB stream terminal errors
+
+- `USB_STREAM_ERROR <message>` is logged when the isochronous worker records a terminal failure.
+- `USB_STREAM_END` includes the same `error=` field (or `none` on clean EOF/stop).
+- `USB_FEEDBACK_ACQUIRE_RETRY` records non-terminal feedback transfer failures while
+  the host is still priming OUT at the nominal rate before the feedback clock locks.
+  It is also logged once per stream when an out-of-range (stale) feedback value is
+  ignored during the 2-second acquisition grace period after stream start.
+
+### USB feedback cadence logging
+
+`USB_FEEDBACK_CADENCE` is emitted at most about once every five seconds while
+feedback samples are accepted. An interval is counted as delayed only when it
+exceeds four times the descriptor polling period, which matches typical Android
+high-speed host scheduling without flooding diagnostics.
+
+### Output route preference
+
+Settings → Audio exposes Auto, USB DAC, AUX, Speaker, and Bluetooth. Auto selects the
+newest external output; explicit choices force that target. When the preferred or
+detected route changes during playback, the engine pauses with
+`Paused · output route changed` so the next resume/play can open the new route.

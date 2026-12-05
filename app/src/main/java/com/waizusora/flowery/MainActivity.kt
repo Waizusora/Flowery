@@ -13,6 +13,7 @@ import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -96,12 +97,15 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private val usbPermissionAction = "com.waizusora.flowery.USB_PERMISSION"
-    private val usbPermissionRequests = mutableSetOf<String>()
-    private val usbPermissionDeniedDevices = mutableSetOf<String>()
+    private val usbPermissionTracker = UsbPermissionRequestTracker()
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
@@ -112,10 +116,7 @@ class MainActivity : ComponentActivity() {
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val detached = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    detached?.deviceName?.let {
-                        usbPermissionRequests.remove(it)
-                        usbPermissionDeniedDevices.remove(it)
-                    }
+                    detached?.deviceName?.let(usbPermissionTracker::onDetached)
                     Log.i("FloweryUsbPermission", "USB_DEVICE_DETACHED device=${detached?.deviceName}")
                     status = "USB DAC disconnected"
                 }
@@ -125,8 +126,7 @@ class MainActivity : ComponentActivity() {
                     val manager = getSystemService(Context.USB_SERVICE) as UsbManager
                     val actualGrant = device != null && manager.hasPermission(device)
                     device?.deviceName?.let { deviceName ->
-                        usbPermissionRequests.remove(deviceName)
-                        if (!actualGrant) usbPermissionDeniedDevices.add(deviceName)
+                        usbPermissionTracker.onResult(deviceName, actualGrant)
                     }
                     Log.i(
                         "FloweryUsbPermission",
@@ -144,19 +144,24 @@ class MainActivity : ComponentActivity() {
     private fun requestUsbPermissionForConnectedAudioDevice() {
         val manager = getSystemService(Context.USB_SERVICE) as UsbManager
         val device = manager.deviceList.values.firstOrNull { candidate ->
-            (0 until candidate.interfaceCount).any { index ->
-                val audioInterface = candidate.getInterface(index)
-                audioInterface.interfaceClass == 1 && audioInterface.interfaceSubclass == 2 &&
-                    (0 until audioInterface.endpointCount).any { endpointIndex ->
-                        val endpoint = audioInterface.getEndpoint(endpointIndex)
-                        endpoint.type == 1 && endpoint.direction == 0
-                    }
-            }
+            UsbAudioDevicePolicy.hasPlaybackStreamingInterface(
+                (0 until candidate.interfaceCount).map { index ->
+                    val audioInterface = candidate.getInterface(index)
+                    UsbAudioInterfaceDescriptor(
+                        interfaceClass = audioInterface.interfaceClass,
+                        interfaceSubclass = audioInterface.interfaceSubclass,
+                        endpoints = (0 until audioInterface.endpointCount).map { endpointIndex ->
+                            val endpoint = audioInterface.getEndpoint(endpointIndex)
+                            UsbAudioEndpointDescriptor(endpoint.type, endpoint.direction)
+                        }
+                    )
+                }
+            )
         } ?: run {
             Log.d("FloweryUsbPermission", "USB_AUDIO_DEVICE_NOT_FOUND")
             return
         }
-        if (device.deviceName in usbPermissionDeniedDevices) {
+        if (usbPermissionTracker.isDenied(device.deviceName)) {
             Log.i("FloweryUsbPermission", "USB_PERMISSION_DENIAL_SUPPRESSED_UNTIL_DETACH device=${device.deviceName}")
             return
         }
@@ -165,7 +170,7 @@ class MainActivity : ComponentActivity() {
             status = "USB DAC permission granted · ready for USB playback"
             return
         }
-        if (!usbPermissionRequests.add(device.deviceName)) return
+        if (!usbPermissionTracker.beginRequest(device.deviceName)) return
 
         val permissionIntent = PendingIntent.getBroadcast(
             this,
@@ -179,7 +184,7 @@ class MainActivity : ComponentActivity() {
         )
         runCatching { manager.requestPermission(device, permissionIntent) }
             .onFailure { error ->
-                usbPermissionRequests.remove(device.deviceName)
+                usbPermissionTracker.onRequestFailed(device.deviceName)
                 Log.e("FloweryUsbPermission", "USB_PERMISSION_REQUEST_FAILED device=${device.deviceName}", error)
                 status = "Unable to request USB DAC permission: ${error.message}"
             }
@@ -212,6 +217,9 @@ class MainActivity : ComponentActivity() {
     private val folders = mutableStateListOf<LibraryFolder>()
     private val tracks = mutableStateListOf<AudioTrackItem>()
     private var status by mutableStateOf("Choose a music folder to begin")
+    private var libraryScanActive by mutableStateOf(false)
+    private var libraryScanStatus by mutableStateOf("No library scan has been run")
+    private var libraryScanGeneration = 0L
     private var isPlaying by mutableStateOf(false)
     private var hasPlaybackSession by mutableStateOf(false)
     private var shuffleEnabled by mutableStateOf(false)
@@ -224,6 +232,7 @@ class MainActivity : ComponentActivity() {
     private var nowPlayingArtist by mutableStateOf("Unknown artist")
     private var infoTag by mutableStateOf<AudioTag?>(null)
     private var editingTag by mutableStateOf<AudioTag?>(null)
+    private var tagSaveInProgress by mutableStateOf(false)
     private var volume by mutableStateOf(1f)
     private var nextVolumeCommandId = 0L
     private var pendingVolumeCommandId: Long? = null
@@ -232,6 +241,8 @@ class MainActivity : ComponentActivity() {
     private var playbackOutputSampleRateHz by mutableStateOf(0)
     private var playbackOutputBitDepth by mutableStateOf(0)
     private var playbackOutputBackend by mutableStateOf("—")
+    private var playbackOutputRoute by mutableStateOf("unknown")
+    private var playbackOutputRouteName by mutableStateOf("Unknown")
     private var playbackDecodedSampleRateHz by mutableStateOf(0)
     private var playbackDecodedPcmFormat by mutableStateOf("—")
     private var playbackOutputPcmFormat by mutableStateOf("—")
@@ -248,6 +259,12 @@ class MainActivity : ComponentActivity() {
     private var usbVolumeMaxDb by mutableStateOf(Float.NaN)
     private var usbVolumeResolutionDb by mutableStateOf(Float.NaN)
     private val io = Executors.newSingleThreadExecutor()
+    private val metadataIo = Executors.newFixedThreadPool(2)
+    private val lyricsIo = Executors.newSingleThreadExecutor()
+    private var playbackMetadataGeneration = 0L
+    private var inspectionGeneration = 0L
+    private var tagEditorGeneration = 0L
+    private var tagEditorLoadingKey: String? = null
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
@@ -294,6 +311,8 @@ class MainActivity : ComponentActivity() {
             playbackOutputSampleRateHz = intent.getIntExtra(PlaybackService.EXTRA_OUTPUT_SAMPLE_RATE, playbackOutputSampleRateHz)
             playbackOutputBitDepth = intent.getIntExtra(PlaybackService.EXTRA_OUTPUT_BIT_DEPTH, playbackOutputBitDepth)
             playbackOutputBackend = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_BACKEND) ?: playbackOutputBackend
+            playbackOutputRoute = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_ROUTE) ?: playbackOutputRoute
+            playbackOutputRouteName = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_ROUTE_NAME) ?: playbackOutputRouteName
             playbackDecodedSampleRateHz = intent.getIntExtra(PlaybackService.EXTRA_DECODED_SAMPLE_RATE, playbackDecodedSampleRateHz)
             playbackDecodedPcmFormat = intent.getStringExtra(PlaybackService.EXTRA_DECODED_PCM_FORMAT) ?: playbackDecodedPcmFormat
             playbackOutputPcmFormat = intent.getStringExtra(PlaybackService.EXTRA_OUTPUT_PCM_FORMAT) ?: playbackOutputPcmFormat
@@ -328,27 +347,42 @@ class MainActivity : ComponentActivity() {
                 persistLastPlayedTrack(nextTrack)
             }
             if (reportedStatus == "Stopped" || reportedStatus == "Playback finished") hasPlaybackSession = false
-            if (nextTrack != null && (selectedTrack?.uri != nextTrack.uri || selectedTrack?.cueStartMs != nextTrack.cueStartMs ||
-                    selectedTrack?.cuePlaylist != nextTrack.cuePlaylist || selectedTrack?.playlistName != nextTrack.playlistName ||
-                    selectedTrack?.playlistOrder != nextTrack.playlistOrder)) {
+            if (nextTrack != null && !sameTrackSelection(selectedTrack, nextTrack)) {
                 selectedTrack = nextTrack
+                val generation = ++playbackMetadataGeneration
+                inspectionGeneration++
+                invalidateTagEditorLoad()
+                infoTag = null
+                editingTag = null
                 playbackDurationMs = 0L
                 currentTag = null
                 lyrics = emptyList()
-                io.execute {
+                metadataIo.execute {
+                    val startedAt = System.nanoTime()
                     val tag = runCatching { readTag(nextTrack) }.getOrNull()
-                    val parsed = nextTrack.sidecarLyricsUri?.let { lyricUri ->
-                        runCatching { contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) } }.getOrNull()
-                    }.orEmpty()
+                    val durationMs = resolveTrackDurationMs(nextTrack, tag)
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null}")
                     runOnUiThread {
+                        if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, nextTrack)) return@runOnUiThread
                         currentTag = tag
-                        lyrics = parsed
-                        if (playbackDurationMs <= 0L) playbackDurationMs = resolveTrackDurationMs(nextTrack, tag)
+                        if (playbackDurationMs <= 0L) playbackDurationMs = durationMs
                         sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
                             val virtualTitle = nextTrack.cuePlaylist != null || nextTrack.playlistName != null
                             putExtra(PlaybackService.EXTRA_TITLE,
                                 if (virtualTitle) nextTrack.title else tag?.title?.ifBlank { nextTrack.title } ?: nextTrack.title)
                             putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                        }
+                    }
+                    lyricsIo.execute {
+                        val lyricStartedAt = System.nanoTime()
+                        val parsed = runCatching { readTrackLyrics(nextTrack, tag) }.getOrDefault(emptyList())
+                        Log.i("FloweryDiagnostics", "TRACK_LYRICS_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - lyricStartedAt) / 1_000_000L} lines=${parsed.size}")
+                        runOnUiThread {
+                            if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, nextTrack)) {
+                                lyrics = parsed
+                            } else {
+                                Log.i("FloweryDiagnostics", "TRACK_LYRICS_DISCARDED source=service_track generation=$generation currentGeneration=$playbackMetadataGeneration")
+                            }
                         }
                     }
                 }
@@ -369,8 +403,10 @@ class MainActivity : ComponentActivity() {
         restoreLastPlayedTrack()
         refreshOutputVolume()
         setContent {
-            val savedTheme = getSharedPreferences("flowery_preferences", MODE_PRIVATE)
-                .getString("theme", "Auto")
+            var savedTheme by remember {
+                mutableStateOf(getSharedPreferences("flowery_preferences", MODE_PRIVATE)
+                    .getString("theme", "Auto") ?: "Auto")
+            }
             val darkTheme = when (savedTheme) {
                 "Light" -> false
                 "Black", "Dark" -> true
@@ -379,9 +415,14 @@ class MainActivity : ComponentActivity() {
             FloweryTheme(darkTheme = darkTheme) {
             FloweryNavigation(
                 context = this,
+                onThemeChanged = { selected ->
+                    savedTheme = when (selected) { "Dark" -> "Black"; "Light" -> "Light"; else -> "Auto" }
+                },
                 folders = folders,
                 tracks = tracks,
                 status = status,
+                libraryScanActive = libraryScanActive,
+                libraryScanStatus = libraryScanStatus,
                 audioSourceLabel = currentTag?.fileName ?: selectedTrack?.title ?: "No file selected",
                 isPlaying = isPlaying,
                 shuffleEnabled = shuffleEnabled,
@@ -397,6 +438,8 @@ class MainActivity : ComponentActivity() {
                 outputSampleRateHz = playbackOutputSampleRateHz,
                 outputBitDepth = playbackOutputBitDepth,
                 outputBackend = playbackOutputBackend,
+                outputRoute = playbackOutputRoute,
+                outputRouteName = playbackOutputRouteName,
                 decodedSampleRateHz = playbackDecodedSampleRateHz,
                 decodedPcmFormat = playbackDecodedPcmFormat,
                 outputPcmFormat = playbackOutputPcmFormat,
@@ -413,7 +456,7 @@ class MainActivity : ComponentActivity() {
                 usbVolumeMinDb = usbVolumeMinDb,
                 usbVolumeMaxDb = usbVolumeMaxDb,
                 usbVolumeResolutionDb = usbVolumeResolutionDb,
-                onAddFolder = { folderPicker.launch(null) },
+                onAddFolder = { if (!libraryScanActive) folderPicker.launch(null) },
                 onRequestNotificationPermission = {
                     if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 },
@@ -423,14 +466,13 @@ class MainActivity : ComponentActivity() {
                             Uri.parse("package:$packageName")))
                     }
                 },
-                onRequestUsbPermission = ::requestUsbPermissionForConnectedAudioDevice,
                 onRemoveFolder = ::removeFolder,
                 onToggleFolder = ::toggleFolder,
                 onScan = ::scanLibrary,
                 onRefreshFolder = ::refreshFolder,
                 onPlay = { track, folderTracks -> playTrack(track, folderTracks) },
                 onInspect = ::inspectTrack,
-                onEdit = { currentTag?.let { if (it.writable) editingTag = it else infoTag = it } },
+                onEdit = ::openTagEditor,
                 onTogglePlayback = {
                     if (isPlaying) {
                         sendPlaybackCommand(PlaybackService.ACTION_PAUSE)
@@ -474,8 +516,11 @@ class MainActivity : ComponentActivity() {
             editingTag?.let { tag ->
                 TagEditorDialog(
                     tag = tag,
-                    onDismiss = { editingTag = null },
-                    onSave = { edited -> editingTag = null; saveTags(edited) }
+                    isSaving = tagSaveInProgress,
+                    onDismiss = { if (!tagSaveInProgress) editingTag = null },
+                    onSave = ::saveTags,
+                    onAddArtwork = { uri, complete -> loadArtwork(uri, complete) },
+                    onSearchArtwork = { artworkTag, complete -> searchAlbumArtwork(artworkTag, complete) }
                 )
             }
             }
@@ -509,11 +554,16 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         unregisterReceiver(playbackReceiver)
         unregisterReceiver(usbPermissionReceiver)
-        usbPermissionRequests.clear()
+        usbPermissionTracker.clearPending()
         super.onStop()
     }
 
     override fun onDestroy() {
+        playbackMetadataGeneration++
+        inspectionGeneration++
+        invalidateTagEditorLoad()
+        metadataIo.shutdownNow()
+        lyricsIo.shutdownNow()
         io.shutdownNow()
         super.onDestroy()
     }
@@ -543,6 +593,14 @@ class MainActivity : ComponentActivity() {
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }.onFailure { error ->
+                Log.i("FloweryDiagnostics", "SAF_FOLDER_WRITE_GRANT_UNAVAILABLE uri=$uri", error)
+            }
         }.onFailure { error ->
             Log.w("FloweryDiagnostics", "SAF_PERSIST_READ_GRANT_FAILURE uri=$uri", error)
         }
@@ -565,6 +623,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun removeFolder(folder: LibraryFolder) {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_FOLDER_REMOVE_IGNORED reason=scan_in_progress")
+            return
+        }
         folders.remove(folder)
         runCatching {
             val uri = Uri.parse(folder.uri)
@@ -581,30 +643,78 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleFolder(folder: LibraryFolder, enabled: Boolean) {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_FOLDER_TOGGLE_IGNORED reason=scan_in_progress")
+            return
+        }
         val index = folders.indexOf(folder)
         if (index >= 0) folders[index] = folder.copy(enabled = enabled)
         persistFolders()
     }
 
+    private fun beginLibraryScan(operation: String, rootCount: Int): Pair<Long, Long>? {
+        if (libraryScanActive) {
+            Log.i("FloweryDiagnostics", "LIBRARY_SCAN_REQUEST_IGNORED operation=$operation reason=already_running generation=$libraryScanGeneration")
+            return null
+        }
+        val generation = ++libraryScanGeneration
+        val startedAt = SystemClock.elapsedRealtime()
+        libraryScanActive = true
+        libraryScanStatus = if (operation == "refresh") "Refreshing library folder…" else "Scanning selected folders…"
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_START generation=$generation operation=$operation rootCount=$rootCount")
+        return generation to startedAt
+    }
+
+    private fun finishLibraryScan(
+        generation: Long,
+        startedAt: Long,
+        operation: String,
+        resultCount: Int?,
+        error: Throwable? = null
+    ) {
+        val elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        if (error == null) {
+            libraryScanStatus = if (operation == "refresh") {
+                "Folder refresh complete · $resultCount audio entries · ${elapsedMs} ms"
+            } else {
+                "Scan complete · $resultCount audio entries · ${elapsedMs} ms"
+            }
+            Log.i("FloweryDiagnostics", "LIBRARY_SCAN_COMPLETE generation=$generation operation=$operation elapsedMs=$elapsedMs audioEntries=$resultCount")
+        } else {
+            libraryScanStatus = if (operation == "refresh") {
+                "Folder refresh failed · ${error.message ?: error.javaClass.simpleName}"
+            } else {
+                "Scan failed · ${error.message ?: error.javaClass.simpleName}"
+            }
+            Log.e("FloweryDiagnostics", "LIBRARY_SCAN_FAILED generation=$generation operation=$operation elapsedMs=$elapsedMs errorType=${error.javaClass.simpleName} message=${error.message}", error)
+        }
+        libraryScanActive = false
+        Log.i("FloweryDiagnostics", "LIBRARY_SCAN_STATE_COMMITTED generation=$generation active=$libraryScanActive status=${libraryScanStatus}")
+    }
+
     private fun scanLibrary() {
-        status = "Scanning selected folders…"
+        val roots = folders.toList().filter { it.enabled }
+        val run = beginLibraryScan("full", roots.size) ?: return
+        val (generation, startedAt) = run
         io.execute {
             try {
-                val found = LibraryScanner(this).scan(folders.toList())
+                require(roots.isNotEmpty()) { "No enabled library folders" }
+                val found = LibraryScanner(this).scan(roots)
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(found)
                     persistScannedTracks()
-                    status = "Scan complete · ${found.size} audio files"
+                    finishLibraryScan(generation, startedAt, "full", found.size)
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Scan failed: ${error.message}" }
+                runOnUiThread { finishLibraryScan(generation, startedAt, "full", null, error) }
             }
         }
     }
 
     private fun refreshFolder(folder: LibraryFolder) {
-        status = "Refreshing ${folder.name}…"
+        val run = beginLibraryScan("refresh", 1) ?: return
+        val (generation, startedAt) = run
         io.execute {
             try {
                 val refreshed = LibraryScanner(this).scan(listOf(folder))
@@ -612,10 +722,10 @@ class MainActivity : ComponentActivity() {
                     tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
                     tracks.addAll(refreshed)
                     persistScannedTracks()
-                    status = "Folder refreshed · ${refreshed.size} audio files"
+                    finishLibraryScan(generation, startedAt, "refresh", refreshed.size)
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Refresh failed: ${error.message}" }
+                runOnUiThread { finishLibraryScan(generation, startedAt, "refresh", null, error) }
             }
         }
     }
@@ -626,6 +736,7 @@ class MainActivity : ComponentActivity() {
             array.put(JSONObject().apply {
                 put("uri", track.uri.toString())
                 put("title", track.title)
+                put("artist", track.artist)
                 put("folder", track.folder)
                 put("mimeType", track.mimeType ?: JSONObject.NULL)
                 put("lyricsUri", track.sidecarLyricsUri?.toString() ?: JSONObject.NULL)
@@ -653,6 +764,7 @@ class MainActivity : ComponentActivity() {
                 tracks += AudioTrackItem(
                     uri = uri,
                     title = item.optString("title"),
+                    artist = item.optString("artist"),
                     folder = item.optString("folder"),
                     mimeType = item.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
                     sidecarLyricsUri = lyrics,
@@ -700,22 +812,13 @@ class MainActivity : ComponentActivity() {
     private fun restoreLastPlayedTrack() {
         val track = findLastPlayedTrack() ?: return
         selectedTrack = track
-        io.execute {
+        val generation = ++playbackMetadataGeneration
+        metadataIo.execute {
             val tag = runCatching { readTag(track) }.getOrNull()
-            val parsedLyrics = track.sidecarLyricsUri?.let { lyricUri ->
-                runCatching {
-                    contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) }
-                }.getOrNull()
-            }.orEmpty()
             val durationMs = resolveTrackDurationMs(track, tag)
             runOnUiThread {
-                if (selectedTrack?.uri == track.uri &&
-                    selectedTrack?.cueStartMs == track.cueStartMs &&
-                    selectedTrack?.cuePlaylist == track.cuePlaylist &&
-                    selectedTrack?.playlistName == track.playlistName &&
-                    selectedTrack?.playlistOrder == track.playlistOrder) {
+                if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
                     currentTag = tag
-                    lyrics = parsedLyrics
                     playbackDurationMs = durationMs
                     nowPlayingTitle = tag?.title?.takeIf { it.isNotBlank() }
                         ?: track.title.ifBlank { "Unknown track" }
@@ -723,8 +826,38 @@ class MainActivity : ComponentActivity() {
                     if (!hasPlaybackSession) status = "Ready to resume · $nowPlayingTitle"
                 }
             }
+            lyricsIo.execute {
+                val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+                runOnUiThread {
+                    if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
+                        lyrics = parsedLyrics
+                    }
+                }
+            }
         }
     }
+    private fun readTrackLyrics(track: AudioTrackItem, tag: AudioTag?): List<LyricLine> {
+        val embedded = tag?.lyrics?.takeIf { it.isNotBlank() }?.let { content ->
+            runCatching {
+                val timed = LrcParser.parse(content)
+                if (timed.isNotEmpty()) timed else LrcParser.parsePlain(content)
+            }.getOrNull()
+        }.orEmpty()
+        if (embedded.isNotEmpty()) return embedded
+
+        return LyricsRepository.load(this, track).orEmpty().ifEmpty {
+            track.sidecarLyricsUri?.let { lyricUri ->
+                runCatching {
+                    val extension = Uri.decode(lyricUri.lastPathSegment.orEmpty())
+                        .substringAfterLast('.', "lrc").lowercase()
+                    contentResolver.openInputStream(lyricUri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        LrcParser.parseDownloaded(it.readText(), extension)
+                    }
+                }.getOrNull()
+            }.orEmpty()
+        }
+    }
+
     private fun extensionOf(track: AudioTrackItem): String =
         Uri.decode(track.uri.lastPathSegment.orEmpty()).substringAfterLast('.', "")
 
@@ -765,6 +898,14 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    private fun sameTrackSelection(left: AudioTrackItem?, right: AudioTrackItem?): Boolean =
+        left != null && right != null &&
+            left.uri == right.uri &&
+            (left.cueStartMs ?: 0L) == (right.cueStartMs ?: 0L) &&
+            left.cuePlaylist == right.cuePlaylist &&
+            left.playlistName == right.playlistName &&
+            left.playlistOrder == right.playlistOrder
+
     private fun resolveTrackDurationMs(track: AudioTrackItem, tag: AudioTag?): Long {
         val sourceDuration = tag?.durationMs?.takeIf { it > 0L } ?: runCatching {
             val retriever = MediaMetadataRetriever()
@@ -786,97 +927,378 @@ class MainActivity : ComponentActivity() {
             track.playlistName != null -> folderTracks.filter { it.playlistName == track.playlistName }.sortedBy { it.playlistOrder ?: Int.MAX_VALUE }
             else -> folderTracks.filter { it.cuePlaylist == null && it.playlistName == null }
         }
+        val queueIndex = playbackTracks.indexOfFirst { sameTrackSelection(it, track) }.coerceAtLeast(0)
+        val queueUris = ArrayList(playbackTracks.map { it.uri.toString() })
+        val queueTitles = ArrayList(playbackTracks.map { it.title })
+        val queueArtists = ArrayList(playbackTracks.map { if (it.uri == track.uri) "Unknown artist" else "Local music" })
+        val queueCueStarts = playbackTracks.map { it.cueStartMs ?: 0L }.toLongArray()
+        val queueCueEnds = playbackTracks.map { it.cueEndMs ?: 0L }.toLongArray()
+
+        val generation = ++playbackMetadataGeneration
+        inspectionGeneration++
+        invalidateTagEditorLoad()
         selectedTrack = track
         persistLastPlayedTrack(track)
         hasPlaybackSession = false
         currentTag = null
+        infoTag = null
+        editingTag = null
         lyrics = emptyList()
-        status = "Reading tags and preparing ${track.title}…"
-        io.execute {
-            try {
-                val tag = runCatching { readTag(track) }.getOrNull()
-                val parsedLyrics = track.sidecarLyricsUri?.let { lyricUri ->
-                    contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) }
-                }.orEmpty()
-                runOnUiThread {
-                    currentTag = tag
-                    lyrics = parsedLyrics
-                    playbackPositionMs = 0L
-                    playbackDurationMs = resolveTrackDurationMs(track, tag)
-                    if (tag == null) status = "Tags unavailable for this format · playback continues"
-                    val queueUris = ArrayList(playbackTracks.map { it.uri.toString() })
-                    val queueTitles = ArrayList(playbackTracks.map { item ->
-                        if (item.cuePlaylist == null && item.playlistName == null && item.uri == track.uri) {
-                            tag?.title?.ifBlank { item.title } ?: item.title
-                        } else item.title
-                    })
-                    val queueArtists = ArrayList(playbackTracks.map { item ->
-                        if (item.cuePlaylist == null && item.playlistName == null && item.uri == track.uri) {
-                            tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist"
-                        } else "Local music"
-                    })
-                    val queueIndex = playbackTracks.indexOfFirst { it.uri == track.uri && it.cueStartMs == track.cueStartMs && it.playlistOrder == track.playlistOrder }.coerceAtLeast(0)
-                    val queueCueStarts = playbackTracks.map { it.cueStartMs ?: 0L }.toLongArray()
-                    val queueCueEnds = playbackTracks.map { it.cueEndMs ?: 0L }.toLongArray()
-                    val command = Intent(this, PlaybackService::class.java)
-                        .setAction(PlaybackService.ACTION_PLAY)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_QUEUE, queueUris)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_TITLES, queueTitles)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, queueArtists)
-                        .putExtra(PlaybackService.EXTRA_CUE_STARTS, queueCueStarts)
-                        .putExtra(PlaybackService.EXTRA_CUE_ENDS, queueCueEnds)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_CUE_PLAYLISTS, ArrayList(playbackTracks.map { it.cuePlaylist.orEmpty() }))
-                        .putStringArrayListExtra(PlaybackService.EXTRA_PLAYLIST_NAMES, ArrayList(playbackTracks.map { it.playlistName.orEmpty() }))
-                        .putIntegerArrayListExtra(PlaybackService.EXTRA_PLAYLIST_ORDERS, ArrayList(playbackTracks.map { it.playlistOrder ?: -1 }))
-                        .putExtra(PlaybackService.EXTRA_INDEX, queueIndex)
-                    androidx.core.content.ContextCompat.startForegroundService(this, command)
+        playbackPositionMs = 0L
+        playbackDurationMs = 0L
+        status = "Starting playback · loading metadata in background…"
+
+        Log.i("FloweryDiagnostics", "TRACK_SELECTION generation=$generation uri=${track.uri} queueSize=${playbackTracks.size} index=$queueIndex")
+        val command = Intent(this, PlaybackService::class.java)
+            .setAction(PlaybackService.ACTION_PLAY)
+            .putStringArrayListExtra(PlaybackService.EXTRA_QUEUE, queueUris)
+            .putStringArrayListExtra(PlaybackService.EXTRA_TITLES, queueTitles)
+            .putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, queueArtists)
+            .putExtra(PlaybackService.EXTRA_CUE_STARTS, queueCueStarts)
+            .putExtra(PlaybackService.EXTRA_CUE_ENDS, queueCueEnds)
+            .putStringArrayListExtra(PlaybackService.EXTRA_CUE_PLAYLISTS, ArrayList(playbackTracks.map { it.cuePlaylist.orEmpty() }))
+            .putStringArrayListExtra(PlaybackService.EXTRA_PLAYLIST_NAMES, ArrayList(playbackTracks.map { it.playlistName.orEmpty() }))
+            .putIntegerArrayListExtra(PlaybackService.EXTRA_PLAYLIST_ORDERS, ArrayList(playbackTracks.map { it.playlistOrder ?: -1 }))
+            .putExtra(PlaybackService.EXTRA_INDEX, queueIndex)
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this, command)
+            Log.i("FloweryDiagnostics", "PLAY_COMMAND_SENT generation=$generation queueSize=${playbackTracks.size}")
+        } catch (error: Throwable) {
+            status = "Unable to start playback: ${error.message}"
+            Log.e("FloweryDiagnostics", "PLAY_COMMAND_FAILED generation=$generation", error)
+            return
+        }
+
+        metadataIo.execute {
+            val startedAt = System.nanoTime()
+            val tagStartedAt = System.nanoTime()
+            val tag = runCatching { readTag(track) }.getOrNull()
+            val tagElapsedMs = (System.nanoTime() - tagStartedAt) / 1_000_000L
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_tag elapsedMs=$tagElapsedMs available=${tag != null}")
+            val durationStartedAt = System.nanoTime()
+            val durationMs = resolveTrackDurationMs(track, tag)
+            val durationElapsedMs = (System.nanoTime() - durationStartedAt) / 1_000_000L
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=resolve_duration elapsedMs=$durationElapsedMs durationMs=$durationMs")
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=selection generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null}")
+            runOnUiThread {
+                if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, track)) {
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_DISCARDED generation=$generation currentGeneration=$playbackMetadataGeneration")
+                    return@runOnUiThread
                 }
-            } catch (error: Throwable) {
-                runOnUiThread { status = "Unable to load file: ${error.message}" }
+                currentTag = tag
+                playbackDurationMs = durationMs
+                status = if (tag == null) "Tags unavailable · playback continues" else "Playing · metadata loaded"
+                sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
+                    val virtualTitle = track.cuePlaylist != null || track.playlistName != null
+                    putExtra(PlaybackService.EXTRA_TITLE,
+                        if (virtualTitle) track.title else tag?.title?.ifBlank { track.title } ?: track.title)
+                    putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                }
+            }
+            lyricsIo.execute {
+                val lyricsStartedAt = System.nanoTime()
+                val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+                val lyricsElapsedMs = (System.nanoTime() - lyricsStartedAt) / 1_000_000L
+                Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_lyrics elapsedMs=$lyricsElapsedMs lines=${parsedLyrics.size}")
+                runOnUiThread {
+                    if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
+                        lyrics = parsedLyrics
+                    } else {
+                        Log.i("FloweryDiagnostics", "TRACK_LYRICS_DISCARDED source=selection generation=$generation currentGeneration=$playbackMetadataGeneration")
+                    }
+                }
             }
         }
     }
 
     private fun inspectTrack(track: AudioTrackItem) {
+        val generation = ++inspectionGeneration
+        infoTag = null
         status = "Reading audio metadata…"
-        io.execute {
+        metadataIo.execute {
             try {
+                val startedAt = System.nanoTime()
                 val tag = readTag(track)
-                runOnUiThread { infoTag = tag; status = "Metadata loaded with Lofty" }
+                Log.i("FloweryDiagnostics", "TRACK_INSPECTION_READY generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} uri=${track.uri}")
+                runOnUiThread {
+                    if (generation != inspectionGeneration) return@runOnUiThread
+                    infoTag = tag
+                    if (sameTrackSelection(selectedTrack, track)) {
+                        currentTag = tag
+                        Log.i("FloweryDiagnostics", "TRACK_METADATA_SHARED_WITH_PLAYBACK uri=${track.uri} writable=${tag.writable}")
+                    }
+                    status = "Metadata loaded with Lofty"
+                }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Metadata error: ${error.message}" }
+                runOnUiThread {
+                    if (generation != inspectionGeneration) return@runOnUiThread
+                    status = "Metadata error: ${error.message}"
+                }
             }
         }
     }
 
-    private fun saveTags(tag: AudioTag) {
-        status = "Writing metadata with Lofty…"
+    private fun tagEditorSelectionKey(track: AudioTrackItem): String =
+        listOf(
+            track.uri.toString(),
+            track.cueStartMs ?: 0L,
+            track.cuePlaylist.orEmpty(),
+            track.playlistName.orEmpty(),
+            track.playlistOrder ?: -1
+        ).joinToString("\u0000")
+
+    private fun invalidateTagEditorLoad() {
+        tagEditorGeneration++
+        tagEditorLoadingKey = null
+    }
+
+    private fun openTagEditor() {
+        val track = selectedTrack ?: run {
+            status = "Select a track before editing tags"
+            return
+        }
+        val cachedTag = currentTag?.takeIf { it.uri == track.uri }
+            ?: infoTag?.takeIf { it.uri == track.uri }
+        if (cachedTag != null) {
+            if (cachedTag.writable) editingTag = cachedTag else infoTag = cachedTag
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_OPEN source=cache uri=${track.uri} writable=${cachedTag.writable}")
+            return
+        }
+
+        val selectionKey = tagEditorSelectionKey(track)
+        if (tagEditorLoadingKey == selectionKey) {
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_DEDUPLICATED uri=${track.uri}")
+            return
+        }
+        val generation = ++tagEditorGeneration
+        tagEditorLoadingKey = selectionKey
+        status = "Loading metadata for Tag Editor…"
+        Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_START generation=$generation uri=${track.uri}")
+        metadataIo.execute {
+            val startedAt = System.nanoTime()
+            val result = runCatching { readTag(track) }
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_FINISH generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} success=${result.isSuccess}")
+            runOnUiThread {
+                if (generation != tagEditorGeneration || !sameTrackSelection(selectedTrack, track)) {
+                    Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_DISCARDED generation=$generation")
+                    return@runOnUiThread
+                }
+                tagEditorLoadingKey = null
+                result.onSuccess { tag ->
+                    currentTag = tag
+                    if (tag.writable) editingTag = tag else infoTag = tag
+                    status = if (tag.writable) "Tag Editor ready" else "This audio format is read-only"
+                }.onFailure { error ->
+                    status = "Unable to open Tag Editor: ${error.message}"
+                    Log.e("FloweryDiagnostics", "TAG_EDITOR_LOAD_FAILED generation=$generation", error)
+                }
+            }
+        }
+    }
+
+    private fun loadArtwork(uri: Uri, complete: (ByteArray?, String?, String?) -> Unit) {
         io.execute {
             try {
-                val extension = extensionOf(tracks.firstOrNull { it.uri == tag.uri } ?: AudioTrackItem(tag.uri, tag.fileName, "", null))
+                val mime = contentResolver.getType(uri).orEmpty()
+                require(mime.startsWith("image/")) { "Selected document is not an image" }
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 25 * 1024 * 1024) { "Album artwork exceeds the 25 MiB limit" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IllegalStateException("Unable to read selected image")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Selected file is not a supported image" }
+                runOnUiThread { complete(bytes, mime, null) }
+            } catch (error: Throwable) {
+                runOnUiThread { complete(null, null, error.message ?: "Unable to load artwork") }
+            }
+        }
+    }
+
+    private fun searchAlbumArtwork(
+        tag: AudioTag,
+        complete: (ByteArray?, String?, String?) -> Unit
+    ) {
+        io.execute {
+            try {
+                val artist = tag.albumArtist.ifBlank { tag.artist }.trim()
+                val album = tag.album.trim()
+                require(album.isNotBlank() && artist.isNotBlank()) {
+                    "Album and artist are required for artwork search"
+                }
+                val query = "release:\"$album\" AND artist:\"$artist\""
+                val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+                val searchJson = JSONObject(httpGetText(
+                    "https://musicbrainz.org/ws/2/release/?query=$encoded&fmt=json&limit=5"
+                ))
+                val releases = searchJson.optJSONArray("releases")
+                    ?: throw IllegalStateException("MusicBrainz returned no release results")
+                var downloaded: Pair<ByteArray, String>? = null
+                for (index in 0 until minOf(releases.length(), 5)) {
+                    val releaseId = releases.optJSONObject(index)?.optString("id").orEmpty()
+                    if (releaseId.isBlank()) continue
+                    val archive = runCatching {
+                        JSONObject(httpGetText("https://coverartarchive.org/release/$releaseId"))
+                    }.getOrNull() ?: continue
+                    val images = archive.optJSONArray("images") ?: continue
+                    for (imageIndex in 0 until images.length()) {
+                        val image = images.optJSONObject(imageIndex) ?: continue
+                        if (!image.optBoolean("front", false)) continue
+                        val thumbnails = image.optJSONObject("thumbnails")
+                        val imageUrl = image.optString("image").takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("1200")?.takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("large")?.takeIf { it.startsWith("https://") }
+                            ?: thumbnails?.optString("500")?.takeIf { it.startsWith("https://") }
+                            ?: continue
+                        downloaded = httpGetImage(imageUrl)
+                        if (downloaded != null) break
+                    }
+                    if (downloaded != null) break
+                }
+                val result = downloaded ?: throw IllegalStateException(
+                    "No front-cover artwork was found for this album"
+                )
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(result.first, 0, result.first.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    "Cover Art Archive returned an unsupported image"
+                }
+                runOnUiThread { complete(result.first, result.second, null) }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    complete(null, null, error.message ?: "Album artwork search failed")
+                }
+            }
+        }
+    }
+
+    private fun httpGetText(address: String): String {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 18_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Artwork search service returned HTTP ${connection.responseCode}")
+            }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun httpGetImage(address: String): Pair<ByteArray, String>? {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 25_000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)")
+            instanceFollowRedirects = true
+        }
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 25 * 1024 * 1024) { "Downloaded album artwork exceeds the 25 MiB limit" }
+                    output.write(buffer, 0, count)
+                }
+            }
+            val mime = connection.contentType?.substringBefore(';')
+                ?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            return output.toByteArray() to mime
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun saveTags(tag: AudioTag) {
+        if (tagSaveInProgress) return
+        tagSaveInProgress = true
+        status = "Writing metadata with Lofty…"
+        val targetTrack = tracks.firstOrNull { it.uri == tag.uri }
+            ?: AudioTrackItem(tag.uri, tag.fileName, "", null)
+        val extension = extensionOf(targetTrack)
+        Log.i(
+            "FloweryDiagnostics",
+            "TAG_SAVE_START uri=${tag.uri} extension=$extension writable=${tag.writable} titleLength=${tag.title.length} artistLength=${tag.artist.length} albumLength=${tag.album.length}"
+        )
+        io.execute {
+            try {
                 val stagedPath = contentResolver.openFileDescriptor(tag.uri, "r")?.use { descriptor ->
                     NativeAudio.nativeWriteTagsFromFd(
                         descriptor.fd, extension, cacheDir.absolutePath, tag.title, tag.artist, tag.album,
-                        tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer, tag.lyrics
+                        tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer,
+                        tag.lyrics, if (tag.pictureBase64.isBlank()) byteArrayOf()
+                        else Base64.decode(tag.pictureBase64, Base64.DEFAULT)
                     )
                 } ?: throw IllegalStateException("Unable to open original audio file")
                 val stagedFile = java.io.File(stagedPath)
                 try {
-                    contentResolver.openOutputStream(tag.uri, "wt")?.use { output ->
-                        stagedFile.inputStream().use { input -> input.copyTo(output) }
-                        output.flush()
+                    if (!stagedFile.isFile || stagedFile.length() <= 0L) {
+                        throw IllegalStateException("Lofty returned an empty or missing staged audio file")
+                    }
+                    val stagedBytes = stagedFile.length()
+                    val copiedBytes = contentResolver.openOutputStream(tag.uri, "wt")?.use { output ->
+                        stagedFile.inputStream().use { input -> input.copyTo(output) }.also { output.flush() }
                     } ?: throw IllegalStateException("The selected document provider does not allow writing this file")
+                    Log.i(
+                        "FloweryDiagnostics",
+                        "TAG_SAVE_DOCUMENT_WRITE uri=${tag.uri} extension=$extension stagedBytes=$stagedBytes copiedBytes=$copiedBytes"
+                    )
+                    if (copiedBytes != stagedBytes) {
+                        throw IllegalStateException("Incomplete document write: copied $copiedBytes of $stagedBytes bytes")
+                    }
                 } finally {
                     stagedFile.delete()
                 }
-                val updated = readTag(tracks.firstOrNull { it.uri == tag.uri } ?: AudioTrackItem(tag.uri, tag.fileName, "", null))
+
+                val updated = readTag(targetTrack)
+                val mismatches = buildList {
+                    if (updated.title.trim() != tag.title.trim()) add("Title")
+                    if (updated.artist.trim() != tag.artist.trim()) add("Artist")
+                    if (updated.album.trim() != tag.album.trim()) add("Album")
+                }
+                if (mismatches.isNotEmpty()) {
+                    throw IllegalStateException(
+                        "The document provider accepted the write, but read-back verification failed for: ${mismatches.joinToString()}"
+                    )
+                }
+                Log.i(
+                    "FloweryDiagnostics",
+                    "TAG_SAVE_VERIFIED uri=${tag.uri} extension=$extension title=true artist=true album=true tagType=${updated.tagType}"
+                )
                 runOnUiThread {
-                    currentTag = updated
-                    infoTag = updated
-                    status = "Tags saved to original audio file"
+                    tagSaveInProgress = false
+                    if (selectedTrack?.uri == updated.uri) currentTag = updated
+                    if (infoTag?.uri == updated.uri) infoTag = updated
+                    editingTag = null
+                    albumArtBytes = null
+                    status = "Tags saved and verified in original audio file"
                 }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Tag write failed: ${error.message}" }
+                Log.e("FloweryDiagnostics", "TAG_SAVE_FAILED uri=${tag.uri} extension=$extension", error)
+                runOnUiThread {
+                    tagSaveInProgress = false
+                    status = "Tag write failed: ${error.message}"
+                }
             }
         }
     }

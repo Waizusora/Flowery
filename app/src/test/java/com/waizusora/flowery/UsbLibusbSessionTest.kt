@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbLibusbSessionTest {
+    @Test
+    fun acceptsOnlyReadableUac2ClockMultiplierControlEncodings() {
+        assertTrue(isValidUac2ClockMultiplierControls(0x05)) // read-only / read-only
+        assertTrue(isValidUac2ClockMultiplierControls(0x0F)) // read-write / read-write
+        assertTrue(isValidUac2ClockMultiplierControls(0x07)) // read-write / read-only
+        assertFalse(isValidUac2ClockMultiplierControls(0x00)) // absent / absent
+        assertFalse(isValidUac2ClockMultiplierControls(0x06)) // reserved numerator encoding
+        assertFalse(isValidUac2ClockMultiplierControls(0x09)) // reserved denominator encoding
+    }
+
     private class FakeUsbControl : UsbControlTransfer {
         var selectorPin = 1
         var secondSelectorPin = 1
@@ -16,6 +26,7 @@ class UsbLibusbSessionTest {
         var sourceWriteCompleted = false
         var sourceRate = 44_100
         val writes = mutableListOf<String>()
+        val requests = mutableListOf<String>()
         var failNextSourceWrite = false
         var failSourceRestore = false
 
@@ -29,6 +40,7 @@ class UsbLibusbSessionTest {
             timeoutMs: Int
         ): Int {
             val entityId = index ushr 8
+            requests += "$requestType:$request:$value:$entityId"
             if (requestType == 0xA1 && request == 0x02 && entityId == 9) {
                 // One discrete range: 48 kHz only.
                 buffer[0] = 1
@@ -86,6 +98,31 @@ class UsbLibusbSessionTest {
                 ((bytes[1].toInt() and 0xFF) shl 8) or
                 ((bytes[2].toInt() and 0xFF) shl 16) or
                 ((bytes[3].toInt() and 0xFF) shl 24)
+    }
+
+    @Test
+    fun rejectsClockSourceWithoutFrequencyControlBeforeSendingControlRequests() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 0x00,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 0x00,
+            sampleRate = 48_000,
+            clockPaths = listOf(path)
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("has no Clock Frequency control") == true)
+        assertTrue(fake.requests.isEmpty())
     }
 
     @Test
@@ -392,19 +429,19 @@ class UsbLibusbSessionTest {
 
     @Test
     fun acceptsReadableClockMultiplierControls() {
-        assertTrue(isValidUac2ClockMultiplierControls(0x05))
-        assertTrue(isValidUac2ClockMultiplierControls(0x06))
-        assertTrue(isValidUac2ClockMultiplierControls(0x09))
-        assertTrue(isValidUac2ClockMultiplierControls(0x0A))
+        assertTrue(isValidUac2ClockMultiplierControls(0x05)) // read-only / read-only
+        assertTrue(isValidUac2ClockMultiplierControls(0x07)) // writable / read-only
+        assertTrue(isValidUac2ClockMultiplierControls(0x0D)) // read-only / writable
+        assertTrue(isValidUac2ClockMultiplierControls(0x0F)) // writable / writable
     }
 
     @Test
     fun rejectsUnavailableOrReservedClockMultiplierControls() {
-        assertFalse(isValidUac2ClockMultiplierControls(0x00))
-        assertFalse(isValidUac2ClockMultiplierControls(0x03))
-        assertFalse(isValidUac2ClockMultiplierControls(0x07))
-        assertFalse(isValidUac2ClockMultiplierControls(0x0B))
-        assertFalse(isValidUac2ClockMultiplierControls(0x0F))
+        assertFalse(isValidUac2ClockMultiplierControls(0x00)) // both absent
+        assertFalse(isValidUac2ClockMultiplierControls(0x03)) // denominator absent
+        assertFalse(isValidUac2ClockMultiplierControls(0x09)) // denominator reserved
+        assertFalse(isValidUac2ClockMultiplierControls(0x0B)) // denominator reserved
+        assertFalse(isValidUac2ClockMultiplierControls(0x0E)) // numerator reserved
     }
 
     @Test
@@ -662,6 +699,53 @@ class UsbLibusbSessionTest {
         assertTrue(result.isFailure)
         assertTrue(fake.writes.isEmpty())
         assertEquals(44_100, fake.sourceRates[9])
+    }
+
+
+    @Test
+    fun closesAndroidConnectionOnlyAfterNativeTransferDrainSucceeds() {
+        val events = mutableListOf<String>()
+
+        closeUsbConnectionAfterNativeDrain(
+            nativeClose = { events += "native-close"; 0 },
+            closeConnection = { events += "fd-close" },
+            retainConnection = { events += "retain" }
+        )
+
+        assertEquals(listOf("native-close", "fd-close"), events)
+    }
+
+    @Test
+    fun retainsAndroidConnectionWhenNativeDrainReturnsFailure() {
+        val events = mutableListOf<String>()
+        val failure = runCatching {
+            closeUsbConnectionAfterNativeDrain(
+                nativeClose = { events += "native-close"; -1 },
+                closeConnection = { events += "fd-close" },
+                retainConnection = { events += "retain" }
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure?.message?.contains("retaining the Android USB connection") == true)
+        assertEquals(listOf("native-close", "retain"), events)
+    }
+
+    @Test
+    fun retainsAndroidConnectionWhenNativeCloseThrows() {
+        val events = mutableListOf<String>()
+        val nativeFailure = IllegalArgumentException("native close failed")
+        val failure = runCatching {
+            closeUsbConnectionAfterNativeDrain(
+                nativeClose = { events += "native-close"; throw nativeFailure },
+                closeConnection = { events += "fd-close" },
+                retainConnection = { events += "retain" }
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure?.cause === nativeFailure)
+        assertEquals(listOf("native-close", "retain"), events)
     }
 
 }

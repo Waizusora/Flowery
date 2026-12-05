@@ -1,6 +1,6 @@
 package com.waizusora.flowery
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -15,11 +15,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
@@ -28,6 +33,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -38,6 +45,7 @@ internal fun NowPlayingDestination(
     lyricListState: LazyListState,
     lyrics: List<LyricLine>,
     activeLyricIndex: Int,
+    lyricsPositionMs: Long,
     currentTag: AudioTag?,
     albumArtBytes: ByteArray?,
     displayTitle: String,
@@ -49,6 +57,8 @@ internal fun NowPlayingDestination(
     positionMs: Long,
     durationMs: Long,
     status: String,
+    outputRoute: String,
+    outputRouteName: String,
     onShuffle: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlayback: () -> Unit,
@@ -71,7 +81,7 @@ internal fun NowPlayingDestination(
                                 TextButton(onClick = onSearchLyrics) {
                                     Icon(Icons.Default.Search, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Search lyrics")
+                                    Text("Search Lyric")
                                 }
                             }
                             if (lyrics.isEmpty()) {
@@ -91,7 +101,7 @@ internal fun NowPlayingDestination(
                                     ) {
                                     itemsIndexed(lyrics, key = { index, line -> "${line.timeMs}-$index" }) { index, line ->
                                         val active = index == activeLyricIndex
-                                        val activeWordIndex = if (active) LrcParser.currentWordIndex(line, positionMs) else -1
+                                        val activeWordIndex = if (active) LrcParser.currentWordIndex(line, lyricsPositionMs) else -1
                                         val wordHighlightColor = MaterialTheme.colorScheme.primary
                                         val lyricText = buildAnnotatedString {
                                             if (line.words.isEmpty()) {
@@ -107,7 +117,7 @@ internal fun NowPlayingDestination(
                                             }
                                         }
                                         Box(
-                                            modifier = Modifier.fillMaxWidth().height(88.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -117,7 +127,6 @@ internal fun NowPlayingDestination(
                                                 fontSize = if (active) 23.sp else 18.sp,
                                                 lineHeight = if (active) 30.sp else 25.sp,
                                                 textAlign = TextAlign.Center,
-                                                maxLines = 2,
                                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                                             )
                                         }
@@ -127,17 +136,12 @@ internal fun NowPlayingDestination(
                             }
                         }
                     } else {
-                        val art = remember(albumArtBytes, currentTag?.pictureBase64) {
-                            runCatching {
-                                val bytes = albumArtBytes
-                                    ?: currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { Base64.decode(it, Base64.DEFAULT) }
-                                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-                            }.getOrNull()
-                        }
-                        if (art != null) Image(art, "Album artwork", Modifier.fillMaxSize(),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                        else Icon(Icons.Default.MusicNote, "No artwork", tint = muted, modifier = Modifier.size(80.dp))
-
+                        NowPlayingArtwork(
+                            encodedBytes = albumArtBytes,
+                            embeddedArtworkBase64 = currentTag?.pictureBase64,
+                            modifier = Modifier.fillMaxSize(),
+                            placeholderTint = muted
+                        )
                     }
                 }
             }
@@ -162,12 +166,11 @@ internal fun NowPlayingDestination(
                     "Repeat", tint = if (repeatMode == 0) foreground else MaterialTheme.colorScheme.primary) }
             }
             if (selectedTrack != null) {
-                val seekDurationMs = durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = positionMs.coerceIn(0L, seekDurationMs).toFloat(),
-                    onValueChange = { if (durationMs > 0L) onSeek(it.toLong()) },
-                    valueRange = 0f..seekDurationMs.toFloat(),
-                    enabled = durationMs > 0L
+                NowPlayingSeekBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeek = onSeek,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Row(
                     Modifier.fillMaxWidth(),
@@ -198,3 +201,46 @@ internal fun NowPlayingDestination(
             }
 }
 
+
+
+@Composable
+private fun NowPlayingArtwork(
+    encodedBytes: ByteArray?,
+    embeddedArtworkBase64: String?,
+    modifier: Modifier = Modifier,
+    placeholderTint: Color
+) {
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val targetSizePx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+        LaunchedEffect(encodedBytes, embeddedArtworkBase64, targetSizePx) {
+            val hasArtwork = encodedBytes?.isNotEmpty() == true || !embeddedArtworkBase64.isNullOrBlank()
+            if (!hasArtwork) {
+                bitmap = null
+            } else {
+                val decoded = withContext(Dispatchers.IO) {
+                    val originalArtwork = embeddedArtworkBase64?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+                    }
+                    originalArtwork?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
+                        ?: encodedBytes?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
+                }
+                bitmap = decoded
+            }
+        }
+
+        val displayedBitmap = bitmap
+        if (displayedBitmap != null) {
+            Image(
+                bitmap = displayedBitmap.asImageBitmap(),
+                contentDescription = "Album artwork",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Icon(Icons.Default.MusicNote, "No artwork", tint = placeholderTint,
+                modifier = Modifier.size(80.dp))
+        }
+    }
+}

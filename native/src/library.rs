@@ -1,7 +1,3 @@
-use jni::objects::{JClass, JObjectArray, JString};
-use jni::sys::{jboolean, jintArray, jstring};
-use jni::JNIEnv;
-
 const SUPPORTED_AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "wav", "wave", "aiff", "aif", "alac", "m4a", "mp4",
     "aac", "ogg", "opus", "oga", "wma", "ape", "wv", "tta", "mka",
@@ -11,17 +7,6 @@ const SUPPORTED_AUDIO_EXTENSIONS: &[&str] = &[
 pub(crate) fn is_supported_audio_extension(extension: &str) -> bool {
     let normalized = extension.trim().trim_start_matches('.').to_ascii_lowercase();
     SUPPORTED_AUDIO_EXTENSIONS.contains(&normalized.as_str())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeIsSupportedAudioExtension(
-    mut env: JNIEnv, _class: JClass, extension: JString,
-) -> jboolean {
-    let extension = match env.get_string(&extension) {
-        Ok(value) => value.to_string_lossy().into_owned(),
-        Err(_) => return 0,
-    };
-    if is_supported_audio_extension(&extension) { 1 } else { 0 }
 }
 
 #[cfg(test)]
@@ -99,71 +84,6 @@ pub(crate) fn normalize_playlist_path(raw: &str) -> Option<String> {
         Some(segments.join("/"))
     }
 }
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeMatchSidecarLyrics(
-    mut env: JNIEnv,
-    _class: JClass,
-    audio_names: JObjectArray,
-    lyric_names: JObjectArray,
-) -> jintArray {
-    let read_names = |env: &mut JNIEnv, values: &JObjectArray| -> Result<Vec<String>, String> {
-        let length = env.get_array_length(values).map_err(|error| error.to_string())?;
-        let mut names = Vec::with_capacity(length as usize);
-        for index in 0..length {
-            let value = env.get_object_array_element(values, index).map_err(|error| error.to_string())?;
-            let value = JString::from(value);
-            let name: String = env.get_string(&value).map_err(|error| error.to_string())?.into();
-            names.push(name);
-        }
-        Ok(names)
-    };
-
-    let audio = match read_names(&mut env, &audio_names) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return std::ptr::null_mut();
-        }
-    };
-    let lyrics = match read_names(&mut env, &lyric_names) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return std::ptr::null_mut();
-        }
-    };
-    let matches = match_sidecar_lyrics(&audio, &lyrics);
-    let output = match env.new_int_array(matches.len() as i32) {
-        Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    if env.set_int_array_region(&output, 0, &matches).is_err() {
-        return std::ptr::null_mut();
-    }
-    output.into_raw()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeNormalizePlaylistPath(
-    mut env: JNIEnv,
-    _class: JClass,
-    input: JString,
-) -> jstring {
-    let input: String = match env.get_string(&input) {
-        Ok(value) => value.into(),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            return std::ptr::null_mut();
-        }
-    };
-    match normalize_playlist_path(&input) {
-        Some(value) => env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
-}
-
-
 
 #[cfg(test)]
 mod catalog_tests {
