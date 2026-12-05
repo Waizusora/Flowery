@@ -234,9 +234,7 @@ internal fun FoldersDestination(
                             modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                         )
                     }
-                    if (selectedTrack?.uri == item.uri &&
-                        selectedTrack.cueStartMs == item.cueStartMs
-                    ) {
+                    if (selectedTrack?.let { it.uri == item.uri && it.cueStartMs == item.cueStartMs } == true) {
                         Icon(
                             Icons.Default.GraphicEq,
                             "Playing",
@@ -365,10 +363,7 @@ internal fun FoldersDestination(
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
-                if (selectedTrack?.uri == track.uri &&
-                    selectedTrack.cueStartMs == null &&
-                    selectedTrack.playlistName == null
-                ) {
+                if (selectedTrack?.let { it.uri == track.uri && it.cueStartMs == null && it.playlistName == null } == true) {
                     Icon(
                         Icons.Default.GraphicEq,
                         "Playing",
