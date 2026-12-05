@@ -774,7 +774,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeAttachStream
 /// Pauses the native stream and atomically discards buffered samples for a seek.
 pub(crate) fn flush_output_for_seek(position: i64) -> i32 {
     if position < 0 { return INVALID_STATE; }
-    let mut e = engine().lock().unwrap_or_else(|p| p.into_inner());
+    let e = engine().lock().unwrap_or_else(|p| p.into_inner());
     if e.output.is_none() || e.stream.is_null() { return INVALID_STATE; }
     unsafe {
         let mut state = AAudioStream_getState(e.stream);
