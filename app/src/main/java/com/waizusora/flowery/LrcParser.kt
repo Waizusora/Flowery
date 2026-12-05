@@ -11,13 +11,8 @@ data class LyricLine(
 )
 
 object LrcParser {
-    /**
-     * Parses timestamped LRC entries in the native Rust engine.
-     * Kotlin converts the structured result into UI-facing lyric models.
-     */
-    fun parse(content: String): List<LyricLine> {
-        return parseEncoded(NativeAudio.nativeParseLrc(content))
-    }
+    fun parse(content: String): List<LyricLine> =
+        parseEncoded(NativeAudio.nativeParseLrc(content))
 
     fun parsePlain(content: String): List<LyricLine> =
         parseEncoded(NativeAudio.nativeParsePlainLyrics(content))
@@ -25,10 +20,7 @@ object LrcParser {
     fun parseLyricsFile(content: String): List<LyricLine> =
         parseEncoded(NativeAudio.nativeParseLyricsFile(content))
 
-    /**
-     * Dispatches sidecar lyrics by their actual file extension. Subtitle formats are
-     * normalized into the same time-sorted model consumed by the existing renderer.
-     */
+    /** Normalize timed subtitle formats into the same model used by the LRC renderer. */
     fun parseDownloaded(content: String, extension: String): List<LyricLine> =
         when (extension.lowercase().removePrefix(".")) {
             "txt" -> parsePlain(content)
@@ -39,12 +31,12 @@ object LrcParser {
             else -> parse(content).ifEmpty { parsePlain(content) }
         }
 
-    private val subtitleTimestamp = Regex(
-        """(?:(\\d{1,2}):)?(\\d{2}):(\\d{2})[,.](\\d{1,3})"""
-    )
-    private val assTimestamp = Regex("""(\\d{1,2}):(\\d{2}):(\\d{2})[.](\\d{1,2})""")
+    private val subtitleTimestamp =
+        Regex("""(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})""")
+    private val assTimestamp =
+        Regex("""(\d{1,2}):(\d{2}):(\d{2})[.](\d{1,2})""")
 
-    private fun timestampMs(value: String, pattern: Regex, fractionScale: Int): Long? {
+    private fun timestampMs(value: String, pattern: Regex): Long? {
         val match = pattern.find(value) ?: return null
         val hours = match.groupValues[1].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
         val minutes = match.groupValues[2].toLongOrNull() ?: return null
@@ -52,10 +44,9 @@ object LrcParser {
         val fractionText = match.groupValues[4]
         val fraction = fractionText.toLongOrNull() ?: return null
         if (minutes > 59 || seconds > 59) return null
-        val milliseconds = when (fractionScale) {
-            10 -> fraction * 10L
-            100 -> fraction * 10L
-            1000 -> fraction
+        val milliseconds = when (fractionText.length) {
+            1 -> fraction * 100L
+            2 -> fraction * 10L
             else -> fraction
         }
         return hours * 3_600_000L + minutes * 60_000L + seconds * 1_000L + milliseconds
@@ -74,19 +65,17 @@ object LrcParser {
     private fun parseSubtitle(content: String): List<LyricLine> {
         val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val result = mutableListOf<LyricLine>()
-        val blocks = normalized.split(Regex("""\\n\\s*\\n"""))
+        val blocks = normalized.split(Regex("""\n\s*\n"""))
         for (block in blocks) {
             val lines = block.lines()
             val timingIndex = lines.indexOfFirst { "-->" in it }
             if (timingIndex < 0) continue
             val startText = lines[timingIndex].substringBefore("-->").trim()
-            val start = timestampMs(startText, subtitleTimestamp, 1000) ?: continue
+            val start = timestampMs(startText, subtitleTimestamp) ?: continue
             val lyric = lines.drop(timingIndex + 1)
                 .joinToString("\n") { cleanSubtitleText(it) }
                 .trim()
-            if (lyric.isNotEmpty()) {
-                result += LyricLine(start, lyric, synchronized = true)
-            }
+            if (lyric.isNotEmpty()) result += LyricLine(start, lyric, synchronized = true)
         }
         return result.sortedBy { it.timeMs }
     }
@@ -99,15 +88,13 @@ object LrcParser {
             // ASS Dialogue has nine comma-separated metadata fields followed by free text.
             val fields = line.substringAfter(':').trim().split(',', limit = 10)
             if (fields.size != 10) continue
-            val start = timestampMs(fields[1].trim(), assTimestamp, 100) ?: continue
+            val start = timestampMs(fields[1].trim(), assTimestamp) ?: continue
             val lyric = fields[9]
-                .replace(Regex("""\\{[^}]*}"""), "")
-                .replace(Regex("""\\\\[Nn]"""), "\n")
+                .replace(Regex("""\{[^}]*}"""), "")
+                .replace(Regex("""\\[Nn]"""), "\n")
                 .replace("""\\h""", " ")
                 .trim()
-            if (lyric.isNotEmpty()) {
-                result += LyricLine(start, lyric, synchronized = true)
-            }
+            if (lyric.isNotEmpty()) result += LyricLine(start, lyric, synchronized = true)
         }
         return result.sortedBy { it.timeMs }
     }
