@@ -145,7 +145,7 @@ object LrcParser {
             val minutes = match.groupValues[2].toLongOrNull() ?: return null
             val seconds = match.groupValues[3].toLongOrNull() ?: return null
             if (minutes > 59 || seconds > 59) return null
-            val fraction = match.groupValues[4].takeIf { it.isNotEmpty() }?.toDoubleOrNull() ?: 0.0
+            val fraction = match.groupValues[4].takeIf { it.isNotEmpty() }?.let { "0.$it".toDoubleOrNull() } ?: 0.0
             return ((hours * 3600L + minutes * 60L + seconds) * 1000.0 + fraction * 1000.0).toLong()
         }
         ttmlFrames.matchEntire(input)?.let { match ->
