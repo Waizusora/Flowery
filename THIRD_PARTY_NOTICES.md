@@ -27,7 +27,7 @@ The copyright attribution column identifies the upstream notice or project autho
 
 | Dependency | Version declaration | Application use | Copyright attribution | License |
 | --- | --- | --- | --- | --- |
-| Jetpack Compose UI | Compose BOM 2025.10.00 | Compose UI, Material 3, and extended icons | Android Open Source Project contributors | Apache-2.0 |
+| Jetpack Compose UI | Compose BOM 2025.10.00 | Compose UI, Material 3, and extended icons | Android Open Source Project contributors | Apache-2.0 |\n| Compose UI Tooling Preview | Compose BOM 2025.10.00 | Compose preview annotations used by the application | Android Open Source Project contributors | Apache-2.0 |
 | Activity Compose | 1.10.1 | Android activity integration | Android Open Source Project contributors | Apache-2.0 |
 | DocumentFile | 1.1.0 | Document provider access | Android Open Source Project contributors | Apache-2.0 |
 | AndroidX Core KTX | 1.16.0 | Android platform compatibility utilities | Android Open Source Project contributors | Apache-2.0 |
