@@ -254,6 +254,9 @@ class MainActivity : ComponentActivity() {
     private var usbVolumeMaxDb by mutableStateOf(Float.NaN)
     private var usbVolumeResolutionDb by mutableStateOf(Float.NaN)
     private val io = Executors.newSingleThreadExecutor()
+    private val metadataIo = Executors.newFixedThreadPool(2)
+    private var playbackMetadataGeneration = 0L
+    private var inspectionGeneration = 0L
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
@@ -336,20 +339,26 @@ class MainActivity : ComponentActivity() {
                 persistLastPlayedTrack(nextTrack)
             }
             if (reportedStatus == "Stopped" || reportedStatus == "Playback finished") hasPlaybackSession = false
-            if (nextTrack != null && (selectedTrack?.uri != nextTrack.uri || selectedTrack?.cueStartMs != nextTrack.cueStartMs ||
-                    selectedTrack?.cuePlaylist != nextTrack.cuePlaylist || selectedTrack?.playlistName != nextTrack.playlistName ||
-                    selectedTrack?.playlistOrder != nextTrack.playlistOrder)) {
+            if (nextTrack != null && !sameTrackSelection(selectedTrack, nextTrack)) {
                 selectedTrack = nextTrack
+                val generation = ++playbackMetadataGeneration
+                inspectionGeneration++
+                infoTag = null
+                editingTag = null
                 playbackDurationMs = 0L
                 currentTag = null
                 lyrics = emptyList()
-                io.execute {
+                metadataIo.execute {
+                    val startedAt = System.nanoTime()
                     val tag = runCatching { readTag(nextTrack) }.getOrNull()
-                    val parsed = readTrackLyrics(nextTrack, tag)
+                    val parsed = runCatching { readTrackLyrics(nextTrack, tag) }.getOrDefault(emptyList())
+                    val durationMs = resolveTrackDurationMs(nextTrack, tag)
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=service_track generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null} lyrics=${parsed.size}")
                     runOnUiThread {
+                        if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, nextTrack)) return@runOnUiThread
                         currentTag = tag
                         lyrics = parsed
-                        if (playbackDurationMs <= 0L) playbackDurationMs = resolveTrackDurationMs(nextTrack, tag)
+                        if (playbackDurationMs <= 0L) playbackDurationMs = durationMs
                         sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
                             val virtualTitle = nextTrack.cuePlaylist != null || nextTrack.playlistName != null
                             putExtra(PlaybackService.EXTRA_TITLE,
@@ -442,7 +451,7 @@ class MainActivity : ComponentActivity() {
                 onRefreshFolder = ::refreshFolder,
                 onPlay = { track, folderTracks -> playTrack(track, folderTracks) },
                 onInspect = ::inspectTrack,
-                onEdit = { currentTag?.let { if (it.writable) editingTag = it else infoTag = it } },
+                onEdit = { currentTag?.takeIf { tag -> tag.uri == selectedTrack?.uri }?.let { if (it.writable) editingTag = it else infoTag = it } },
                 onTogglePlayback = {
                     if (isPlaying) {
                         sendPlaybackCommand(PlaybackService.ACTION_PAUSE)
@@ -528,6 +537,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        playbackMetadataGeneration++
+        inspectionGeneration++
+        metadataIo.shutdownNow()
         io.shutdownNow()
         super.onDestroy()
     }
@@ -724,16 +736,13 @@ class MainActivity : ComponentActivity() {
     private fun restoreLastPlayedTrack() {
         val track = findLastPlayedTrack() ?: return
         selectedTrack = track
-        io.execute {
+        val generation = ++playbackMetadataGeneration
+        metadataIo.execute {
             val tag = runCatching { readTag(track) }.getOrNull()
             val parsedLyrics = readTrackLyrics(track, tag)
             val durationMs = resolveTrackDurationMs(track, tag)
             runOnUiThread {
-                if (selectedTrack?.uri == track.uri &&
-                    selectedTrack?.cueStartMs == track.cueStartMs &&
-                    selectedTrack?.cuePlaylist == track.cuePlaylist &&
-                    selectedTrack?.playlistName == track.playlistName &&
-                    selectedTrack?.playlistOrder == track.playlistOrder) {
+                if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
                     currentTag = tag
                     lyrics = parsedLyrics
                     playbackDurationMs = durationMs
@@ -807,6 +816,14 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    private fun sameTrackSelection(left: AudioTrackItem?, right: AudioTrackItem?): Boolean =
+        left != null && right != null &&
+            left.uri == right.uri &&
+            (left.cueStartMs ?: 0L) == (right.cueStartMs ?: 0L) &&
+            left.cuePlaylist == right.cuePlaylist &&
+            left.playlistName == right.playlistName &&
+            left.playlistOrder == right.playlistOrder
+
     private fun resolveTrackDurationMs(track: AudioTrackItem, tag: AudioTag?): Long {
         val sourceDuration = tag?.durationMs?.takeIf { it > 0L } ?: runCatching {
             val retriever = MediaMetadataRetriever()
@@ -828,63 +845,91 @@ class MainActivity : ComponentActivity() {
             track.playlistName != null -> folderTracks.filter { it.playlistName == track.playlistName }.sortedBy { it.playlistOrder ?: Int.MAX_VALUE }
             else -> folderTracks.filter { it.cuePlaylist == null && it.playlistName == null }
         }
+        val queueIndex = playbackTracks.indexOfFirst { sameTrackSelection(it, track) }.coerceAtLeast(0)
+        val queueUris = ArrayList(playbackTracks.map { it.uri.toString() })
+        val queueTitles = ArrayList(playbackTracks.map { it.title })
+        val queueArtists = ArrayList(playbackTracks.map { if (it.uri == track.uri) "Unknown artist" else "Local music" })
+        val queueCueStarts = playbackTracks.map { it.cueStartMs ?: 0L }.toLongArray()
+        val queueCueEnds = playbackTracks.map { it.cueEndMs ?: 0L }.toLongArray()
+
+        val generation = ++playbackMetadataGeneration
+        inspectionGeneration++
         selectedTrack = track
         persistLastPlayedTrack(track)
         hasPlaybackSession = false
         currentTag = null
+        infoTag = null
+        editingTag = null
         lyrics = emptyList()
-        status = "Reading tags and preparing ${track.title}…"
-        io.execute {
-            try {
-                val tag = runCatching { readTag(track) }.getOrNull()
-                val parsedLyrics = readTrackLyrics(track, tag)
-                runOnUiThread {
-                    currentTag = tag
-                    lyrics = parsedLyrics
-                    playbackPositionMs = 0L
-                    playbackDurationMs = resolveTrackDurationMs(track, tag)
-                    if (tag == null) status = "Tags unavailable for this format · playback continues"
-                    val queueUris = ArrayList(playbackTracks.map { it.uri.toString() })
-                    val queueTitles = ArrayList(playbackTracks.map { item ->
-                        if (item.cuePlaylist == null && item.playlistName == null && item.uri == track.uri) {
-                            tag?.title?.ifBlank { item.title } ?: item.title
-                        } else item.title
-                    })
-                    val queueArtists = ArrayList(playbackTracks.map { item ->
-                        if (item.cuePlaylist == null && item.playlistName == null && item.uri == track.uri) {
-                            tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist"
-                        } else "Local music"
-                    })
-                    val queueIndex = playbackTracks.indexOfFirst { it.uri == track.uri && it.cueStartMs == track.cueStartMs && it.playlistOrder == track.playlistOrder }.coerceAtLeast(0)
-                    val queueCueStarts = playbackTracks.map { it.cueStartMs ?: 0L }.toLongArray()
-                    val queueCueEnds = playbackTracks.map { it.cueEndMs ?: 0L }.toLongArray()
-                    val command = Intent(this, PlaybackService::class.java)
-                        .setAction(PlaybackService.ACTION_PLAY)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_QUEUE, queueUris)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_TITLES, queueTitles)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, queueArtists)
-                        .putExtra(PlaybackService.EXTRA_CUE_STARTS, queueCueStarts)
-                        .putExtra(PlaybackService.EXTRA_CUE_ENDS, queueCueEnds)
-                        .putStringArrayListExtra(PlaybackService.EXTRA_CUE_PLAYLISTS, ArrayList(playbackTracks.map { it.cuePlaylist.orEmpty() }))
-                        .putStringArrayListExtra(PlaybackService.EXTRA_PLAYLIST_NAMES, ArrayList(playbackTracks.map { it.playlistName.orEmpty() }))
-                        .putIntegerArrayListExtra(PlaybackService.EXTRA_PLAYLIST_ORDERS, ArrayList(playbackTracks.map { it.playlistOrder ?: -1 }))
-                        .putExtra(PlaybackService.EXTRA_INDEX, queueIndex)
-                    androidx.core.content.ContextCompat.startForegroundService(this, command)
+        playbackPositionMs = 0L
+        playbackDurationMs = 0L
+        status = "Starting playback · loading metadata in background…"
+
+        Log.i("FloweryDiagnostics", "TRACK_SELECTION generation=$generation uri=${track.uri} queueSize=${playbackTracks.size} index=$queueIndex")
+        val command = Intent(this, PlaybackService::class.java)
+            .setAction(PlaybackService.ACTION_PLAY)
+            .putStringArrayListExtra(PlaybackService.EXTRA_QUEUE, queueUris)
+            .putStringArrayListExtra(PlaybackService.EXTRA_TITLES, queueTitles)
+            .putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, queueArtists)
+            .putExtra(PlaybackService.EXTRA_CUE_STARTS, queueCueStarts)
+            .putExtra(PlaybackService.EXTRA_CUE_ENDS, queueCueEnds)
+            .putStringArrayListExtra(PlaybackService.EXTRA_CUE_PLAYLISTS, ArrayList(playbackTracks.map { it.cuePlaylist.orEmpty() }))
+            .putStringArrayListExtra(PlaybackService.EXTRA_PLAYLIST_NAMES, ArrayList(playbackTracks.map { it.playlistName.orEmpty() }))
+            .putIntegerArrayListExtra(PlaybackService.EXTRA_PLAYLIST_ORDERS, ArrayList(playbackTracks.map { it.playlistOrder ?: -1 }))
+            .putExtra(PlaybackService.EXTRA_INDEX, queueIndex)
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this, command)
+            Log.i("FloweryDiagnostics", "PLAY_COMMAND_SENT generation=$generation queueSize=${playbackTracks.size}")
+        } catch (error: Throwable) {
+            status = "Unable to start playback: ${error.message}"
+            Log.e("FloweryDiagnostics", "PLAY_COMMAND_FAILED generation=$generation", error)
+            return
+        }
+
+        metadataIo.execute {
+            val startedAt = System.nanoTime()
+            val tag = runCatching { readTag(track) }.getOrNull()
+            val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+            val durationMs = resolveTrackDurationMs(track, tag)
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=selection generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null} lyrics=${parsedLyrics.size}")
+            runOnUiThread {
+                if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, track)) {
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_DISCARDED generation=$generation currentGeneration=$playbackMetadataGeneration")
+                    return@runOnUiThread
                 }
-            } catch (error: Throwable) {
-                runOnUiThread { status = "Unable to load file: ${error.message}" }
+                currentTag = tag
+                lyrics = parsedLyrics
+                playbackDurationMs = durationMs
+                status = if (tag == null) "Tags unavailable · playback continues" else "Playing · metadata loaded"
+                sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
+                    val virtualTitle = track.cuePlaylist != null || track.playlistName != null
+                    putExtra(PlaybackService.EXTRA_TITLE,
+                        if (virtualTitle) track.title else tag?.title?.ifBlank { track.title } ?: track.title)
+                    putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                }
             }
         }
     }
 
     private fun inspectTrack(track: AudioTrackItem) {
+        val generation = ++inspectionGeneration
+        infoTag = null
         status = "Reading audio metadata…"
-        io.execute {
+        metadataIo.execute {
             try {
+                val startedAt = System.nanoTime()
                 val tag = readTag(track)
-                runOnUiThread { infoTag = tag; status = "Metadata loaded with Lofty" }
+                Log.i("FloweryDiagnostics", "TRACK_INSPECTION_READY generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} uri=${track.uri}")
+                runOnUiThread {
+                    if (generation != inspectionGeneration) return@runOnUiThread
+                    infoTag = tag
+                    status = "Metadata loaded with Lofty"
+                }
             } catch (error: Throwable) {
-                runOnUiThread { status = "Metadata error: ${error.message}" }
+                runOnUiThread {
+                    if (generation != inspectionGeneration) return@runOnUiThread
+                    status = "Metadata error: ${error.message}"
+                }
             }
         }
     }
@@ -1046,8 +1091,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val updated = readTag(tracks.firstOrNull { it.uri == tag.uri } ?: AudioTrackItem(tag.uri, tag.fileName, "", null))
                 runOnUiThread {
-                    currentTag = updated
-                    infoTag = updated
+                    if (selectedTrack?.uri == updated.uri) currentTag = updated
+                    if (infoTag?.uri == updated.uri) infoTag = updated
                     albumArtBytes = null
                     status = "Tags saved to original audio file"
                 }
