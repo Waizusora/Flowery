@@ -195,29 +195,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
     write_text_to_java(&mut env, &payload)
 }
 
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadUsbPcmChunk(
-    mut env: JNIEnv, _class: JClass, decoder_handle: jni::sys::jlong,
-    max_frames: jint, valid_bits: jint, subslot_bytes: jint, data_format: jint,
-) -> jbyteArray {
-    if max_frames <= 0 || !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || !(1..=3).contains(&data_format) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid USB PCM chunk format");
-        return std::ptr::null_mut();
-    }
-    match crate::streaming::read_usb_pcm_chunk(
-        decoder_handle, max_frames as usize, valid_bits as u8, subslot_bytes as u8, data_format as u8,
-    ) {
-        Ok(bytes) => write_bytes_to_java(&mut env, &bytes),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
-            std::ptr::null_mut()
-        }
-    }
-}
-
-
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseUsbAudioDescriptors(
     mut env: JNIEnv,
@@ -358,16 +335,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     write_text_to_java(&mut env, &result.to_string())
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeEngineVersion(
-    env: JNIEnv,
-    _class: JClass,
-) -> jni::sys::jstring {
-    let version = env.new_string(format!("Flowery Rust audio engine {}", env!("CARGO_PKG_VERSION")))
-        .expect("Unable to allocate engine version string");
-    version.into_raw()
-}
-
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{Picture, PictureType};
@@ -397,30 +364,11 @@ fn java_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
     env.get_string(value).map(|s| s.to_string_lossy().into_owned()).map_err(|e| e.to_string())
 }
 
-fn write_bytes_to_java(env: &mut JNIEnv, bytes: &[u8]) -> jbyteArray {
-    let output = match env.new_byte_array(bytes.len() as i32) {
-        Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let signed: Vec<i8> = bytes.iter().map(|v| *v as i8).collect();
-    if env.set_byte_array_region(&output, 0, &signed).is_err() { return std::ptr::null_mut(); }
-    output.into_raw()
-}
-
 fn write_text_to_java(env: &mut JNIEnv, value: &str) -> jstring {
     match env.new_string(value) {
         Ok(output) => output.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
-}
-
-fn with_temp_audio<T>(bytes: &[u8], extension: &str, temp_dir: &str, operation: impl FnOnce(&std::path::Path) -> Result<T, String>) -> Result<T, String> {
-    if extension.is_empty() { return Err("The audio file extension is missing".to_string()); }
-    let path = temporary_audio_path(temp_dir, extension);
-    fs::write(&path, bytes).map_err(|e| format!("Unable to stage audio file: {e}"))?;
-    let result = operation(&path);
-    let _ = fs::remove_file(&path);
-    result
 }
 
 fn tag_json(path: &std::path::Path) -> Result<String, String> {
@@ -471,21 +419,6 @@ fn tag_json(path: &std::path::Path) -> Result<String, String> {
         })
     };
     serde_json::to_string(&value).map_err(|e| e.to_string())
-}
-
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTags(
-    mut env: JNIEnv, _class: JClass, input: JByteArray, extension: JString, temp_dir: JString,
-) -> jstring {
-    let bytes = match jbytes(&mut env, &input) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let ext = match java_text(&mut env, &extension) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let temp_dir = match java_text(&mut env, &temp_dir) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let json = match with_temp_audio(&bytes, &ext, &temp_dir, tag_json) {
-        Ok(v) => v,
-        Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); }
-    };
-    write_text_to_java(&mut env, &json)
 }
 
 
@@ -549,41 +482,6 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
 fn set_tag_text(tag: &mut Tag, key: ItemKey, value: String) {
     if value.trim().is_empty() { tag.remove_key(key); } else { tag.insert_text(key, value); }
 }
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTags(
-    mut env: JNIEnv, _class: JClass, input: JByteArray, extension: JString,
-    temp_dir: JString, title: JString, artist: JString, album: JString, album_artist: JString,
-    genre: JString, year: JString, track: JString, disc: JString,
-    comment: JString, composer: JString, lyrics: JString, artwork: JByteArray,
-) -> jbyteArray {
-    let bytes = match jbytes(&mut env, &input) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    let artwork = match jbytes(&mut env, &artwork) { Ok(v) => v, Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); } };
-    if artwork.len() > 25 * 1024 * 1024 {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
-        return std::ptr::null_mut();
-    }
-    let values = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre, &year, &track, &disc, &comment, &composer, &lyrics];
-    let mut strings = Vec::with_capacity(values.len());
-    for value in values {
-        match java_text(&mut env, value) {
-            Ok(v) => strings.push(v),
-            Err(e) => { let _ = env.throw_new("java/lang/IllegalArgumentException", e); return std::ptr::null_mut(); }
-        }
-    }
-    let ext = strings.remove(0);
-    let temp_dir = strings.remove(0);
-    let result = with_temp_audio(&bytes, &ext, &temp_dir, |path| {
-        write_tags_to_path(path, strings, artwork)?;
-        fs::read(path).map_err(|e| format!("Unable to read edited audio file: {e}"))
-    });
-    match result {
-        Ok(output) => write_bytes_to_java(&mut env, &output),
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
-    }
-}
-
-
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFromFd(

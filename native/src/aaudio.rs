@@ -688,13 +688,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputSch
     output_scheduler_status_for_session(session_handle)
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopOutputScheduler(
-    _env: JNIEnv, _class: JClass, session_handle: jlong,
-) {
-    stop_scheduler_for_session(session_handle);
-}
-
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartStreamOutput(mut env:JNIEnv,_:JClass,rate:jint,channels:jint,volume:f32,device:jint,exclusive:jboolean,fail_on_shared:jboolean,format:jint,capacity:jint)->jint{
     // A fresh device open always starts a new output ownership scope.
     OUTPUT_PERSISTENT.store(false, Ordering::Release);
@@ -723,10 +716,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopOutputSc
     if result!=OK{unsafe{e.stop();}return result;}
     out.active.store(true,Ordering::Release);e.last_open[5]=unsafe{AAudioStream_getDeviceId(e.stream)} as i64;e.last_open[6]=actual_sharing as i64;e.last_open[7]=out.rate as i64;e.last_open[8]=channels as i64;e.last_open[9]=format as i64;if e.last_open[10]!=4{e.last_open[10]=0;}e.output=Some(out);OUTPUT_TRACK_START_FRAME.store(0,Ordering::Release);e.producer_epoch=e.producer_epoch.wrapping_add(1).max(1);e.producer=Some(producer);let _=&mut env;OK
 }
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartStreamPlayback(_:JNIEnv,_:JClass)->jint{
- let e=engine().lock().unwrap_or_else(|p|p.into_inner());if e.output.is_none()||e.stream.is_null(){return INVALID_STATE;}unsafe{let s=AAudioStream_getState(e.stream);if s==STATE_STARTED{return OK;}if s!=STATE_OPEN&&s!=STATE_PAUSED&&s!=STATE_STOPPED{return INVALID_STATE;}AAudioStream_requestStart(e.stream)}
-}
-
 /// Enables/disables the explicit queue-level lease that keeps AAudio open
 /// after an individual decoder session is closed.
 #[no_mangle]
@@ -780,57 +769,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeAttachStream
             error
         }
     }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePrepareStreamOutputForNextTrack(
-    mut env: JNIEnv, _class: JClass, expected_rate: jint, expected_channels: jint, expected_format: jint,
-    expected_device_id: jint, expected_sharing_mode: jint,
-) -> jint {
-    if !valid_output_format(expected_rate, expected_channels, expected_format) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid expected PCM signature for persistent AAudio output");
-        return INVALID_FORMAT;
-    }
-    if !OUTPUT_PERSISTENT.load(Ordering::Acquire) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Persistent AAudio output lease is not enabled");
-        return INVALID_STATE;
-    }
-    stop_output_scheduler();
-    let mut e = engine().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if e.stream.is_null() || e.output.is_none() {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Persistent AAudio output is not open");
-        return INVALID_STATE;
-    }
-    let (actual_device_id, actual_sharing_mode) = unsafe {
-        (AAudioStream_getDeviceId(e.stream), AAudioStream_getSharingMode(e.stream))
-    };
-    if !output_identity_matches(
-        actual_device_id, actual_sharing_mode, expected_device_id, expected_sharing_mode,
-    ) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Persistent AAudio device or sharing mode does not match the requested queue output");
-        return DEVICE_MISMATCH;
-    }
-    let state = unsafe { AAudioStream_getState(e.stream) };
-    if state != STATE_STOPPED && state != STATE_OPEN && state != STATE_PAUSED {
-        let _ = env.throw_new("java/lang/IllegalStateException", "AAudio callback must be stopped before replacing the PCM ring");
-        return INVALID_STATE;
-    }
-    match reset_output_ring(&mut e, expected_rate, expected_channels, expected_format) {
-        Ok(()) => OK,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", "Unable to reset AAudio PCM ring");
-            error
-        }
-    }
-}
-
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFlushStreamOutput(_:JNIEnv,_:JClass,position:jlong,start:jboolean)->jint{
- let result=flush_output_for_seek(position);
- if result!=OK{return result;}
- if start==JNI_TRUE{
-  let e=engine().lock().unwrap_or_else(|p|p.into_inner());
-  unsafe{AAudioStream_requestStart(e.stream)}
- }else{OK}
 }
 
 /// Pauses the native stream and atomically discards buffered samples for a seek.
@@ -895,8 +833,6 @@ pub(crate) fn signal_stream_eof(epoch: u64) -> bool {
     false
 }
 
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetStreamEof(_:JNIEnv,_:JClass){if let Some(o)=engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref(){o.eof.store(true,Ordering::Release);}}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamBufferedFrames(_:JNIEnv,_:JClass)->jint{let e=engine().lock().unwrap_or_else(|p|p.into_inner());match (e.output.as_ref(),e.producer.as_ref()){(Some(o),Some(p))=>{let bpf=o.channels*o.bytes_per_sample;if bpf==0{0}else{o.capacity.saturating_sub((p.slots()/bpf) as u64).min(i32::MAX as u64) as i32}},_=>0}}
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputPositionFrames(_:JNIEnv,_:JClass)->jlong{engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref().map(|o|output_track_position_frames(o.played.load(Ordering::Acquire),OUTPUT_TRACK_START_FRAME.load(Ordering::Acquire)) as i64).unwrap_or(0)}
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetOutputVolume(_:JNIEnv,_:JClass,v:f32){if let Some(o)=engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref(){o.volume.store(v.clamp(0.0,1.0).to_bits(),Ordering::Relaxed);}}
 pub(crate) fn pause_output_for_session() -> Option<i32> {
@@ -955,22 +891,11 @@ fn stop_output_completely() {
     if let Some(o)=e.output.as_ref(){o.active.store(false,Ordering::Release);}
     unsafe { e.stop(); }
 }
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePauseOutput(_:JNIEnv,_:JClass)->jint{
-    pause_output_for_session().unwrap_or(INVALID_STATE)
-}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeResumeOutput(_:JNIEnv,_:JClass)->jint{
-    resume_output_for_session().unwrap_or(INVALID_STATE)
-}
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopOutput(_:JNIEnv,_:JClass){
     stop_output_completely();
 }
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeIsOutputActive(_:JNIEnv,_:JClass)->jboolean{if engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref().map(|o|o.active.load(Ordering::Acquire)).unwrap_or(false){JNI_TRUE}else{0}}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputUnderrunCount(_:JNIEnv,_:JClass)->jint{engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref().map(|o|o.underruns.load(Ordering::Acquire).min(i32::MAX as u64) as i32).unwrap_or(0)}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputError(_:JNIEnv,_:JClass)->jint{engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref().map(|o|o.error.load(Ordering::Acquire)).unwrap_or(INVALID_STATE)}
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLastOutputOpenDiagnostics(env:JNIEnv,_:JClass)->jlongArray{let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=env.set_long_array_region(&a,0,&e.last_open);a.into_raw()}
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputDiagnostics(env:JNIEnv,_:JClass)->jlongArray{let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{let bpf=o.channels*o.bytes_per_sample;if bpf==0{0}else{o.capacity.saturating_sub((p.slots()/bpf) as u64) as i64}}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}if !e.stream.is_null(){unsafe{v[1]=AAudioStream_getXRunCount(e.stream) as i64;v[4]=AAudioStream_getBufferSizeInFrames(e.stream) as i64;v[5]=AAudioStream_getFramesPerBurst(e.stream) as i64;v[6]=AAudioStream_getState(e.stream) as i64;v[7]=AAudioStream_getSampleRate(e.stream) as i64;v[8]=AAudioStream_getDeviceId(e.stream) as i64;v[9]=AAudioStream_getSharingMode(e.stream) as i64;v[10]=AAudioStream_getFormat(e.stream) as i64;v[11]=AAudioStream_getChannelCount(e.stream) as i64;v[12]=AAudioStream_getPerformanceMode(e.stream) as i64;v[26]=AAudioStream_getBufferCapacityInFrames(e.stream) as i64;}}let growth=crate::streaming::aaudio_buffer_growth_diagnostics();v[34]=growth[0] as i64;v[35]=growth[1] as i64;v[36]=growth[2] as i64;v[37]=growth[3] as i64;v[38]=growth[4] as i64;let a=env.new_long_array(39).unwrap();let _=env.set_long_array_region(&a,0,&v);a.into_raw()}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeTuneOutputBuffer(_:JNIEnv,_:JClass)->jint{let e=engine().lock().unwrap_or_else(|p|p.into_inner());if e.stream.is_null()||e.output.is_none(){return INVALID_STATE;}unsafe{let x=AAudioStream_getXRunCount(e.stream);if x<0{return x;}let cap=AAudioStream_getBufferCapacityInFrames(e.stream);let cur=AAudioStream_getBufferSizeInFrames(e.stream);let burst=AAudioStream_getFramesPerBurst(e.stream).max(1);if x>0&&cur>0&&cap>cur{let _=AAudioStream_setBufferSizeInFrames(e.stream,(cur+burst).min(cap));}OK}}
-
 #[cfg(test)]
 mod tests {
     #[test]

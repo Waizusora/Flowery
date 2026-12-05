@@ -1,5 +1,5 @@
 use jni::objects::JClass;
-use jni::sys::{jint, jlong};
+use jni::sys::jint;
 use jni::JNIEnv;
 
 const MIN_OUTPUT_RING_CAPACITY_FRAMES: u64 = 32_768;
@@ -53,13 +53,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRingCapacity
     _env: JNIEnv, _class: JClass, sample_rate: jint,
 ) -> jint {
     ring_capacity_frames(sample_rate)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFramesAtMilliseconds(
-    _env: JNIEnv, _class: JClass, milliseconds: jlong, sample_rate: jint,
-) -> jlong {
-    frames_at_milliseconds(milliseconds, sample_rate)
 }
 
 #[no_mangle]
