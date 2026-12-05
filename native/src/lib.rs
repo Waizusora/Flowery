@@ -29,7 +29,7 @@ mod performance_hint;
 use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jbyteArray, jint, jstring};
+use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 
 #[cfg(target_os = "android")]
