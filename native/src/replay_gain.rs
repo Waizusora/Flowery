@@ -257,7 +257,7 @@ mod tests {
 #[cfg(any(target_os = "android", test))]
 static SETTINGS: std::sync::OnceLock<std::sync::RwLock<ReplayGainSettings>> = std::sync::OnceLock::new();
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 pub fn settings() -> ReplayGainSettings {
     *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
         .read().unwrap_or_else(|error| error.into_inner())
