@@ -431,7 +431,7 @@ class PlaybackService : Service() {
                 KeyEvent::class.java
             )
             if (keyEvent != null && ::session.isInitialized) {
-                session.dispatchMediaButtonEvent(keyEvent)
+                session.controller.dispatchMediaButtonEvent(keyEvent)
             }
             if (recoverySessionAvailable && queue.isNotEmpty()) return START_STICKY
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1196,25 +1196,34 @@ class PlaybackService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val playing = playbackState == PlaybackState.STATE_PLAYING
+        return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setLargeIcon(currentArtwork)
             .setContentIntent(openIntent)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(playbackState == PlaybackState.STATE_PLAYING)
+            .setOngoing(playing)
             .setStyle(Notification.MediaStyle()
                 .setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(0, 1, 2))
-            .addAction(android.R.drawable.ic_media_previous, "Previous", servicePending(ACTION_PREVIOUS, 1))
-            .addAction(
-                if (playbackState == PlaybackState.STATE_PLAYING) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (playbackState == PlaybackState.STATE_PLAYING) "Pause" else "Play",
-                servicePending(if (playbackState == PlaybackState.STATE_PLAYING) ACTION_PAUSE else ACTION_RESUME, 2)
-            )
-            .addAction(android.R.drawable.ic_media_next, "Next", servicePending(ACTION_NEXT, 3))
+            .addAction(Notification.Action.Builder(
+                android.R.drawable.ic_media_previous,
+                "Previous",
+                servicePending(ACTION_PREVIOUS, 1)
+            ).build())
+            .addAction(Notification.Action.Builder(
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (playing) "Pause" else "Play",
+                servicePending(if (playing) ACTION_PAUSE else ACTION_RESUME, 2)
+            ).build())
+            .addAction(Notification.Action.Builder(
+                android.R.drawable.ic_media_next,
+                "Next",
+                servicePending(ACTION_NEXT, 3)
+            ).build())
             .build()
     }
 
