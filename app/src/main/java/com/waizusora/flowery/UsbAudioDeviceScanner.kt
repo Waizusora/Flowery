@@ -163,9 +163,9 @@ internal class UsbAudioDeviceScanner(context: Context) {
                     id = device.id,
                     type = device.type,
                     productName = device.productName?.toString().orEmpty(),
-                    sampleRates = device.sampleRates?.toList().orEmpty(),
-                    encodings = device.encodings?.toList().orEmpty(),
-                    channelCounts = device.channelCounts?.toList().orEmpty()
+                    sampleRates = device.sampleRates.toList(),
+                    encodings = device.encodings.toList(),
+                    channelCounts = device.channelCounts.toList()
                 )
             }
 
@@ -223,7 +223,7 @@ internal class UsbAudioDeviceScanner(context: Context) {
 
         return UsbAudioDevice(
             deviceName = device.deviceName,
-            productName = device.productName?.toString() ?: "USB Audio Device",
+            productName = device.productName ?: "USB Audio Device",
             manufacturerName = device.manufacturerName,
             vendorId = device.vendorId,
             productId = device.productId,
