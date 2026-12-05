@@ -601,8 +601,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                     if (libraryScanActive) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("Playback controls and output changes do not control or cancel this scan.",
-                            color = muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -699,6 +697,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             Detail("Jetpack Compose", "Compose BOM 2025.10.00 · Compose UI, Material 3 and extended icons · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Detail("Compose UI Tooling Preview", "androidx.compose.ui:ui-tooling-preview · Compose preview annotations and tooling integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("Activity Compose", "androidx.activity:activity-compose 1.10.1 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("AndroidX Core KTX", "androidx.core:core-ktx 1.16.0 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("AndroidX Media", "androidx.media:media 1.8.0 · media session and media integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
