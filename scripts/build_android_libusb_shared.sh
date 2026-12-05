@@ -65,10 +65,12 @@ build_abi() {
   local CXX="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang++"
   local AR="${TOOLCHAIN}/bin/llvm-ar"
   local RANLIB="${TOOLCHAIN}/bin/llvm-ranlib"
+  local STRIP="${TOOLCHAIN}/bin/llvm-strip"
+  local NM="${TOOLCHAIN}/bin/llvm-nm"
   [[ -x "$CC" ]] || { echo "Missing compiler $CC" >&2; exit 1; }
 
   pushd "$build_dir" >/dev/null
-  export CC CXX AR RANLIB
+  export CC CXX AR RANLIB STRIP NM
   export CFLAGS="-fPIC -O2"
   export LDFLAGS="-Wl,-soname,libusb-1.0.so"
   "$SRC/configure" \
