@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
@@ -360,21 +361,6 @@ class PlaybackService : Service() {
         }
         createNotificationChannel()
         session = MediaSession(this, "FloweryPlayback").apply {
-            // Advertise transport-control support to Android's media-button routing,
-            // including Bluetooth AVRCP devices.
-            setFlags(
-                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
-                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
-            )
-            setMediaButtonReceiver(
-                PendingIntent.getService(
-                    this@PlaybackService,
-                    0,
-                    Intent(this@PlaybackService, PlaybackService::class.java)
-                        .setAction(Intent.ACTION_MEDIA_BUTTON),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = resumePlayback()
                 override fun onPause() = pausePlayback()
@@ -391,6 +377,7 @@ class PlaybackService : Service() {
             })
             isActive = true
         }
+        configureMediaButtonReceiver()
         restorePlaybackSnapshot()
         publishSessionState()
         mainHandler.post(progressUpdates)
@@ -402,6 +389,28 @@ class PlaybackService : Service() {
         lastOutputDeviceSnapshot = outputDeviceSnapshot()
         lastOutputRouteTarget = AndroidOutputRouteResolver(this).detectCurrent()
         audioManager.registerAudioDeviceCallback(outputDeviceCallback, mainHandler)
+    }
+
+    private fun configureMediaButtonReceiver() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            session.setMediaButtonBroadcastReceiver(
+                ComponentName(this, PlaybackMediaButtonReceiver::class.java)
+            )
+        } else {
+            setLegacyMediaButtonReceiver()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setLegacyMediaButtonReceiver() {
+        session.setMediaButtonReceiver(
+            PendingIntent.getBroadcast(
+                this,
+                0,
+                Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlaybackMediaButtonReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -419,6 +428,9 @@ class PlaybackService : Service() {
                 Intent.EXTRA_KEY_EVENT,
                 KeyEvent::class.java
             )
+            if (recoverySessionAvailable && queue.isNotEmpty()) {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
             if (keyEvent != null && ::session.isInitialized) {
                 session.dispatchMediaButtonEvent(keyEvent)
             }
