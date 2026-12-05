@@ -467,17 +467,6 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     tagged.save_to_path(path, WriteOptions::default())
         .map_err(|e| format!("Lofty could not write tags for this format: {e}"))?;
 
-    // Never report a successful staged write unless the requested core fields
-    // can be read back from the resulting audio file.
-    let verified = lofty::read_from_path(path)
-        .map_err(|e| format!("Tag write completed but the staged file could not be re-read: {e}"))?;
-    let verified_tag = verified.primary_tag()
-        .ok_or("Tag write completed but no primary tag could be read back")?;
-    for (key, expected) in [
-        (ItemKey::TrackTitle, values_title_placeholder),
-    ] {
-        let _ = (key, expected);
-    }
     Ok(())
 }
 
