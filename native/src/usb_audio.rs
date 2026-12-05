@@ -52,6 +52,10 @@ pub struct UsbAudioParseResult {
     pub uac_version: Option<&'static str>,
     pub formats: Vec<UsbAudioFormat>,
     pub warnings: Vec<String>,
+    /// UAC3 Cluster descriptor ID → bNrChannels, collected while scanning the
+    /// configuration for high-capability cluster headers.
+    #[serde(skip)]
+    pub uac3_cluster_channels: std::collections::HashMap<u16, u8>,
 }
 
 #[derive(Default)]
@@ -78,6 +82,7 @@ struct Alternate {
     synchronization_type: Option<u8>,
     synchronization_address: Option<u8>,
     feedback_endpoints: Vec<(u8, u16, u8)>,
+    uac3_cluster_descriptor_id: Option<u16>,
     /// SuperSpeed Endpoint Companion wBytesPerInterval for the data OUT endpoint.
     ss_bytes_per_interval: Option<u16>,
     /// True after a data OUT endpoint until the companion is consumed or skipped.
@@ -131,7 +136,7 @@ fn valid_feedback_association(
         // feedback candidate is still accepted because many class-compliant DACs
         // pair distinct endpoint numbers (for example OUT 0x04 with IN 0x85).
         // Zero feedback endpoints is implicit feedback at the nominal rate.
-        (0x20, Some(1), Some(data_address)) => {
+        (0x20 | 0x30, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
                 && match feedback_endpoints {
                     // Implicit feedback: schedule at the negotiated nominal rate.
@@ -144,22 +149,64 @@ fn valid_feedback_association(
                     _ => false,
                 }
         }
-        (0x20, Some(0 | 2 | 3), Some(_)) => {
+        (0x20 | 0x30, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
         }
         _ => false,
     }
 }
 
+/// Scan the configuration blob for UAC3 high-capability Cluster headers.
+///
+/// Cluster descriptors use a leading little-endian `wLength` rather than the
+/// standard `bLength` framing, so they are collected with a sliding window
+/// before the ordinary descriptor walk. Layout matches Linux
+/// `uac3_cluster_header_descriptor`: wLength, bDescriptorType (0x24),
+/// bDescriptorSubtype (0x47), wDescriptorID, bNrChannels.
+fn scan_uac3_cluster_headers(bytes: &[u8], output: &mut UsbAudioParseResult) {
+    const CS_INTERFACE: u8 = 0x24;
+    const UAC3_CS_CLUSTER: u8 = 0x47;
+    let mut i = 0usize;
+    while i + 7 <= bytes.len() {
+        let w_length = u16::from_le_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if w_length >= 7
+            && bytes[i + 2] == CS_INTERFACE
+            && bytes[i + 3] == UAC3_CS_CLUSTER
+        {
+            let id = u16::from_le_bytes([bytes[i + 4], bytes[i + 5]]);
+            let channels = bytes[i + 6];
+            if (1..=16).contains(&channels) {
+                output.uac3_cluster_channels.insert(id, channels);
+            }
+            i += w_length.max(1);
+            continue;
+        }
+        i += 1;
+    }
+}
+
 /// Parse a USB configuration descriptor blob returned by UsbDeviceConnection.getRawDescriptors().
 /// Malformed/truncated descriptors stop parsing safely and are reported as warnings.
 pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
-    let mut result = UsbAudioParseResult { uac_version: None, formats: Vec::new(), warnings: Vec::new() };
+    let mut result = UsbAudioParseResult {
+        uac_version: None,
+        formats: Vec::new(),
+        warnings: Vec::new(),
+        uac3_cluster_channels: std::collections::HashMap::new(),
+    };
+    scan_uac3_cluster_headers(bytes, &mut result);
     let mut current: Option<Alternate> = None;
     let mut offset = 0usize;
 
     let finish = |alt: Option<Alternate>, output: &mut UsbAudioParseResult| {
-        if let Some(a) = alt {
+        if let Some(mut a) = alt {
+            if a.channels.is_none() {
+                if let Some(cluster_id) = a.uac3_cluster_descriptor_id {
+                    if let Some(channels) = output.uac3_cluster_channels.get(&cluster_id).copied() {
+                        a.channels = Some(channels);
+                    }
+                }
+            }
             let feedback_association_valid = valid_feedback_association(
                 a.protocol,
                 a.endpoint_address,
@@ -171,7 +218,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                 (0x00, _) => a.synchronization_address.and_then(|address|
                     a.feedback_endpoints.iter().find(|(candidate, _, _)| *candidate == address)
                 ),
-                (0x20, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
+                (0x20 | 0x30, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
                     (*candidate & 0x80) != (data_address & 0x80)
                         && (*candidate & 0x0f == data_address & 0x0f
                             || a.feedback_endpoints.len() == 1)
@@ -374,6 +421,32 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 a.subslot_bytes = Some(d[4]);
                                 a.bit_resolution = Some(d[5]);
                             }
+                            // UAC3 AS_GENERAL (Linux uac3_as_header_descriptor, 23 bytes).
+                            0x01 if a.protocol == 0x30 && length != 23 => {
+                                a.invalid_format_descriptor = true;
+                                result.warnings.push(format!(
+                                    "Invalid UAC3 AS_GENERAL descriptor length at byte {offset}: expected 23, got {length}"
+                                ));
+                            }
+                            0x01 if a.protocol == 0x30 && length == 23 => {
+                                a.uac3_cluster_descriptor_id = Some(u16::from_le_bytes([d[8], d[9]]));
+                                let formats = u64::from_le_bytes(d[10..18].try_into().unwrap());
+                                a.subslot_bytes = Some(d[18]);
+                                a.bit_resolution = Some(d[19]);
+                                a.supported_data_formats = [
+                                    (0x0000_0001u64, UsbAudioDataFormat::Pcm),
+                                    (0x0000_0002u64, UsbAudioDataFormat::Pcm8),
+                                    (0x0000_0004u64, UsbAudioDataFormat::IeeeFloat),
+                                ].into_iter()
+                                    .filter_map(|(bit, format)| (formats & bit != 0).then_some(format))
+                                    .collect();
+                                a.format_type = if formats & 0x7f != 0 { Some(1) } else { None };
+                                a.data_format = if a.supported_data_formats.len() == 1 {
+                                    a.supported_data_formats.first().copied()
+                                } else {
+                                    None
+                                };
+                            }
                             _ => {}
                         }
                     }
@@ -429,14 +502,14 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     a.observed_endpoint_count = a.observed_endpoint_count.saturating_add(1);
                     let expected_length = match a.protocol {
                         0x00 => 9,  // UAC1: bRefresh and bSynchAddress are present.
-                        0x20 => 7,  // UAC2: standard USB endpoint descriptor only.
+                        0x20 | 0x30 => 7,  // UAC2/UAC3: standard USB endpoint descriptor only.
                         _ => 0,
                     };
                     if a.subclass == 0x02 && (expected_length == 0 || length != expected_length) {
                         a.invalid_endpoint_layout = true;
                         result.warnings.push(format!(
                             "Invalid UAC{} AudioStreaming endpoint descriptor length at byte {offset}: expected {}, got {length}",
-                            if a.protocol == 0x00 { "1" } else if a.protocol == 0x20 { "2" } else { "-unknown" },
+                            if a.protocol == 0x00 { "1" } else if a.protocol == 0x20 { "2" } else if a.protocol == 0x30 { "3" } else { "-unknown" },
                             expected_length
                         ));
                     } else if a.subclass == 0x02 && (d[3] & 0x03) == 0x01 {
@@ -459,8 +532,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 // bInterval is 1, bRefresh is 1..9, bSynchAddress is 0.
                                 0x00 => usage == 0 && length == 9 && d[6] == 1
                                     && (1..=9).contains(&d[7]) && d[8] == 0,
-                                // UAC2 explicit feedback endpoints use Usage Type 01.
-                                0x20 => usage == 1 && length == 7,
+                                // UAC2/UAC3 explicit feedback endpoints use Usage Type 01.
+                                0x20 | 0x30 => usage == 1 && length == 7,
                                 _ => false,
                             };
                         // All three defined synchronization types are valid for
@@ -629,7 +702,7 @@ pub fn plan_pcm_playback_with_format(
             || format.continuous_rate_range
                 .map(|(min, max)| sample_rate >= min && sample_rate <= max)
                 .unwrap_or(false)
-            || (format.protocol == 0x20 && format.sample_rates.is_empty()
+            || (matches!(format.protocol, 0x20 | 0x30) && format.sample_rates.is_empty()
                 && format.continuous_rate_range.is_none());
         if !rate_supported { continue; }
         if !(1..=16).contains(&interval) {
@@ -650,7 +723,7 @@ pub fn plan_pcm_playback_with_format(
                         if valid_endpoint_address(address, true)
                             && packet_bytes > 0
                             && packet_bytes & 0xe000 == 0
-                            && (if format.protocol == 0x00 { (1..=9).contains(&feedback_interval) } else { (1..=16).contains(&feedback_interval) })
+                            && (if format.protocol == 0x00 { (1..=9).contains(&feedback_interval) } else { (1..=16).contains(&feedback_interval) }) // UAC2/UAC3
                 );
                 if !feedback_is_valid {
                     missing_async_feedback = true;
@@ -672,6 +745,9 @@ pub fn plan_pcm_playback_with_format(
             subslot_bytes,
             bit_resolution: bits,
             data_format: requested_format,
+            // UAC3 sample rates are also clock-sourced; the existing UAC2 control
+            // path does not speak UAC3 request layout, so planning accepts the
+            // host rate without marking UAC2 clock negotiation for protocol 0x30.
             requires_uac2_clock_negotiation: format.protocol == 0x20,
             requires_uac1_sample_rate_control: format.protocol == 0x00
                 && format.uac1_sampling_frequency_control == Some(true),
@@ -1167,6 +1243,44 @@ mod tests {
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
         assert_eq!(parsed.formats[0].max_packet_size, Some(0x0c00)); // 3072
+    }
+
+
+    #[test]
+    fn parses_uac3_as_general_with_cluster_channels() {
+        // Cluster HC header: wLength=7, CS_INTERFACE, CLUSTER, id=0x0001, 2 channels.
+        let mut descriptors = vec![
+            0x07, 0x00, 0x24, 0x47, 0x01, 0x00, 0x02,
+        ];
+        // Interface 1 alt 1, AudioStreaming, protocol UAC3, 1 endpoint.
+        descriptors.extend_from_slice(&[9, 4, 1, 1, 1, 1, 2, 0x30, 0]);
+        // AS_GENERAL 23 bytes: PCM bit0, subslot 3, 24-bit, cluster id 1.
+        let mut as_general = vec![0u8; 23];
+        as_general[0] = 23;
+        as_general[1] = 0x24;
+        as_general[2] = 0x01; // AS_GENERAL
+        as_general[3] = 0x01; // terminal link
+        as_general[8] = 0x01; // cluster id lo
+        as_general[9] = 0x00; // cluster id hi
+        as_general[10] = 0x01; // bmFormats PCM
+        as_general[18] = 3; // subslot
+        as_general[19] = 24; // bit resolution
+        descriptors.extend_from_slice(&as_general);
+        // Isochronous async OUT endpoint.
+        descriptors.extend_from_slice(&[7, 5, 0x01, 0x05, 0x00, 0x04, 1]);
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.uac_version, Some("UAC3"), "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        let format = &parsed.formats[0];
+        assert_eq!(format.protocol, 0x30);
+        assert_eq!(format.channels, Some(2));
+        assert_eq!(format.subslot_bytes, Some(3));
+        assert_eq!(format.bit_resolution, Some(24));
+        assert_eq!(format.format_type, Some(1));
+        assert!(format.supported_data_formats.contains(&UsbAudioDataFormat::Pcm));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 24).expect("UAC3 plan");
+        assert_eq!(plan.interface_number, 1);
+        assert!(!plan.requires_uac2_clock_negotiation);
     }
 
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {
