@@ -38,24 +38,16 @@ jobs:
           gradle-version: "8.14.4"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
-
-      - name: Install Android NDK and SDK packages
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          for attempt in 1 2 3; do
-            if sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"; then
-              exit 0
-            fi
-            if [[ "$attempt" -lt 3 ]]; then
-              echo "Android SDK package installation failed; retrying ($attempt/3)."
-              sleep 15
-            fi
-          done
-          exit 1
+          curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+          export PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/35.0.0 ndk/27.2.12479018
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
