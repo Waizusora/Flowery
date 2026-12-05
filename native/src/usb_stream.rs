@@ -12,11 +12,16 @@ use std::{
     os::raw::c_char,
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
-        Arc, Mutex, OnceLock,
+        Mutex,
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Duration,
 };
+
+#[cfg(target_os = "android")]
+use std::sync::{Arc, OnceLock};
+#[cfg(target_os = "android")]
+use std::time::Instant;
 
 #[cfg(any(target_os = "android", test))]
 use rtrb::{Consumer, Producer};

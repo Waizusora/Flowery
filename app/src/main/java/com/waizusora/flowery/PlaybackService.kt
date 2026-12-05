@@ -1209,17 +1209,20 @@ class PlaybackService : Service() {
                 .setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(0, 1, 2))
             .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_media_previous,
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
                 "Previous",
                 servicePending(ACTION_PREVIOUS, 1)
             ).build())
             .addAction(Notification.Action.Builder(
-                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                android.graphics.drawable.Icon.createWithResource(
+                    this,
+                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                ),
                 if (playing) "Pause" else "Play",
                 servicePending(if (playing) ACTION_PAUSE else ACTION_RESUME, 2)
             ).build())
             .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_media_next,
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
                 "Next",
                 servicePending(ACTION_NEXT, 3)
             ).build())
