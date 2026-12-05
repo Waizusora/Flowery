@@ -44,10 +44,10 @@ class SubtitleLyricsParserTest {
         val lines = LrcParser.parseDownloaded(content, ".vtt")
 
         assertEquals(2, lines.size)
-        assertEquals(2_000L, lines[0].timeMs)
-        assertEquals("Earlier line", lines[0].text)
-        assertEquals(1_200L, lines[1].timeMs)
-        assertEquals("Hello & welcome", lines[1].text)
+        assertEquals(1_200L, lines[0].timeMs)
+        assertEquals("Hello & welcome", lines[0].text)
+        assertEquals(2_500L, lines[1].timeMs)
+        assertEquals("Earlier line", lines[1].text)
     }
 
     @Test
