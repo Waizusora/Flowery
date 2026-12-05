@@ -63,17 +63,13 @@ build_abi() {
   rm -rf "$build_dir"
   mkdir -p "$build_dir" "$out" "$host_tools"
 
-  # Autoconf's AC_CHECK_TOOL probes triplet-prefixed host utilities first.
-  # NDK supplies LLVM tools without GNU-style target prefixes, so expose the
-  # host-side file inspector under the expected triplet name. This avoids
-  # Autoconf falling back to an unprefixed tool during cross configuration.
-  local file_tool
-  file_tool="$(command -v file)"
-  if [[ -z "$file_tool" ]]; then
-    echo "Required host utility 'file' was not found" >&2
-    exit 1
-  fi
-  ln -s "$file_tool" "${host_tools}/${triple}-file"
+  # Autoconf's AC_CHECK_TOOL probes triplet-prefixed utilities first.
+  # NDK ships llvm-objdump rather than GNU-style target-prefixed objdump;
+  # expose it under the target triplet so configure never falls back to the
+  # host's unprefixed objdump during cross-compilation.
+  local OBJDUMP="${TOOLCHAIN}/bin/llvm-objdump"
+  [[ -x "$OBJDUMP" ]] || { echo "Missing NDK objdump tool $OBJDUMP" >&2; exit 1; }
+  ln -s "$OBJDUMP" "${host_tools}/${triple}-objdump"
 
   local CC="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang"
   local CXX="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang++"
