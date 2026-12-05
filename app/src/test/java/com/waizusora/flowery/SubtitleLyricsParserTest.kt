@@ -87,8 +87,8 @@ class SubtitleLyricsParserTest {
 
     @Test
     fun parsesAssAndSsaWithoutEventsHeaderOrFormatDeclaration() {
-        val ass = "\uFEFFDialogue: 0,0:00:01.25,0:00:03.00,Default,,0,0,0,,ASS lyric\\r\\n"
-        val ssa = "Dialogue: Marked=0,0:00:02.50,0:00:04.00,Default,,0,0,0,,SSA lyric\\r\\n"
+        val ass = "\uFEFFDialogue: 0,0:00:01.25,0:00:03.00,Default,,0,0,0,,ASS lyric\r\n"
+        val ssa = "Dialogue: Marked=0,0:00:02.50,0:00:04.00,Default,,0,0,0,,SSA lyric\r\n"
 
         val assLines = LrcParser.parseDownloaded(ass, ".ass")
         val ssaLines = LrcParser.parseDownloaded(ssa, ".ssa")
