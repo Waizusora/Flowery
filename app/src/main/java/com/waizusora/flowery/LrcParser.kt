@@ -208,8 +208,8 @@ object LrcParser {
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
             }
             val document = factory.newDocumentBuilder().parse(InputSource(StringReader(content.removePrefix("\uFEFF"))))
             val root = document.documentElement
@@ -232,11 +232,11 @@ object LrcParser {
             var implicitCursor = 0L
             paragraphs.mapNotNull { paragraph ->
                 val beginText = paragraph.getAttribute("begin")
-                val begin = if (beginText.isNotBlank()) parseTtmlTime(beginText, frameRate, tickRate) else implicitCursor
+                val begin = if (beginText.isNotBlank()) parseTtmlTime(beginText, frameRate, tickRate) ?: return@mapNotNull null else implicitCursor
                 val duration = paragraph.getAttribute("dur").takeIf { it.isNotBlank() }
                     ?.let { parseTtmlTime(it, frameRate, tickRate) }
                 val end = paragraph.getAttribute("end").takeIf { it.isNotBlank() }
-                    ?.let { parseTtmlTime(it, frameRate) }
+                    ?.let { parseTtmlTime(it, frameRate, tickRate) }
                 val text = ttmlText(paragraph)
                 if (duration != null) implicitCursor = begin + duration
                 else if (end != null) implicitCursor = end
