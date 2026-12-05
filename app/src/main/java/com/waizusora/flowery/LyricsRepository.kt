@@ -6,7 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 internal object LyricsRepository {
-    private val sidecarExtensions = listOf("lrc", "srt", "vtt", "ass", "ssa", "txt")
+    private val sidecarExtensions = listOf("lrc", "srt", "vtt", "ass", "ssa", "ttml", "sami", "smi", "txt")
 
     private fun audioStem(track: AudioTrackItem): String {
         val name = Uri.decode(track.uri.lastPathSegment.orEmpty()).substringAfterLast('/')
@@ -117,7 +117,7 @@ internal object LyricsRepository {
         }
 
         // Keep compatibility with downloads saved in app-private storage by older builds.
-        val privateLyrics = listOf("lyricsfile.yaml", "txt", "lrc", "srt", "vtt", "ass", "ssa")
+        val privateLyrics = listOf("lyricsfile.yaml", "txt", "lrc", "srt", "vtt", "ass", "ssa", "ttml", "sami", "smi")
             .asSequence()
             .map { extension -> extension to File(privateLyricsDirectory, "$stableId.$extension") }
             .firstOrNull { (_, file) -> file.isFile }
