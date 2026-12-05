@@ -38,6 +38,44 @@ internal object LyricsRepository {
             // Read legacy files created by SAF providers that appended .txt to a lyric extension.
             ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
 
+    private fun decodeLyricsText(bytes: ByteArray): String {
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+        ) return bytes.copyOfRange(3, bytes.size).toString(Charsets.UTF_8)
+
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16BE)
+        }
+
+        // ASS/SSA files are commonly saved by desktop subtitle editors as UTF-16
+        // or as a legacy Windows code page rather than UTF-8.
+        val sampleSize = minOf(bytes.size, 4096)
+        var evenNuls = 0
+        var oddNuls = 0
+        for (index in 0 until sampleSize) {
+            if (bytes[index] == 0.toByte()) {
+                if (index % 2 == 0) evenNuls++ else oddNuls++
+            }
+        }
+        if (oddNuls > sampleSize / 8 && evenNuls < oddNuls / 2) {
+            return bytes.toString(Charsets.UTF_16LE)
+        }
+        if (evenNuls > sampleSize / 8 && oddNuls < evenNuls / 2) {
+            return bytes.toString(Charsets.UTF_16BE)
+        }
+
+        val utf8 = bytes.toString(Charsets.UTF_8)
+        return if ('\\uFFFD' in utf8) {
+            runCatching { bytes.toString(java.nio.charset.Charset.forName("windows-1252")) }
+                .getOrDefault(utf8)
+        } else {
+            utf8
+        }
+    }
+
     private fun loadSidecar(
         context: Context,
         track: AudioTrackItem,
@@ -49,8 +87,8 @@ internal object LyricsRepository {
         val sidecar = sidecarName?.let { name -> files.firstOrNull { it.name == name } }
         val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null) ?: return null
         return runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                LrcParser.parseDownloaded(it.readText(), extension)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                LrcParser.parseDownloaded(decodeLyricsText(input.readBytes()), extension)
             }?.takeIf { lines -> lines.isNotEmpty() }
         }.getOrNull()
     }
