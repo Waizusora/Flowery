@@ -143,10 +143,12 @@ impl PcmQueue {
         (queued_frames, self.eof.load(Ordering::Acquire), error)
     }
 
+    #[cfg(target_os = "android")]
     fn record_occupancy(&self, frames: usize) {
         self.queued_min_frames.fetch_min(frames as u64, Ordering::Relaxed);
     }
 
+    #[cfg(target_os = "android")]
     fn record_starvation(&self) {
         self.starvation_count.fetch_add(1, Ordering::Relaxed);
     }

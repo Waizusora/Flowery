@@ -9,6 +9,7 @@
 pub(crate) enum OutputRoute {
     AAudio,
     UsbDirect,
+    #[allow(dead_code)] // Reserved for the USB DSP output route; no DSP route is exposed yet.
     UsbDsp,
 }
 
@@ -476,6 +477,7 @@ pub(crate) enum OutputLifetimeEvent {
     QueueEof {
         generation: u64,
     },
+    #[allow(dead_code)] // Lifecycle machine supports explicit cancellation; runtime cancellation is not yet wired here.
     Cancel {
         generation: u64,
     },
