@@ -451,7 +451,7 @@ class MainActivity : ComponentActivity() {
                 onRefreshFolder = ::refreshFolder,
                 onPlay = { track, folderTracks -> playTrack(track, folderTracks) },
                 onInspect = ::inspectTrack,
-                onEdit = { currentTag?.takeIf { tag -> tag.uri == selectedTrack?.uri }?.let { if (it.writable) editingTag = it else infoTag = it } },
+                onEdit = ::openTagEditor,
                 onTogglePlayback = {
                     if (isPlaying) {
                         sendPlaybackCommand(PlaybackService.ACTION_PAUSE)
@@ -888,9 +888,18 @@ class MainActivity : ComponentActivity() {
 
         metadataIo.execute {
             val startedAt = System.nanoTime()
+            val tagStartedAt = System.nanoTime()
             val tag = runCatching { readTag(track) }.getOrNull()
+            val tagElapsedMs = (System.nanoTime() - tagStartedAt) / 1_000_000L
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_tag elapsedMs=$tagElapsedMs available=${tag != null}")
+            val lyricsStartedAt = System.nanoTime()
             val parsedLyrics = runCatching { readTrackLyrics(track, tag) }.getOrDefault(emptyList())
+            val lyricsElapsedMs = (System.nanoTime() - lyricsStartedAt) / 1_000_000L
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=read_lyrics elapsedMs=$lyricsElapsedMs lines=${parsedLyrics.size}")
+            val durationStartedAt = System.nanoTime()
             val durationMs = resolveTrackDurationMs(track, tag)
+            val durationElapsedMs = (System.nanoTime() - durationStartedAt) / 1_000_000L
+            Log.i("FloweryDiagnostics", "TRACK_METADATA_STAGE source=selection generation=$generation stage=resolve_duration elapsedMs=$durationElapsedMs durationMs=$durationMs")
             Log.i("FloweryDiagnostics", "TRACK_METADATA_READY source=selection generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} tagAvailable=${tag != null} lyrics=${parsedLyrics.size}")
             runOnUiThread {
                 if (generation != playbackMetadataGeneration || !sameTrackSelection(selectedTrack, track)) {
@@ -923,12 +932,53 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     if (generation != inspectionGeneration) return@runOnUiThread
                     infoTag = tag
+                    if (sameTrackSelection(selectedTrack, track)) {
+                        currentTag = tag
+                        Log.i("FloweryDiagnostics", "TRACK_METADATA_SHARED_WITH_PLAYBACK uri=${track.uri} writable=${tag.writable}")
+                    }
                     status = "Metadata loaded with Lofty"
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
                     if (generation != inspectionGeneration) return@runOnUiThread
                     status = "Metadata error: ${error.message}"
+                }
+            }
+        }
+    }
+
+    private fun openTagEditor() {
+        val track = selectedTrack ?: run {
+            status = "Select a track before editing tags"
+            return
+        }
+        val cachedTag = currentTag?.takeIf { it.uri == track.uri }
+            ?: infoTag?.takeIf { it.uri == track.uri }
+        if (cachedTag != null) {
+            if (cachedTag.writable) editingTag = cachedTag else infoTag = cachedTag
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_OPEN source=cache uri=${track.uri} writable=${cachedTag.writable}")
+            return
+        }
+
+        val generation = ++inspectionGeneration
+        status = "Loading metadata for Tag Editor…"
+        Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_START generation=$generation uri=${track.uri}")
+        metadataIo.execute {
+            val startedAt = System.nanoTime()
+            val result = runCatching { readTag(track) }
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_FINISH generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} success=${result.isSuccess}")
+            runOnUiThread {
+                if (generation != inspectionGeneration || !sameTrackSelection(selectedTrack, track)) {
+                    Log.i("FloweryDiagnostics", "TAG_EDITOR_LOAD_DISCARDED generation=$generation")
+                    return@runOnUiThread
+                }
+                result.onSuccess { tag ->
+                    currentTag = tag
+                    if (tag.writable) editingTag = tag else infoTag = tag
+                    status = if (tag.writable) "Tag Editor ready" else "This audio format is read-only"
+                }.onFailure { error ->
+                    status = "Unable to open Tag Editor: ${error.message}"
+                    Log.e("FloweryDiagnostics", "TAG_EDITOR_LOAD_FAILED generation=$generation", error)
                 }
             }
         }
