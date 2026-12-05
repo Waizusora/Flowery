@@ -505,7 +505,7 @@ internal class UsbNativePlaybackSession private constructor(
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.action != action) return
-                    val returnedDevice = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    val returnedDevice = androidx.core.content.IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     val sameDevice = returnedDevice == null ||
                         isSameUsbDeviceAfterReenumeration(
                             usbDeviceIdentity(device), usbDeviceIdentity(returnedDevice)
