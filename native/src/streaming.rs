@@ -8,7 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 #[cfg(target_os = "android")]
 use crate::write_text_to_java;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(target_os = "android")]
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
@@ -17,6 +17,7 @@ use std::thread::{self, JoinHandle};
 #[cfg(target_os = "android")]
 use crate::playback_session::session_ref;
 use std::os::fd::FromRawFd;
+#[cfg(target_os = "android")]
 use std::io::{Seek, SeekFrom};
 
 use jni::objects::{JClass, JString};
