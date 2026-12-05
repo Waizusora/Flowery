@@ -51,37 +51,104 @@ class SubtitleLyricsParserTest {
     }
 
     @Test
-    fun parsesAssDialogueAndRemovesOverrideTags() {
+    fun parsesAssUsingDeclaredEventFieldOrderAndCommaInText() {
         val content = """
             [Script Info]
             Title: Lyrics
 
             [Events]
-            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-            Dialogue: 0,0:00:01.25,0:00:03.00,Default,Singer,0,0,0,,{\i1}First line\NSecond line{\i0}
-            Dialogue: 0,0:00:04.50,0:00:06.00,Default,Singer,0,0,0,,Third line
+            Format: Layer, Style, Start, End, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,Default,0:00:01.250,0:00:03.000,Singer,0,0,0,,First, with comma
+            Dialogue: 0,Default,0:00:04.50,0:00:06.00,Singer,0,0,0,,{\\i1}Second line\\Ncontinued{\\i0}
         """.trimIndent()
 
         val lines = LrcParser.parseDownloaded(content, "ass")
 
         assertEquals(2, lines.size)
         assertEquals(1_250L, lines[0].timeMs)
-        assertEquals("First line\nSecond line", lines[0].text)
-        assertEquals("Third line", lines[1].text)
+        assertEquals("First, with comma", lines[0].text)
+        assertEquals("Second line\ncontinued", lines[1].text)
     }
 
     @Test
-    fun parsesSsaUsingTheSameDialogueSyntax() {
+    fun parsesSsaMarkedFieldAndSsaNewlineEscape() {
         val content = """
             [Events]
             Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-            Dialogue: 0,0:00:07.00,0:00:09.00,Default,,0,0,0,,A lyric
+            Dialogue: Marked=0,0:00:07.00,0:00:09.00,Default,,0,0,0,,A lyric\\Nnext line
         """.trimIndent()
 
         val lines = LrcParser.parseDownloaded(content, "ssa")
 
         assertEquals(1, lines.size)
         assertEquals(7_000L, lines.single().timeMs)
-        assertEquals("A lyric", lines.single().text)
+        assertEquals("A lyric\nnext line", lines.single().text)
+    }
+
+    @Test
+    fun parsesTtmlNamespaceAndMillisecondOffsets() {
+        val content = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter">
+              <head><metadata><title>Lyrics</title></metadata></head>
+              <body><div>
+                <p begin="29270ms" end="32980ms">First &amp; foremost</p>
+                <p begin="00:00:33.500" dur="2.5s">Second <span>lyric</span><br/>line</p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LrcParser.parseDownloaded(content, "ttml")
+
+        assertEquals(2, lines.size)
+        assertEquals(29_270L, lines[0].timeMs)
+        assertEquals("First & foremost", lines[0].text)
+        assertEquals(33_500L, lines[1].timeMs)
+        assertEquals("Second lyric\nline", lines[1].text)
+        assertTrue(lines.all { it.synchronized })
+    }
+
+    @Test
+    fun parsesTtmlFrameClockTimes() {
+        val content = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="25">
+              <body><div><p begin="00:00:01:12" dur="25f">Frame-timed lyric</p></div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LrcParser.parseDownloaded(content, ".ttml")
+
+        assertEquals(1, lines.size)
+        assertEquals(1_480L, lines.single().timeMs)
+    }
+
+    @Test
+    fun parsesSamiSyncBlocksAndSkipsClearScreenCues() {
+        val content = """
+            <SAMI>
+            <HEAD><TITLE>Lyrics</TITLE></HEAD>
+            <BODY>
+              <SYNC Start=29270><P Class=ENCC>First &amp; foremost</P>
+              <SYNC Start=32980><P Class=ENCC>Second &#x6c79;ric</P>
+              <SYNC Start=35000><P Class=ENCC>&nbsp;</P>
+              <SYNC Start=40000><P Class=ENCC>Final<br>line</P>
+            </BODY>
+            </SAMI>
+        """.trimIndent()
+
+        val lines = LrcParser.parseDownloaded(content, "smi")
+
+        assertEquals(3, lines.size)
+        assertEquals(29_270L, lines[0].timeMs)
+        assertEquals("First & foremost", lines[0].text)
+        assertEquals(32_980L, lines[1].timeMs)
+        assertEquals("Second lyric", lines[1].text)
+        assertEquals(40_000L, lines[2].timeMs)
+        assertEquals("Final\nline", lines[2].text)
+    }
+
+    @Test
+    fun rejectsMalformedTtmlWithoutThrowing() {
+        assertTrue(LrcParser.parseDownloaded("<tt><body>", "ttml").isEmpty())
     }
 }
