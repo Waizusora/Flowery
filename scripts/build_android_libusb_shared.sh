@@ -51,6 +51,7 @@ if [[ ! -f "${SRC_DIR}/libusb-${LIBUSB_VERSION}/configure" ]]; then
   tar -xjf "$archive" -C "$SRC_DIR"
 fi
 SRC="${SRC_DIR}/libusb-${LIBUSB_VERSION}"
+BUILD_TRIPLET="$("${SRC}/config.guess")"
 
 build_abi() {
   local abi="$1"
@@ -74,6 +75,7 @@ build_abi() {
   export CFLAGS="-fPIC -O2"
   export LDFLAGS="-Wl,-soname,libusb-1.0.so"
   "$SRC/configure" \
+    --build="${BUILD_TRIPLET}" \
     --host="${triple}" \
     --prefix="${out}" \
     --enable-shared \
