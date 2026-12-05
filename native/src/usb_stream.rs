@@ -6,16 +6,20 @@
 #[cfg(any(target_os = "android", test))]
 use std::{
     cell::UnsafeCell,
-    collections::{HashMap, HashSet},
-    ffi::CString,
-    mem::ManuallyDrop,
-    os::raw::c_char,
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
         Mutex,
     },
     thread::{self, JoinHandle},
     time::Duration,
+};
+
+#[cfg(target_os = "android")]
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::CString,
+    mem::ManuallyDrop,
+    os::raw::c_char,
 };
 
 #[cfg(target_os = "android")]
