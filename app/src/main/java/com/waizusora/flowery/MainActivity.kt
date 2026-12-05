@@ -345,9 +345,7 @@ class MainActivity : ComponentActivity() {
                 lyrics = emptyList()
                 io.execute {
                     val tag = runCatching { readTag(nextTrack) }.getOrNull()
-                    val parsed = nextTrack.sidecarLyricsUri?.let { lyricUri ->
-                        runCatching { contentResolver.openInputStream(lyricUri)?.bufferedReader()?.use { LrcParser.parse(it.readText()) } }.getOrNull()
-                    }.orEmpty()
+                    val parsed = readTrackLyrics(nextTrack, tag)
                     runOnUiThread {
                         currentTag = tag
                         lyrics = parsed
@@ -756,13 +754,17 @@ class MainActivity : ComponentActivity() {
         }.orEmpty()
         if (embedded.isNotEmpty()) return embedded
 
-        return track.sidecarLyricsUri?.let { lyricUri ->
-            runCatching {
-                contentResolver.openInputStream(lyricUri)?.bufferedReader(Charsets.UTF_8)?.use {
-                    LrcParser.parse(it.readText())
-                }
-            }.getOrNull()
-        }.orEmpty()
+        return LyricsRepository.load(this, track).orEmpty().ifEmpty {
+            track.sidecarLyricsUri?.let { lyricUri ->
+                runCatching {
+                    val extension = Uri.decode(lyricUri.lastPathSegment.orEmpty())
+                        .substringAfterLast('.', "lrc").lowercase()
+                    contentResolver.openInputStream(lyricUri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        LrcParser.parseDownloaded(it.readText(), extension)
+                    }
+                }.getOrNull()
+            }.orEmpty()
+        }
     }
 
     private fun extensionOf(track: AudioTrackItem): String =
