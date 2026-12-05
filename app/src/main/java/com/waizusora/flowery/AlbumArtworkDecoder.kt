@@ -50,7 +50,6 @@ internal object AlbumArtworkDecoder {
         val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize(width, height)
             inPreferredConfig = Bitmap.Config.ARGB_8888
-            inDither = false
         }
         val decoded = ByteArrayInputStream(encoded).use {
             BitmapFactory.decodeStream(it, null, options)
