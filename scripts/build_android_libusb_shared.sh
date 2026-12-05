@@ -59,8 +59,21 @@ build_abi() {
   local clang_triple="$3"
   local out="${PREBUILT_ROOT}/${abi}"
   local build_dir="${SRC_DIR}/build-${abi}"
+  local host_tools="${build_dir}/host-tools"
   rm -rf "$build_dir"
-  mkdir -p "$build_dir" "$out"
+  mkdir -p "$build_dir" "$out" "$host_tools"
+
+  # Autoconf's AC_CHECK_TOOL probes triplet-prefixed host utilities first.
+  # NDK supplies LLVM tools without GNU-style target prefixes, so expose the
+  # host-side file inspector under the expected triplet name. This avoids
+  # Autoconf falling back to an unprefixed tool during cross configuration.
+  local file_tool
+  file_tool="$(command -v file)"
+  if [[ -z "$file_tool" ]]; then
+    echo "Required host utility 'file' was not found" >&2
+    exit 1
+  fi
+  ln -s "$file_tool" "${host_tools}/${triple}-file"
 
   local CC="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang"
   local CXX="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang++"
@@ -71,7 +84,8 @@ build_abi() {
   [[ -x "$CC" ]] || { echo "Missing compiler $CC" >&2; exit 1; }
 
   pushd "$build_dir" >/dev/null
-  export CC CXX AR RANLIB STRIP NM
+  PATH="${host_tools}:${PATH}"
+  export PATH CC CXX AR RANLIB STRIP NM
   export CFLAGS="-fPIC -O2"
   export LDFLAGS="-Wl,-soname,libusb-1.0.so"
   "$SRC/configure" \
