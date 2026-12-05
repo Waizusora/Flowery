@@ -293,13 +293,18 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                 let class = d[5];
                 let subclass = d[6];
                 let protocol = d[7];
-                if class == 0x01 && subclass == 0x01 {
-                    result.uac_version = Some(match protocol {
+                if class == 0x01 && (subclass == 0x01 || subclass == 0x02) {
+                    // Prefer AudioControl when present; AudioStreaming still labels
+                    // the configuration when only streaming interfaces are visible.
+                    let label = match protocol {
                         0x00 => "UAC1",
                         0x20 => "UAC2",
                         0x30 => "UAC3",
                         _ => "UAC-unknown",
-                    });
+                    };
+                    if subclass == 0x01 || result.uac_version.is_none() {
+                        result.uac_version = Some(label);
+                    }
                 }
                 current = Some(Alternate {
                     interface_number: d[2],
@@ -1252,6 +1257,8 @@ mod tests {
         let mut descriptors = vec![
             0x07, 0x00, 0x24, 0x47, 0x01, 0x00, 0x02,
         ];
+        // AudioControl interface advertises protocol UAC3 for version detection.
+        descriptors.extend_from_slice(&[9, 4, 0, 0, 0, 1, 1, 0x30, 0]);
         // Interface 1 alt 1, AudioStreaming, protocol UAC3, 1 endpoint.
         descriptors.extend_from_slice(&[9, 4, 1, 1, 1, 1, 2, 0x30, 0]);
         // AS_GENERAL 23 bytes: PCM bit0, subslot 3, 24-bit, cluster id 1.
