@@ -85,12 +85,41 @@ internal object LyricsRepository {
         val expectedName = "${audioStem(track)}.$extension"
         val sidecarName = resolveSidecarName(expectedName, files.mapNotNull { it.name })
         val sidecar = sidecarName?.let { name -> files.firstOrNull { it.name == name } }
-        val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null) ?: return null
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                LrcParser.parseDownloaded(decodeLyricsText(input.readBytes()), extension)
-            }?.takeIf { lines -> lines.isNotEmpty() }
-        }.getOrNull()
+        val uri = sidecar?.uri ?: (if (extension == "lrc") track.sidecarLyricsUri else null)
+        if (uri == null) {
+            if (extension == "ass" || extension == "ssa") {
+                android.util.Log.i("FloweryLyrics", "LYRICS_SIDECAR_CHECK extension=$extension expected=$expectedName result=not_found")
+            }
+            return null
+        }
+
+        return try {
+            val parsed = context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = input.readBytes()
+                val decoded = decodeLyricsText(bytes)
+                LrcParser.parseDownloaded(decoded, extension).also { lines ->
+                    if (extension == "ass" || extension == "ssa") {
+                        android.util.Log.i(
+                            "FloweryLyrics",
+                            "LYRICS_SIDECAR_PARSE extension=$extension file=${sidecarName ?: expectedName} bytes=${bytes.size} decodedChars=${decoded.length} lines=${lines.size} firstTimeMs=${lines.firstOrNull()?.timeMs}"
+                        )
+                    }
+                }
+            }
+            if (parsed == null && (extension == "ass" || extension == "ssa")) {
+                android.util.Log.w("FloweryLyrics", "LYRICS_SIDECAR_OPEN extension=$extension file=${sidecarName ?: expectedName} result=input_stream_unavailable")
+            }
+            parsed?.takeIf { lines -> lines.isNotEmpty() }
+        } catch (error: Exception) {
+            if (extension == "ass" || extension == "ssa") {
+                android.util.Log.e(
+                    "FloweryLyrics",
+                    "LYRICS_SIDECAR_ERROR extension=$extension file=${sidecarName ?: expectedName} error=${error.javaClass.simpleName} message=${error.message}",
+                    error
+                )
+            }
+            null
+        }
     }
 
     private fun saveSidecar(context: Context, track: AudioTrackItem, extension: String, content: String) {
