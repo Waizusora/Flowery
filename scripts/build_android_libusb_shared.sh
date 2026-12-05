@@ -78,21 +78,25 @@ build_abi() {
   [[ -x "$FILE_TOOL" ]] || { echo "Missing host file utility" >&2; exit 1; }
   ln -s "$FILE_TOOL" "${host_tools}/${triple}-file"
 
+  # libtool probes for the Windows PE manifest tool even for Android ELF.
+  # A target-prefixed no-op satisfies that irrelevant probe without falling
+  # back to the host 'mt' tape utility or affecting Android link steps.
+  local NOOP_TOOL
+  NOOP_TOOL="$(type -P true)"
+  [[ -x "$NOOP_TOOL" ]] || { echo "Missing host no-op utility" >&2; exit 1; }
+  ln -s "$NOOP_TOOL" "${host_tools}/${triple}-mt"
+
   local CC="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang"
   local CXX="${TOOLCHAIN}/bin/${clang_triple}${API_LEVEL}-clang++"
   local AR="${TOOLCHAIN}/bin/llvm-ar"
   local RANLIB="${TOOLCHAIN}/bin/llvm-ranlib"
   local STRIP="${TOOLCHAIN}/bin/llvm-strip"
   local NM="${TOOLCHAIN}/bin/llvm-nm"
-  # libtool's MT is only used for Windows PE manifest resources. Android
-  # shared objects do not use manifests; set a harmless no-op to prevent
-  # Autoconf from selecting the unrelated host 'mt' tape utility.
-  local MT=:
   [[ -x "$CC" ]] || { echo "Missing compiler $CC" >&2; exit 1; }
 
   pushd "$build_dir" >/dev/null
   PATH="${host_tools}:${PATH}"
-  export PATH CC CXX AR RANLIB STRIP NM MT
+  export PATH CC CXX AR RANLIB STRIP NM
   export CFLAGS="-fPIC -O2"
   export LDFLAGS="-Wl,-soname,libusb-1.0.so"
   "$SRC/configure" \
