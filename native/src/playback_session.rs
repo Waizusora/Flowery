@@ -60,6 +60,7 @@ pub(super) fn session_ref(handle: jlong) -> Option<Arc<SessionState>> {
 }
 
 /// Whether another live AAudio session may already own or be preparing the shared output.
+#[cfg(target_os = "android")]
 pub(crate) fn has_other_active_aaudio_session(handle: jlong) -> bool {
     registry()
         .lock()

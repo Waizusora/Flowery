@@ -254,13 +254,16 @@ mod tests {
 }
 
 /// Process-wide playback preference. USB Direct deliberately never reads this setting.
+#[cfg(target_os = "android")]
 static SETTINGS: std::sync::OnceLock<std::sync::RwLock<ReplayGainSettings>> = std::sync::OnceLock::new();
 
+#[cfg(target_os = "android")]
 pub fn settings() -> ReplayGainSettings {
     *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
         .read().unwrap_or_else(|error| error.into_inner())
 }
 
+#[cfg(target_os = "android")]
 pub fn set_settings(value: ReplayGainSettings) {
     *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
         .write().unwrap_or_else(|error| error.into_inner()) = value;
