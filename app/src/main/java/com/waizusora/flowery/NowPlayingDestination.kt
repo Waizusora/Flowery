@@ -117,7 +117,7 @@ internal fun NowPlayingDestination(
                                             }
                                         }
                                         Box(
-                                            modifier = Modifier.fillMaxWidth().height(88.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -127,7 +127,6 @@ internal fun NowPlayingDestination(
                                                 fontSize = if (active) 23.sp else 18.sp,
                                                 lineHeight = if (active) 30.sp else 25.sp,
                                                 textAlign = TextAlign.Center,
-                                                maxLines = 2,
                                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                                             )
                                         }
