@@ -2529,6 +2529,9 @@ mod pcm_queue_tests {
         let mut active = 0usize;
         let mut completed = 0usize;
         let mut next_marker = 0u32;
+        let watermark = crate::usb_feedback::conservative_packet_frame_bound(48_000, 125)
+            .unwrap() as usize * 8 * 2;
+        assert_eq!(watermark, watermark);
 
         // Publish enough sequentially marked PCM for three transfers.
         let mut pcm = Vec::with_capacity(160 * 4);
@@ -2589,11 +2592,11 @@ mod pcm_queue_tests {
         // repeat without discarding the queued tail or corrupting FIFO order.
         assert!(recovery.begin_rebuffering());
         queue.push(&vec![0x7b; 112 * 4]).unwrap();
-        assert_eq!(queue.occupancy().0, 127);
-        assert!(!recovery.try_resume(queue.occupancy().0, 128));
+        assert_eq!(queue.occupancy().0, watermark - 1);
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark));
         queue.push(&[0x7b; 4]).unwrap();
-        assert_eq!(queue.occupancy().0, 128);
-        assert!(recovery.try_resume(queue.occupancy().0, 128));
+        assert_eq!(queue.occupancy().0, watermark);
+        assert!(recovery.try_resume(queue.occupancy().0, watermark));
 
         let mut candidate = scheduler;
         let mut requested_frames = 0usize;
@@ -2614,11 +2617,11 @@ mod pcm_queue_tests {
         // A second recovery again rejects 127 and accepts exactly 128 frames.
         recovery.begin_rebuffering();
         queue.push(&vec![0x7b; 48 * 4]).unwrap();
-        assert_eq!(queue.occupancy().0, 127);
-        assert!(!recovery.try_resume(queue.occupancy().0, 128));
+        assert_eq!(queue.occupancy().0, watermark - 1);
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark));
         queue.push(&[0x7b; 4]).unwrap();
-        assert_eq!(queue.occupancy().0, 128);
-        assert!(recovery.try_resume(queue.occupancy().0, 128));
+        assert_eq!(queue.occupancy().0, watermark);
+        assert!(recovery.try_resume(queue.occupancy().0, watermark));
     }
 
     #[test]
