@@ -63,12 +63,13 @@ const MAX_TRANSFER_RING_SIZE: usize = 32;
 #[cfg(any(target_os = "android", test))]
 const CONSTANT_PACKET_RING_BUFFER_US: u64 = 20_000;
 /// Buffering target for streams whose packets alternate between frame counts (44.1 kHz
-/// and 88.2 kHz). A 4 ms ring ran dry about once every 2.6 s at 44.1 kHz because the
-/// worker thread occasionally stalled for 4 to 8 ms. A 32 ms ring also exposed
-/// per-packet completion length mismatches on one observed DAC. Those completions
-/// are treated as transport failures; this intermediate depth remains an experiment.
+/// and 88.2 kHz). An 8 ms ring was smaller than the 17.963 ms maximum submit gap observed
+/// on a physical Android/DAC run, and the ring went dry despite a nearly full PCM queue.
+/// Use 20 ms to cover that measured scheduling stall while staying below the 32 ms depth
+/// that previously exposed packet-length mismatches on one DAC. Keep this experimental
+/// target subject to physical validation; transport errors remain fatal.
 #[cfg(any(target_os = "android", test))]
-const FRACTIONAL_PACKET_RING_BUFFER_US: u64 = 8_000;
+const FRACTIONAL_PACKET_RING_BUFFER_US: u64 = 20_000;
 /// Requested nice values for the USB submit and PCM decode threads (Android
 /// `THREAD_PRIORITY_URGENT_AUDIO` is -19). Best effort; see
 /// [`raise_current_thread_priority`].
@@ -2322,9 +2323,11 @@ mod tests {
     }
 
     #[test]
-    fn fractional_packet_rates_use_the_smaller_experimental_ring() {
-        assert_eq!(super::transfer_ring_size(44_100, 125).unwrap(), 8);
-        assert_eq!(super::transfer_ring_size(88_200, 125).unwrap(), 8);
+    fn fractional_packet_rates_use_the_background_resilient_experimental_ring() {
+        // The physical 44.1 kHz run reported an 8 ms ring but a 17.963 ms
+        // maximum submit gap. Keep enough in-flight audio to cover that stall.
+        assert_eq!(super::transfer_ring_size(44_100, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(88_200, 125).unwrap(), 20);
     }
 
     #[test]

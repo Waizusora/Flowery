@@ -135,16 +135,20 @@ internal class PlaybackCoordinator(
 
 
 
-    private fun awaitEngineTeardown(): Boolean {
-        while (true) {
-            if (engine.stopAndJoin(Long.MAX_VALUE)) return true
+    private fun awaitEngineTeardown() {
+        var interrupted = false
+        while (!engine.stopAndJoin(Long.MAX_VALUE)) {
+            // stopAndJoin restores the interrupt flag when join is interrupted.
+            // Clear it here so cleanup can continue waiting for callback drain;
+            // restore it only after the engine worker has actually terminated.
+            if (Thread.interrupted()) interrupted = true
             try {
                 Thread.sleep(250L)
             } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return false
+                interrupted = true
             }
         }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 
 
@@ -153,10 +157,28 @@ internal class PlaybackCoordinator(
         transition(EVENT_STOP)
         // Keep the service lifecycle thread non-blocking while the worker releases native handles.
         thread(name = "FloweryPlaybackControllerCleanup") {
-            if (!awaitEngineTeardown()) return@thread
-            transition(EVENT_FINISH)
-            NativeAudio.nativeDestroyPlaybackController(nativeController)
-            onClosed()
+            runPlaybackControllerCleanup(
+                awaitEngineTeardown = ::awaitEngineTeardown,
+                destroyController = {
+                    transition(EVENT_FINISH)
+                    NativeAudio.nativeDestroyPlaybackController(nativeController)
+                },
+                onClosed = onClosed,
+            )
         }
     }
 }
+
+internal fun runPlaybackControllerCleanup(
+    awaitEngineTeardown: () -> Unit,
+    destroyController: () -> Unit,
+    onClosed: () -> Unit,
+) {
+    awaitEngineTeardown()
+    try {
+        destroyController()
+    } finally {
+        onClosed()
+    }
+}
+

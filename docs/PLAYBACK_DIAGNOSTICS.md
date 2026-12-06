@@ -47,7 +47,7 @@ With a ring deeper than four transfers, a transfer that completed successfully a
 
 At stream start the worker logs:
 
-- `USB_TRANSFER_RING slots=<n> packetsPerTransfer=<n> bufferedUs=<n>`: the number of transfers kept in flight and the audio duration they cover. At 125 us High-Speed service intervals, constant-packet-rate streams (48 kHz, 96 kHz, 192 kHz) currently target 20 ms (20 transfers of eight packets); this is an intermediate setting introduced after 4 ms proved insufficient under Android background scheduling. Fractional-packet-rate streams (44.1 kHz, 88.2 kHz) retain the 8 ms target (eight transfers), because their earlier 4-transfer ring ran dry roughly every 2.6 s at 44.1 kHz. The calculated depth is bounded by the PCM queue budget and the configured minimum/maximum ring sizes, so the actual `bufferedUs` log is authoritative for other bus speeds and service intervals. A 32 ms ring failed at 44.1 kHz on one USB 2.0 DAC (see `USB_TRANSFER_INVALID_DETAIL`) and, at 96 kHz, prevented the player from advancing to the next track, so it is not used.
+- `USB_TRANSFER_RING slots=<n> packetsPerTransfer=<n> bufferedUs=<n>`: the number of transfers kept in flight and the audio duration they cover. At 125 us High-Speed service intervals, constant-packet-rate streams (48 kHz, 96 kHz, 192 kHz) currently target 20 ms (20 transfers of eight packets); this is an intermediate setting introduced after 4 ms proved insufficient under Android background scheduling. Fractional-packet-rate streams (44.1 kHz, 88.2 kHz) now also target 20 ms. This was raised from 8 ms after a physical 44.1 kHz run measured a 17.963 ms maximum submit gap and recorded ring-dry events while the PCM queue was nearly full. The calculated depth is bounded by the PCM queue budget and the configured minimum/maximum ring sizes, so the actual `bufferedUs` log is authoritative for other bus speeds and service intervals. The 20 ms fractional setting is deliberately below the 32 ms depth that previously exposed packet-length mismatches on one DAC and a next-track progression regression at 96 kHz. This is a mitigation under hardware revalidation, not proof that every DAC/Android scheduler combination is gap-free.
 
 A `USB_RING_DRY` event means every submitted audio transfer has completed before the worker queued a replacement; increasing the PCM queue occupancy cannot undo the already-created host-controller gap. A high `queuedFrames` value at the event, combined with zero transfer/packet errors and a stable feedback clock, points toward delayed callback dispatch or worker resubmission rather than PCM starvation at that instant. Check `callbackToResubmitMaxUs`, `eventLoopMaxUs`, and `submitGapMaxUs` against `bufferedUs`. `pcmQueuedMinFrames` and `zeroPaddedFrames` cover the entire stream and must still be inspected to rule out decoder starvation at other times. Recovery pauses new submissions until the PCM queue reaches the configured prebuffer watermark; it preserves queued PCM and does not repair the initial audible gap.
 - `USB_THREAD_PRIORITY thread=<name> requestedNice=<n> result=<n> errno=<n>`: outcome of the best-effort request to raise the scheduling priority of the USB submit and PCM decode threads. `result=0` means the request was accepted; any other value means Android refused it and the thread keeps its default priority.
@@ -59,6 +59,41 @@ adb logcat -c
 # reproduce the stutter and note the wall-clock time
 adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics
 ```
+
+## Android lifecycle and wake-lock diagnostics
+
+The playback service logs `SERVICE_CREATE`, `SERVICE_TASK_REMOVED`, and
+`SERVICE_DESTROY` under `FloweryDiagnostics`. It also logs
+`PLAYBACK_WAKE_LOCK acquired` when playback enters the playing state,
+`PLAYBACK_WAKE_LOCK released state=<state>` on pause/stop, and
+`PLAYBACK_WAKE_LOCK released after engine teardown` when service destruction
+has completed native engine teardown.
+
+The partial wake lock is tagged `com.waizusora.flowery:Playback`. Capture the
+PowerManager view as well as logcat; a log message alone does not prove that the
+system no longer considers the lock held:
+
+```sh
+adb shell dumpsys power > power-state.txt
+adb shell dumpsys activity services com.waizusora.flowery > playback-service.txt
+adb shell dumpsys media_session > media-session.txt
+adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative AndroidRuntime ActivityManager
+```
+
+Expected behavior: the tagged lock is held during `STATE_PLAYING`, released
+after pause/stop, and released only after engine teardown on service destruction.
+A service-destroy log without the subsequent teardown-release log is not a pass.
+A process kill may prevent the app from logging cleanup; inspect the system power
+state after the process is gone and distinguish OS process death from normal
+service destruction.
+
+For a physical lifecycle run, capture a baseline, press HOME, leave playback
+running with the screen off for at least five minutes, return to Flowery, pause
+and resume, then remove the task from Recents (do not use Force Stop). Repeat
+with USB DAC detach/reconnect. Record the device/Android build, audible result,
+service state, MediaSession state, and PowerManager snapshot at each transition.
+The app's background diagnostics script now saves PowerManager snapshots before,
+during, and after its observation window.
 
 ## AAudio performance mode
 

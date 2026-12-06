@@ -137,6 +137,7 @@ trap 'exit 143' TERM
 "${ADB[@]}" shell dumpsys deviceidle > "$OUT_DIR/deviceidle-before.txt"
 "${ADB[@]}" shell am get-standby-bucket "$PACKAGE" > "$OUT_DIR/standby-bucket.txt" 2>&1 || true
 "${ADB[@]}" shell dumpsys activity services "$PACKAGE" > "$OUT_DIR/services-before.txt" 2>&1 || true
+"${ADB[@]}" shell dumpsys power > "$OUT_DIR/power-before.txt" 2>&1 || true
 "${ADB[@]}" shell dumpsys media_session > "$OUT_DIR/media-session-before.txt" 2>&1 || true
 "${ADB[@]}" shell dumpsys notification --noredact > "$OUT_DIR/notifications-before.txt" 2>&1 || true
 "${ADB[@]}" shell pidof "$PACKAGE" > "$OUT_DIR/pid-before.txt" 2>&1 || true
@@ -189,12 +190,14 @@ if ((RUN_DOZE)); then
   DOZE_FORCED=1
   "${ADB[@]}" shell dumpsys deviceidle > "$OUT_DIR/deviceidle-during.txt"
   "${ADB[@]}" shell dumpsys activity services "$PACKAGE" > "$OUT_DIR/services-during-doze.txt" 2>&1 || true
+  "${ADB[@]}" shell dumpsys power > "$OUT_DIR/power-during-doze.txt" 2>&1 || true
   sleep "$DURATION"
   "${ADB[@]}" shell dumpsys deviceidle unforce
   DOZE_FORCED=0
 fi
 
 "${ADB[@]}" shell dumpsys activity services "$PACKAGE" > "$OUT_DIR/services-after.txt" 2>&1 || true
+"${ADB[@]}" shell dumpsys power > "$OUT_DIR/power-after.txt" 2>&1 || true
 "${ADB[@]}" shell dumpsys deviceidle > "$OUT_DIR/deviceidle-after.txt"
 "${ADB[@]}" shell dumpsys media_session > "$OUT_DIR/media-session-after.txt" 2>&1 || true
 "${ADB[@]}" shell dumpsys notification --noredact > "$OUT_DIR/notifications-after.txt" 2>&1 || true

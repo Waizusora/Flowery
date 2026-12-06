@@ -95,6 +95,45 @@ adb logcat -v threadtime FloweryDiagnostics:I FloweryUsbNative:I AAudio:I '*:S'
 
 These cycle counts are a manual hardware stress plan, not a claim that CI executed physical USB or AAudio devices.
 
+## Android playback lifecycle and wake-lock validation
+
+Run on the same physical phone used for USB DAC testing. Start playback manually
+and capture a baseline before each sequence.
+
+1. Start a 44.1 kHz USB Direct track and confirm
+   `PLAYBACK_WAKE_LOCK acquired` appears once playback is active.
+2. Press HOME and leave the screen off for at least five minutes. Confirm the
+   track remains audibly continuous, the foreground playback service remains
+   present, and the `com.waizusora.flowery:Playback` partial wake lock remains
+   held while playback is active.
+3. Return to Flowery, pause, and confirm the wake-lock release log and that
+   `dumpsys power` no longer lists the Flowery playback lock as held. Resume
+   and verify acquisition occurs again.
+4. Stop playback. Confirm the lock is released and remains released.
+5. While playing, remove Flowery from Recents without using Settings' Force Stop.
+   Record whether Android calls `onTaskRemoved`, whether the media foreground
+   service remains, and whether playback continues. This behavior may vary by
+   Android/OEM policy; do not treat task removal as equivalent to Force Stop.
+6. Reconnect the DAC, grant USB permission if Android asks, and press Play
+   manually. Verify a fresh USB session starts and no old callback or wake lock
+   remains associated with the previous session.
+7. Repeat service teardown while paused and while playing. On normal destruction,
+   require `PLAYBACK_WAKE_LOCK released after engine teardown`; confirm the
+   PowerManager snapshot no longer shows the tagged lock held.
+
+Capture at each step:
+
+```sh
+adb shell dumpsys power
+adb shell dumpsys activity services com.waizusora.flowery
+adb shell dumpsys media_session
+adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative AndroidRuntime ActivityManager
+```
+
+A lock acquisition log is not enough to pass. Verify the actual held-lock state
+through `dumpsys power`, and verify release on pause, stop, and service teardown.
+Record audible playback separately from service/process presence.
+
 ## CI versus physical validation
 
 - AndroidOutputRouteSelectionTest covers deterministic LIFO selection and route-transition position policy.
