@@ -2603,7 +2603,13 @@ mod pcm_queue_tests {
         assert_eq!(requested_frames, 49);
         let resumed = queue.take_frames(requested_frames, false).unwrap();
         assert_eq!(resumed.len(), requested_frames * 4);
-        assert!(resumed.chunks_exact(4).all(|frame| frame == [0x7b; 4]));
+        for (index, frame) in resumed.chunks_exact(4).enumerate() {
+            if index < 15 {
+                assert_eq!(u32::from_le_bytes(frame.try_into().unwrap()), 145 + index as u32);
+            } else {
+                assert_eq!(frame, [0x7b; 4]);
+            }
+        }
 
         // A second recovery again rejects 127 and accepts exactly 128 frames.
         recovery.begin_rebuffering();
