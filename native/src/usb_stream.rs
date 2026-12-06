@@ -2517,6 +2517,126 @@ mod pcm_queue_tests {
     }
 
     #[test]
+    fn long_running_usb_stream_stress_survives_clock_edges_delayed_callbacks_and_rebuffer_cycles() {
+        use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler, validate_feedback_rate_hz};
+        use crate::usb_isochronous::{should_begin_pcm_underrun_recovery, PcmUnderrunRecovery};
+        use std::collections::VecDeque;
+
+        const CYCLES: usize = 2_048;
+        const WATERMARK: usize = 128;
+        const FRAMES_PER_TRANSFER_AT_48K: usize = 48;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut recovery = PcmUnderrunRecovery::default();
+        let mut pending_callbacks = VecDeque::<(usize, u8)>::new();
+        let mut active_transfers = 0usize;
+        let mut completed_transfers = 0u64;
+        let mut callback_tick = 0usize;
+        let mut last_frame_marker = 0u8;
+        let mut total_submitted_frames = 0usize;
+
+        for cycle in 0..CYCLES {
+            // Sweep repeatedly between -9.9% and +9.9% of nominal. The
+            // per-sample movement stays below the estimator's 2% step guard.
+            let phase = (cycle % 1_024) as f64 / 1_023.0;
+            let triangle = if cycle % 2_048 < 1_024 { phase } else { 1.0 - phase };
+            let rate_hz = 48_000.0 * (0.901 + triangle * 0.198);
+            validate_feedback_rate_hz(48_000, rate_hz).unwrap();
+            assert!(tracker.update_checked(rate_hz, 0.02).unwrap().is_some());
+            assert!(tracker.is_locked(3));
+
+            // Refill only to the recovery watermark. Each frame carries a
+            // monotonically increasing marker so FIFO corruption or stale
+            // replay across recovery boundaries is observable.
+            let queued = queue.occupancy().0;
+            if queued < WATERMARK {
+                let refill = WATERMARK - queued;
+                let marker = ((cycle % 254) + 1) as u8;
+                let mut pcm = Vec::with_capacity(refill * 4);
+                for _ in 0..refill {
+                    pcm.extend_from_slice(&[marker; 4]);
+                }
+                queue.push(&pcm).unwrap();
+            }
+            assert!(recovery.try_resume(queue.occupancy().0, WATERMARK));
+
+            // Submit two transfers while retaining their completion callbacks.
+            // Their callbacks are dispatched later and in alternating order.
+            for _ in 0..2 {
+                let mut candidate = scheduler;
+                let mut requested_frames = 0usize;
+                for _ in 0..8 {
+                    requested_frames += candidate.next_frames(rate_hz, 125).unwrap();
+                }
+                let pcm = queue.take_frames(requested_frames, false)
+                    .expect("watermark must contain at least two complete transfers");
+                assert_eq!(pcm.len(), requested_frames * 4);
+                for frame in pcm.chunks_exact(4) {
+                    let marker = frame[0];
+                    assert!(frame.iter().all(|byte| *byte == marker));
+                    assert!(marker >= last_frame_marker || last_frame_marker == 255,
+                        "PCM FIFO marker regressed at cycle {cycle}");
+                    last_frame_marker = marker;
+                }
+                scheduler = candidate;
+                total_submitted_frames += requested_frames;
+                active_transfers += 1;
+                let delay = 1 + ((cycle + active_transfers) % 7);
+                pending_callbacks.push_back((callback_tick + delay, (cycle % 2) as u8));
+            }
+
+            // The remaining queue is deliberately shorter than a full
+            // transfer. No further submission is possible while callbacks
+            // remain outstanding; an empty active ring is required before
+            // underrun recovery may begin.
+            let mut candidate = scheduler;
+            let mut next_frames = 0usize;
+            for _ in 0..8 {
+                next_frames += candidate.next_frames(rate_hz, 125).unwrap();
+            }
+            assert!(queue.take_frames(next_frames, false).is_none());
+            assert!(!should_begin_pcm_underrun_recovery(
+                active_transfers, completed_transfers, false, false,
+            ));
+
+            while !pending_callbacks.is_empty() {
+                callback_tick += 1;
+                let mut due = Vec::new();
+                while pending_callbacks.front().is_some_and(|(deadline, _)| *deadline <= callback_tick) {
+                    due.push(pending_callbacks.pop_front().unwrap());
+                }
+                // A callback can be delayed for several worker ticks. It must
+                // not be counted complete before its scheduled dispatch.
+                for _ in due {
+                    assert!(active_transfers > 0);
+                    active_transfers -= 1;
+                    completed_transfers += 1;
+                }
+                if due.is_empty() {
+                    continue;
+                }
+            }
+
+            assert_eq!(active_transfers, 0);
+            assert!(should_begin_pcm_underrun_recovery(
+                active_transfers, completed_transfers, false, false,
+            ));
+            assert!(recovery.begin_rebuffering());
+            assert!(recovery.is_rebuffering());
+            assert!(!recovery.try_resume(queue.occupancy().0, WATERMARK));
+            assert!(queue.occupancy().0 < FRAMES_PER_TRANSFER_AT_48K * 2);
+        }
+
+        assert_eq!(active_transfers, 0);
+        assert!(pending_callbacks.is_empty());
+        assert_eq!(completed_transfers, (CYCLES * 2) as u64);
+        assert!(total_submitted_frames > CYCLES * 80);
+        assert!(queue.occupancy().0 < WATERMARK);
+    }
+
+    #[test]
     fn transfer_status_error_classification_is_independent_of_packet_metrics() {
         assert!(!super::transfer_status_failed(0));
         for status in [1, 2, 3, 4, 5, 6, -1] {
