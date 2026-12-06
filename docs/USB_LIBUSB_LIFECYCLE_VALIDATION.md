@@ -10,6 +10,7 @@ This document records host-testable lifecycle policy and the remaining Android/h
 - Decoder EOF is handled separately: the final scheduled packet is zero-padded to its declared payload length. Only decoded PCM frames are added to the played-frame counter.
 - Pause stops refilling the audio ring. The pause API now waits for an explicit worker acknowledgement that all already-submitted audio transfers have completed, with a 750 ms bound; only then does it report pause success and expose the paused state through status polling. While draining, status continues to report playing. Resume clears the acknowledgement and permits ring refill. This is a bounded-drain pause, not an instantaneous USB bus halt.
 - The first stream failure is retained as the primary diagnostic; later cancellation/cleanup failures do not overwrite the root cause. Error publication uses a state compare-exchange so a late diagnostic cannot downgrade the terminal unsafe-teardown state.
+- Audio and feedback `libusb_submit_transfer` failures now report the numeric libusb code and symbolic error name together with endpoint, interface, sample rate, channel count, and service interval. This makes `LIBUSB_ERROR_NO_DEVICE` distinguishable from timeout, busy, invalid-parameter, and other submit failures without retrying a possibly detached device or weakening the terminal-session policy.
 - Stop, seek replacement, and session close request cancellation and keep pumping libusb events until submitted transfers have delivered callbacks. Cancellation return codes are checked: `LIBUSB_ERROR_NOT_FOUND` is treated as an already-inactive transfer whose callback signal must still be observed; other errors are recorded while the worker continues the bounded callback drain. No cancellation return code clears the submitted state by itself.
 - Session close, start, seek, and bus-speed queries are serialized by the stream lifecycle gate. Start resolves the session only after acquiring the gate; close drains/removes the worker and removes the session registry entry before releasing it. The bus-speed query also resolves and inspects the libusb device under this gate, preventing the Java-owned fd from being released during the query. This prevents a new start or metadata query from racing session close.
 - Pause serializes its state transition with stop/close under the lifecycle gate, then releases both lifecycle and registry locks before waiting for the drain acknowledgement. It revalidates the same worker identity and running state under the lifecycle gate before reporting success, so a concurrent close cannot produce a false successful pause. Status polling and worker registry operations therefore are not blocked for the full pause timeout.
@@ -19,6 +20,7 @@ This document records host-testable lifecycle policy and the remaining Android/h
 
 The `native/src/usb_isochronous.rs` tests cover:
 - successful transfer completion across multiple packets;
+- symbolic libusb submit-error mapping and preservation of endpoint/interface/stream context in failure diagnostics;
 - failed transfer status;
 - failed per-packet status;
 - short packet detection;
