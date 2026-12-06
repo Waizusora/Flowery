@@ -32,6 +32,35 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 
+/// Updates the process-wide ReplayGain preference used by Android AAudio decoding.
+/// USB Direct never reads this setting and therefore remains bit-perfect.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGainSettings(
+    mut env: JNIEnv,
+    _class: JClass,
+    mode: jint,
+    track_preamp_db: f32,
+    album_preamp_db: f32,
+    prevent_clipping: jni::sys::jboolean,
+) -> jint {
+    let settings = match crate::replay_gain::settings_from_native_values(
+        mode,
+        track_preamp_db,
+        album_preamp_db,
+        prevent_clipping == jni::sys::JNI_TRUE,
+    ) {
+        Ok(settings) => settings,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return -1;
+        }
+    };
+    crate::replay_gain::set_settings(settings);
+    0
+}
+
+
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudioSession(
