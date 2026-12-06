@@ -8,7 +8,6 @@ use std::time::Instant;
 use std::collections::HashMap;
 #[cfg(target_os = "android")]
 use crate::write_text_to_java;
-#[cfg(any(target_os = "android", test))]
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(target_os = "android")]
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
