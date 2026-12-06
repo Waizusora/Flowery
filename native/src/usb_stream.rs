@@ -2561,10 +2561,7 @@ mod pcm_queue_tests {
         let old_feedback_submission = Instant::now();
         assert!(reacquisition.begin_if_stale(true));
         assert_eq!(reacquisition, FeedbackReacquisitionState::Quiescing);
-        assert!(!feedback_sample_belongs_to_clock_epoch(
-            Some(old_feedback_submission),
-            None,
-        ));
+        assert!(reacquisition.ignores_feedback_for_estimation());
 
         // Audio callbacks may complete out of order. The old ring cannot be
         // declared drained until the final callback has been observed.
