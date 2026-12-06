@@ -45,6 +45,8 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 ### Not tested
 
 - USB DAC UAC1 — not tested because compatible hardware was unavailable.
+- SuperSpeed USB — not tested because compatible hardware was unavailable.
+- UAC3 DAC — not tested because compatible hardware was unavailable.
 
 ### Lyrics files
 
