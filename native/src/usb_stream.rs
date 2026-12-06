@@ -2534,7 +2534,7 @@ mod pcm_queue_tests {
         let mut active_transfers = 0usize;
         let mut completed_transfers = 0u64;
         let mut callback_tick = 0usize;
-        let mut last_frame_marker = 0u8;
+        let mut last_frame_marker = 0u32;
         let mut total_submitted_frames = 0usize;
 
         for cycle in 0..CYCLES {
@@ -2553,10 +2553,10 @@ mod pcm_queue_tests {
             let queued = queue.occupancy().0;
             if queued < WATERMARK {
                 let refill = WATERMARK - queued;
-                let marker = ((cycle % 254) + 1) as u8;
+                let marker = (cycle + 1) as u32;
                 let mut pcm = Vec::with_capacity(refill * 4);
                 for _ in 0..refill {
-                    pcm.extend_from_slice(&[marker; 4]);
+                    pcm.extend_from_slice(&marker.to_le_bytes());
                 }
                 queue.push(&pcm).unwrap();
             }
@@ -2574,9 +2574,8 @@ mod pcm_queue_tests {
                     .expect("watermark must contain at least two complete transfers");
                 assert_eq!(pcm.len(), requested_frames * 4);
                 for frame in pcm.chunks_exact(4) {
-                    let marker = frame[0];
-                    assert!(frame.iter().all(|byte| *byte == marker));
-                    assert!(marker >= last_frame_marker || last_frame_marker == 255,
+                    let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                    assert!(marker >= last_frame_marker,
                         "PCM FIFO marker regressed at cycle {cycle}");
                     last_frame_marker = marker;
                 }
@@ -2609,12 +2608,13 @@ mod pcm_queue_tests {
                 }
                 // A callback can be delayed for several worker ticks. It must
                 // not be counted complete before its scheduled dispatch.
+                let had_due = !due.is_empty();
                 for _ in due {
                     assert!(active_transfers > 0);
                     active_transfers -= 1;
                     completed_transfers += 1;
                 }
-                if due.is_empty() {
+                if !had_due {
                     continue;
                 }
             }
