@@ -1,8 +1,7 @@
 //! ReplayGain metadata parsing and gain planning.
 //!
-//! This module is deliberately independent of the decoder and output backends.
-//! It provides deterministic parsing/math that can be tested before wiring gain
-//! application into the AAudio PCM path. USB Direct must remain bit-perfect.
+//! This module provides deterministic ReplayGain parsing and planning for Android's
+//! AAudio PCM path. USB Direct deliberately bypasses this processing and remains bit-perfect.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayGainMode {
@@ -133,6 +132,48 @@ impl ReplayGainMetadata {
 
 fn finite_preamp(value: f32) -> f32 {
     if value.is_finite() { value.clamp(-24.0, 24.0) } else { 0.0 }
+}
+
+/// Convert the Android preference boundary into validated native settings.
+/// The UI currently limits preamp to +/-12 dB; enforce the same contract here.
+#[cfg(any(target_os = "android", test))]
+pub fn settings_from_native_values(
+    mode: i32,
+    track_preamp_db: f32,
+    album_preamp_db: f32,
+    prevent_clipping: bool,
+) -> Result<ReplayGainSettings, &'static str> {
+    let mode = match mode {
+        0 => ReplayGainMode::Off,
+        1 => ReplayGainMode::Track,
+        2 => ReplayGainMode::Album,
+        _ => return Err("ReplayGain mode must be 0 (off), 1 (track), or 2 (album)"),
+    };
+    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() {
+        return Err("ReplayGain preamp values must be finite");
+    }
+    Ok(ReplayGainSettings {
+        mode,
+        track_preamp_db: track_preamp_db.clamp(-12.0, 12.0),
+        album_preamp_db: album_preamp_db.clamp(-12.0, 12.0),
+        prevent_clipping,
+    })
+}
+
+/// Process-wide playback preference. USB Direct deliberately never reads this setting.
+#[cfg(any(target_os = "android", test))]
+static SETTINGS: std::sync::OnceLock<std::sync::RwLock<ReplayGainSettings>> = std::sync::OnceLock::new();
+
+#[cfg(any(target_os = "android", test))]
+pub fn settings() -> ReplayGainSettings {
+    *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
+        .read().unwrap_or_else(|error| error.into_inner())
+}
+
+#[cfg(any(target_os = "android", test))]
+pub fn set_settings(value: ReplayGainSettings) {
+    *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
+        .write().unwrap_or_else(|error| error.into_inner()) = value;
 }
 
 #[cfg(test)]
@@ -272,44 +313,3 @@ mod tests {
     }
 }
 
-/// Convert the Android preference boundary into validated native settings.
-/// The UI currently limits preamp to +/-12 dB; enforce the same contract here.
-#[cfg(any(target_os = "android", test))]
-pub fn settings_from_native_values(
-    mode: i32,
-    track_preamp_db: f32,
-    album_preamp_db: f32,
-    prevent_clipping: bool,
-) -> Result<ReplayGainSettings, &'static str> {
-    let mode = match mode {
-        0 => ReplayGainMode::Off,
-        1 => ReplayGainMode::Track,
-        2 => ReplayGainMode::Album,
-        _ => return Err("ReplayGain mode must be 0 (off), 1 (track), or 2 (album)"),
-    };
-    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() {
-        return Err("ReplayGain preamp values must be finite");
-    }
-    Ok(ReplayGainSettings {
-        mode,
-        track_preamp_db: track_preamp_db.clamp(-12.0, 12.0),
-        album_preamp_db: album_preamp_db.clamp(-12.0, 12.0),
-        prevent_clipping,
-    })
-}
-
-/// Process-wide playback preference. USB Direct deliberately never reads this setting.
-#[cfg(any(target_os = "android", test))]
-static SETTINGS: std::sync::OnceLock<std::sync::RwLock<ReplayGainSettings>> = std::sync::OnceLock::new();
-
-#[cfg(any(target_os = "android", test))]
-pub fn settings() -> ReplayGainSettings {
-    *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
-        .read().unwrap_or_else(|error| error.into_inner())
-}
-
-#[cfg(any(target_os = "android", test))]
-pub fn set_settings(value: ReplayGainSettings) {
-    *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
-        .write().unwrap_or_else(|error| error.into_inner()) = value;
-}

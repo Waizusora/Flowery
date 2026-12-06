@@ -7,6 +7,7 @@
 pub enum UsbBusSpeed { Full, High, Super }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(test)]
 pub struct IsochronousPacket {
     pub service_index: u32,
     pub sample_frames: u32,
@@ -14,6 +15,7 @@ pub struct IsochronousPacket {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(test)]
 pub struct IsochronousSchedule {
     pub service_interval_micros: u32,
     pub max_payload_bytes: u32,
@@ -97,6 +99,7 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
 
 
 /// Validate an endpoint's descriptor-derived service period and payload budget.
+#[cfg(test)]
 pub fn validate_isochronous_endpoint_capacity(
     raw_max_packet_size: u16,
     b_interval: u8,
@@ -146,6 +149,7 @@ pub fn required_isochronous_packet_capacity(
 
 /// Copy complete interleaved PCM frames into one isochronous packet payload.
 /// The destination is zero-filled first so a final short packet is silence-padded.
+#[cfg(test)]
 pub fn copy_pcm_into_packet(destination: &mut [u8], source: &[u8], frame_bytes: usize) -> Result<usize, String> {
     if frame_bytes == 0 {
         return Err("PCM frame size must be non-zero".into());
@@ -392,6 +396,7 @@ pub fn event_error_message(code: i32) -> String {
 
 /// Validate the transfer and every packet before accounting frames or reusing its buffer.
 /// A short OUT packet is treated as an underrun: it is not silently counted as played audio.
+#[cfg(test)]
 pub fn validate_isochronous_completion(
     transfer_status: i32,
     packets: &[IsochronousPacketCompletion],
@@ -432,10 +437,12 @@ pub fn validate_isochronous_completion_iter(
 /// Maximum number of service intervals accepted by the pure schedule planner.
 /// Runtime transfers use a fixed, much smaller packet ring; this cap also keeps
 /// diagnostic/planning callers from requesting unbounded allocations.
+#[cfg(test)]
 const MAX_SCHEDULE_SERVICES: u32 = 4_096;
 
 /// Build a deterministic PCM packet schedule for the requested USB service intervals.
 /// Fractional sample frames are distributed without long-term drift.
+#[cfg(test)]
 pub fn build_isochronous_schedule(
     sample_rate: u32,
     channels: u8,
