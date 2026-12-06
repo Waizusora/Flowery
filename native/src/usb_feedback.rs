@@ -232,6 +232,7 @@ impl FeedbackOutlierGuard {
         self.consecutive >= self.limit
     }
 
+    #[cfg(test)]
     pub fn consecutive(&self) -> u8 {
         self.consecutive
     }
@@ -376,6 +377,7 @@ impl FeedbackRateTracker {
         Ok(Some(estimate))
     }
 
+    #[cfg(test)]
     pub fn estimate_hz(&self) -> Option<f64> { self.estimate_hz }
 
     /// Number of consecutive samples accepted within the configured step limit.

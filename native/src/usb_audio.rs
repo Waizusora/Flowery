@@ -644,6 +644,7 @@ pub struct UsbAudioStreamPlan {
     pub uses_implicit_feedback: bool,
 }
 
+#[cfg(test)]
 pub fn plan_pcm_playback(
     descriptors: &[u8],
     sample_rate: u32,

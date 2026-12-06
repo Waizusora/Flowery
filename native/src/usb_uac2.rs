@@ -163,6 +163,7 @@ impl AudioControlInterface {
     }
 }
 
+#[cfg(test)]
 pub fn parse_playback_clock_info(descriptors: &[u8]) -> Result<Uac2ClockInfo, String> {
     parse_playback_clock_info_for_interface(descriptors, None)
 }
