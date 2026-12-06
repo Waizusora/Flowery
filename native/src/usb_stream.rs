@@ -902,6 +902,42 @@ fn propagate_pcm_producer_error(
     true
 }
 
+#[cfg(any(target_os = "android", test))]
+fn libusb_error_name(code: i32) -> &'static str {
+    match code {
+        -1 => "LIBUSB_ERROR_IO",
+        -2 => "LIBUSB_ERROR_INVALID_PARAM",
+        -3 => "LIBUSB_ERROR_ACCESS",
+        -4 => "LIBUSB_ERROR_NO_DEVICE",
+        -5 => "LIBUSB_ERROR_NOT_FOUND",
+        -6 => "LIBUSB_ERROR_BUSY",
+        -7 => "LIBUSB_ERROR_TIMEOUT",
+        -8 => "LIBUSB_ERROR_OVERFLOW",
+        -9 => "LIBUSB_ERROR_PIPE",
+        -10 => "LIBUSB_ERROR_INTERRUPTED",
+        -11 => "LIBUSB_ERROR_NO_MEM",
+        -12 => "LIBUSB_ERROR_NOT_SUPPORTED",
+        -99 => "LIBUSB_ERROR_OTHER",
+        _ => "LIBUSB_ERROR_UNKNOWN",
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn format_submit_error(
+    operation: &str,
+    code: i32,
+    endpoint: u8,
+    interface_number: u8,
+    sample_rate: u32,
+    channels: u8,
+    interval_us: u32,
+) -> String {
+    format!(
+        "{operation}: code={code} name={} endpoint=0x{endpoint:02x} interface={interface_number} sampleRateHz={sample_rate} channels={channels} intervalUs={interval_us}",
+        libusb_error_name(code),
+    )
+}
+
 #[cfg(target_os = "android")]
 fn set_error(error: &Arc<Mutex<String>>, status: &AtomicI32, message: String) {
     record_terminal_stream_error(error, status, message);
@@ -972,11 +1008,19 @@ fn create_feedback_slot(
 }
 
 #[cfg(target_os = "android")]
-fn submit_feedback(slot: &mut FeedbackSlot) -> Result<(), String> {
+fn submit_feedback(slot: &mut FeedbackSlot, config: StreamConfig) -> Result<(), String> {
     slot.signal.completed.store(false, Ordering::Release);
     let result = unsafe { libusb1_sys::libusb_submit_transfer(slot.transfer) };
     if result != 0 {
-        return Err(format!("Unable to submit USB feedback transfer: libusb error {result}"));
+        return Err(format_submit_error(
+            "Unable to submit USB feedback transfer",
+            result,
+            config.feedback_endpoint.unwrap_or(0),
+            slot.session.interface_number,
+            config.sample_rate,
+            config.channels,
+            config.feedback_interval_us.unwrap_or(config.interval_us),
+        ));
     }
     slot.submitted = true;
     slot.submitted_at = Some(Instant::now());
@@ -1082,7 +1126,15 @@ fn fill_and_submit(
     slot.signal.completed.store(false, Ordering::Release);
     let result = unsafe { libusb1_sys::libusb_submit_transfer(slot.transfer) };
     if result != 0 {
-        return Err(format!("libusb_submit_transfer failed with code {result}"));
+        return Err(format_submit_error(
+            "libusb_submit_transfer failed",
+            result,
+            config.endpoint,
+            slot.session.interface_number,
+            config.sample_rate,
+            config.channels,
+            config.interval_us,
+        ));
     }
     slot.submitted = true;
     slot.submitted_at = Some(Instant::now());
@@ -1213,7 +1265,7 @@ fn run_worker(
     let mut feedback_slot = match (config.feedback_endpoint, config.feedback_packet_bytes) {
         (Some(endpoint), Some(packet_bytes)) => match create_feedback_slot(Arc::clone(&session), endpoint, packet_bytes) {
             Ok(mut slot) => {
-                if let Err(message) = submit_feedback(&mut slot) {
+                if let Err(message) = submit_feedback(&mut slot, config) {
                     producer_stop.store(true, Ordering::Release);
                     let _ = producer_thread.join();
                     set_error(&error, &status, message);
@@ -1719,7 +1771,7 @@ fn run_worker(
                         eof,
                         status.load(Ordering::Acquire),
                     ) {
-                        if let Err(message) = submit_feedback(feedback) {
+                        if let Err(message) = submit_feedback(feedback, config) {
                             set_error(&error, &status, message);
                         }
                     }
@@ -2283,6 +2335,35 @@ pub(super) fn status(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn libusb_submit_error_diagnostics_name_common_transport_failures() {
+        assert_eq!(super::libusb_error_name(-4), "LIBUSB_ERROR_NO_DEVICE");
+        assert_eq!(super::libusb_error_name(-7), "LIBUSB_ERROR_TIMEOUT");
+        assert_eq!(super::libusb_error_name(-5), "LIBUSB_ERROR_NOT_FOUND");
+        assert_eq!(super::libusb_error_name(-99), "LIBUSB_ERROR_OTHER");
+        assert_eq!(super::libusb_error_name(-1234), "LIBUSB_ERROR_UNKNOWN");
+    }
+
+    #[test]
+    fn submit_error_diagnostic_preserves_usb_transport_context() {
+        let message = super::format_submit_error(
+            "libusb_submit_transfer failed",
+            -4,
+            0x01,
+            2,
+            44_100,
+            2,
+            125,
+        );
+        assert!(message.contains("code=-4"));
+        assert!(message.contains("name=LIBUSB_ERROR_NO_DEVICE"));
+        assert!(message.contains("endpoint=0x01"));
+        assert!(message.contains("interface=2"));
+        assert!(message.contains("sampleRateHz=44100"));
+        assert!(message.contains("channels=2"));
+        assert!(message.contains("intervalUs=125"));
+    }
 
     #[test]
     fn submitted_slot_retains_buffer_callback_state_and_exactly_one_session_reference() {
