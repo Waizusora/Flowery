@@ -27,6 +27,15 @@ The `native/src/usb_isochronous.rs` tests cover:
 - cancellation drain timeout boundary;
 - final short decoder chunk is silence-padded without changing frame alignment.
 
+## Resubmission after pause and Android lifecycle gaps
+
+- The libusb callback remains publication-only: it records completion, while the worker consumes the signal, validates every packet, and alone decides whether a transfer may be resubmitted.
+- A successful USB pause is a drain acknowledgement, not just a paused flag. The native pause call returns success only after all submitted audio OUT transfers have delivered callbacks. If the drain times out, fails, or is superseded by resume/stop, pause does not report success; the service therefore does not publish a paused state from that failed request.
+- On resume, a ring that drained while paused is treated as dry once the worker is active again. The worker enters PCM rebuffering before it refills the ring and waits for the configured recovery watermark (or terminal EOF) before the next OUT submission. This prevents a delayed decoder/lifecycle wake-up from immediately submitting an undersized or stale buffer.
+- Regression test `pause_resume_after_long_lifecycle_gap_rebuffers_before_resubmission` models a 30-second lifecycle/scheduler gap without a wall-clock sleep. It verifies callback drain acknowledgement, no submission while paused, recovery gating below the watermark, and FIFO payload submission at the exact watermark.
+- `PlaybackService` intentionally treats ordinary application audio-focus loss as non-blocking (Flowery's documented mixing policy); focus callbacks only schedule call-mode checks. A call-mode interruption is handled separately and does not auto-resume on focus gain. Explicit Play is required after the interruption.
+- The partial wake lock is held while the service state is `STATE_PLAYING`. For USB Direct pause, that state changes only after `player.pause()` succeeds, and the native pause succeeds only after submitted audio transfers drain. A rejected or timed-out pause leaves playback state and the wake lock unchanged. Service destruction closes the player/native session before releasing the wake lock; native close owns transfer cancellation and callback drain.
+
 ## Not yet established
 
 - Host tests do not execute Android-gated libusb event handling or callback scheduling.
