@@ -969,6 +969,56 @@ mod tests {
     }
 
     #[test]
+    fn feedback_packet_capacity_bounds_fractional_scheduler_at_plus_ten_percent() {
+        // PacketFrameScheduler quantizes to millihertz and carries fractional
+        // phase between service intervals. The descriptor budget must cover
+        // the largest packet it can actually emit at the accepted +10% limit.
+        let rates = [44_100, 48_000, 96_000, 192_000, 384_000, 768_000];
+        let intervals = [125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000];
+
+        for rate in rates {
+            for interval_us in intervals {
+                let frame_bytes = 2_u32 * 4;
+                let capacity = required_isochronous_packet_capacity(
+                    rate, 2, 4, interval_us, true,
+                ).unwrap();
+                assert_eq!(capacity % frame_bytes, 0);
+
+                let accepted_upper = f64::from(rate) * 1.10;
+                let mut scheduler = crate::usb_feedback::PacketFrameScheduler::default();
+                let mut largest_packet_frames = 0_u64;
+                for _ in 0..20_000 {
+                    let frames = scheduler.next_frames(accepted_upper, interval_us).unwrap();
+                    largest_packet_frames = largest_packet_frames.max(frames as u64);
+                }
+
+                let reserved_frames = u64::from(capacity / frame_bytes);
+                assert!(
+                    largest_packet_frames <= reserved_frames,
+                    "rate={rate} interval={interval_us}us scheduler={largest_packet_frames} reserved={reserved_frames}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plus_ten_percent_capacity_matches_high_speed_wmax_packet_boundary() {
+        // 768 kHz, stereo, 32-bit PCM at 125 us can schedule 106 frames
+        // (848 bytes) at +10%. A descriptor with exactly that payload fits;
+        // one byte less must be rejected before any transfer is submitted.
+        let required = required_isochronous_packet_capacity(768_000, 2, 4, 125, true).unwrap();
+        assert_eq!(required, 848);
+        assert_eq!(max_isochronous_payload(848, UsbBusSpeed::High).unwrap(), 848);
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(848, 1, UsbBusSpeed::High, required).unwrap(),
+            (125, 848),
+        );
+        assert!(validate_isochronous_endpoint_capacity(
+            847, 1, UsbBusSpeed::High, required,
+        ).is_err());
+    }
+
+    #[test]
     fn packet_capacity_rejects_rates_outside_the_scheduler_range() {
         assert!(required_isochronous_packet_capacity(999, 2, 2, 1_000, false).is_err());
         assert!(required_isochronous_packet_capacity(768_001, 2, 2, 1_000, false).is_err());
