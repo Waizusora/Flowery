@@ -2549,7 +2549,8 @@ mod pcm_queue_tests {
     #[test]
     fn feedback_callback_from_previous_clock_epoch_is_rejected_even_after_ring_drain() {
         use crate::usb_feedback::{FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler};
-        use std::time::Instant;
+        use super::feedback_sample_belongs_to_clock_epoch;
+        use std::time::{Duration, Instant};
 
         let mut reacquisition = FeedbackReacquisitionState::default();
         let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
