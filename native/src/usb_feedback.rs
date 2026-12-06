@@ -467,16 +467,25 @@ mod tests {
         for nominal_rate in [44_100, 48_000, 96_000, 192_000, 384_000, 768_000] {
             for interval_us in [125, 250, 500, 1_000] {
                 let bound = conservative_packet_frame_bound(nominal_rate, interval_us).unwrap();
+                let transfer_interval_us = u64::from(interval_us) * 8;
+                let transfer_bound = conservative_packet_frame_bound(nominal_rate, transfer_interval_us).unwrap();
                 for rate in [
                     f64::from(nominal_rate) * 0.90,
                     f64::from(nominal_rate),
                     f64::from(nominal_rate) * 1.10,
                 ] {
                     let mut scheduler = PacketFrameScheduler::default();
+                    let mut transfer_frames = 0u64;
                     for packet in 0..4_096 {
                         let frames = scheduler.next_frames(rate, interval_us).unwrap();
                         assert!(frames as u64 <= bound,
                             "nominal={nominal_rate} rate={rate} interval={interval_us} packet={packet} frames={frames} bound={bound}");
+                        transfer_frames += frames as u64;
+                        if packet % 8 == 7 {
+                            assert!(transfer_frames <= transfer_bound,
+                                "nominal={nominal_rate} rate={rate} interval={interval_us} transfer={packet / 8} frames={transfer_frames} bound={transfer_bound}");
+                            transfer_frames = 0;
+                        }
                     }
                 }
             }

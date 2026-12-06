@@ -2317,9 +2317,9 @@ mod tests {
     #[test]
     fn ring_is_limited_by_pcm_queue_at_high_sample_rates() {
         // Ring depth accounts for the +10% explicit-feedback acceptance bound.
-        // 768 kHz -> ceil(844.8 frames/transfer), so 8192 / 845 = 9 slots.
+        // 768 kHz -> ceil(844.8) + 1 = 846 frames/transfer, so 8192 / 846 = 9 slots.
         assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125).unwrap(), 9);
-        // 384 kHz -> ceil(422.4 frames/transfer), so 8192 / 423 = 19 slots.
+        // 384 kHz -> ceil(422.4) + 1 = 424 frames/transfer, so 8192 / 424 = 19 slots.
         assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125).unwrap(), 19);
     }
 
