@@ -289,11 +289,7 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
     // the in-flight ring for the upper bound, not only the nominal rate, so
     // actual packet scheduling cannot exceed the PCM queue budget.
     // ceil(sample_rate * 1.10 * transfer_us / 1_000_000), kept integral.
-    let frames_per_transfer = u64::from(sample_rate).checked_mul(11)
-        .and_then(|rate_tenths| rate_tenths.checked_mul(transfer_us))
-        .map(|value| value.div_ceil(10_000_000))
-        .ok_or("USB transfer frame calculation overflow")?
-        .max(1);
+    let frames_per_transfer = crate::usb_feedback::conservative_packet_frame_bound(sample_rate, transfer_us)?;
     let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES as u64 / 2) / frames_per_transfer;
     if queue_limited < MIN_TRANSFER_RING_SIZE as u64 {
         return Err(format!(
@@ -1009,10 +1005,12 @@ fn fill_and_submit(
 
     // Keep a complete transfer queued before advancing the fractional scheduler.
     // The margin covers fractional packet scheduling and small feedback changes.
-    let conservative_packet_frames = (
-        (f64::from(config.sample_rate) * 1.10 * f64::from(config.interval_us) / 1_000_000.0)
-            .ceil() as usize
-    ).saturating_add(1);
+    let conservative_packet_frames = usize::try_from(
+        crate::usb_feedback::conservative_packet_frame_bound(
+            config.sample_rate,
+            u64::from(config.interval_us),
+        )?
+    ).map_err(|_| "USB conservative packet frame bound exceeds platform limits")?;
     let minimum_frames = conservative_packet_frames.saturating_mul(PACKETS_PER_TRANSFER);
     if queued_frames < minimum_frames && !producer_eof {
         pcm_queue.record_starvation();
@@ -1254,13 +1252,22 @@ fn run_worker(
     let mut feedback_reacquisition = FeedbackReacquisitionState::default();
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
-    let recovery_prebuffer_frames = {
-        let packet_frames = (
-            (f64::from(config.sample_rate) * 1.10 * f64::from(config.interval_us) / 1_000_000.0)
-                .ceil() as usize
-        ).saturating_add(1);
-        packet_frames.saturating_mul(PACKETS_PER_TRANSFER).saturating_mul(2)
+    let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
+        config.sample_rate,
+        u64::from(config.interval_us),
+    ).and_then(|frames| usize::try_from(frames)
+        .map_err(|_| String::from("USB recovery packet frame bound exceeds platform limits"))) {
+        Ok(frames) => frames,
+        Err(message) => {
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, format!("Unable to size USB recovery prebuffer: {message}"));
+            return;
+        }
     };
+    let recovery_prebuffer_frames = recovery_packet_frames
+        .saturating_mul(PACKETS_PER_TRANSFER)
+        .saturating_mul(2);
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
         && crate::usb_feedback::audio_clock_is_ready_with_lock(

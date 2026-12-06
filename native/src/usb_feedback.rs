@@ -59,6 +59,24 @@ impl PacketFrameScheduler {
     }
 }
 
+/// Conservative frame bound for a nominal stream over an arbitrary USB service duration.
+///
+/// Uses the same +10% feedback limit enforced by validate_feedback_rate_hz, with
+/// integer arithmetic. One additional frame covers fractional scheduler phase and
+/// millihertz quantization, so this is suitable for prebuffer and queue budgeting.
+pub fn conservative_packet_frame_bound(nominal_rate_hz: u32, interval_us: u64) -> Result<u64, String> {
+    if !(1_000..=768_000).contains(&nominal_rate_hz) || interval_us == 0 {
+        return Err("Invalid nominal USB audio rate or service interval for frame bound".into());
+    }
+    let numerator = u64::from(nominal_rate_hz)
+        .checked_mul(11)
+        .and_then(|rate_tenths| rate_tenths.checked_mul(interval_us))
+        .ok_or("USB conservative frame bound overflow")?;
+    numerator.div_ceil(10_000_000)
+        .checked_add(1)
+        .ok_or_else(|| "USB conservative frame bound overflow".into())
+}
+
 /// Worker-owned lifecycle for recovering an expired explicit-feedback clock.
 /// No audio may be submitted while the old ring drains or while a new sample
 /// is being acquired.
@@ -162,8 +180,8 @@ pub fn validate_feedback_rate_hz(nominal_hz: u32, measured_hz: f64) -> Result<()
     // Feedback is a clock measurement, not a new stream rate. A value
     // outside ±10% is almost certainly a unit/endpoint/speed decoding error.
     // Keep this guard deliberately conservative before it reaches packet sizing.
-    const MIN_CLOCK_RATIO: f64 = 0.90;
-    const MAX_CLOCK_RATIO: f64 = 1.10;
+    const MIN_CLOCK_RATIO: f64 = 9.0 / 10.0;
+    const MAX_CLOCK_RATIO: f64 = 11.0 / 10.0;
     let lower = f64::from(nominal_hz) * MIN_CLOCK_RATIO;
     let upper = f64::from(nominal_hz) * MAX_CLOCK_RATIO;
     if measured_hz < lower || measured_hz > upper {
@@ -442,6 +460,37 @@ mod tests {
         tracker.reset();
         assert_eq!(tracker.estimate_hz(), None);
         assert_eq!(tracker.update_checked(47_999.0, 0.02).unwrap(), Some(47_999.0));
+    }
+
+    #[test]
+    fn conservative_prebuffer_bound_covers_scheduler_across_rates_and_intervals() {
+        for nominal_rate in [44_100, 48_000, 96_000, 192_000, 384_000, 768_000] {
+            for interval_us in [125, 250, 500, 1_000] {
+                let bound = conservative_packet_frame_bound(nominal_rate, interval_us).unwrap();
+                for rate in [
+                    f64::from(nominal_rate) * 0.90,
+                    f64::from(nominal_rate),
+                    f64::from(nominal_rate) * 1.10,
+                ] {
+                    let mut scheduler = PacketFrameScheduler::default();
+                    for packet in 0..4_096 {
+                        let frames = scheduler.next_frames(rate, interval_us).unwrap();
+                        assert!(frames as u64 <= bound,
+                            "nominal={nominal_rate} rate={rate} interval={interval_us} packet={packet} frames={frames} bound={bound}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn conservative_prebuffer_bound_rejects_invalid_inputs_and_overflow() {
+        assert!(conservative_packet_frame_bound(0, 125).is_err());
+        assert!(conservative_packet_frame_bound(48_000, 0).is_err());
+        assert!(conservative_packet_frame_bound(768_001, 125).is_err());
+        assert!(conservative_packet_frame_bound(768_000, u64::MAX).is_err());
+        assert_eq!(conservative_packet_frame_bound(48_000, 125).unwrap(), 8);
+        assert_eq!(conservative_packet_frame_bound(44_100, 1_000).unwrap(), 50);
     }
 
     #[test]
