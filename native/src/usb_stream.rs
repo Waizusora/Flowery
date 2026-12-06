@@ -2520,7 +2520,7 @@ mod pcm_queue_tests {
     fn long_running_usb_stream_stress_survives_clock_edges_delayed_callbacks_and_rebuffer_cycles() {
         use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler, validate_feedback_rate_hz};
         use crate::usb_isochronous::{should_begin_pcm_underrun_recovery, PcmUnderrunRecovery};
-        use std::collections::VecDeque;
+        
 
         const CYCLES: usize = 2_048;
         const WATERMARK: usize = 128;
@@ -2530,7 +2530,7 @@ mod pcm_queue_tests {
         let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
         let mut scheduler = PacketFrameScheduler::default();
         let mut recovery = PcmUnderrunRecovery::default();
-        let mut pending_callbacks = VecDeque::<(usize, u8)>::new();
+        let mut pending_callbacks = Vec::<(usize, u8)>::new();
         let mut active_transfers = 0usize;
         let mut completed_transfers = 0u64;
         let mut callback_tick = 0usize;
@@ -2583,7 +2583,7 @@ mod pcm_queue_tests {
                 total_submitted_frames += requested_frames;
                 active_transfers += 1;
                 let delay = 1 + ((cycle + active_transfers) % 7);
-                pending_callbacks.push_back((callback_tick + delay, (cycle % 2) as u8));
+                pending_callbacks.push((callback_tick + delay, (cycle % 2) as u8));
             }
 
             // The remaining queue is deliberately shorter than a full
@@ -2602,20 +2602,15 @@ mod pcm_queue_tests {
 
             while !pending_callbacks.is_empty() {
                 callback_tick += 1;
-                let mut due = Vec::new();
-                while pending_callbacks.front().is_some_and(|(deadline, _)| *deadline <= callback_tick) {
-                    due.push(pending_callbacks.pop_front().unwrap());
-                }
-                // A callback can be delayed for several worker ticks. It must
-                // not be counted complete before its scheduled dispatch.
-                let had_due = !due.is_empty();
-                for _ in due {
+                // Scan all callbacks rather than assuming FIFO completion order:
+                // libusb callbacks may arrive out of submission order.
+                while let Some(index) = pending_callbacks.iter()
+                    .position(|(deadline, _)| *deadline <= callback_tick)
+                {
+                    pending_callbacks.swap_remove(index);
                     assert!(active_transfers > 0);
                     active_transfers -= 1;
                     completed_transfers += 1;
-                }
-                if !had_due {
-                    continue;
                 }
             }
 
