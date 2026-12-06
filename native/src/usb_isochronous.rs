@@ -174,6 +174,18 @@ pub enum PcmUnderrunRecovery {
     Rebuffering,
 }
 
+/// Detect a dry playback ring only after at least one transfer has
+/// completed. This avoids treating an unprimed startup ring as an underrun,
+/// while allowing short initial bursts to enter recovery immediately.
+pub fn should_begin_pcm_underrun_recovery(
+    active_transfers: usize,
+    completed_transfers: u64,
+    eof: bool,
+    paused: bool,
+) -> bool {
+    active_transfers == 0 && completed_transfers > 0 && !eof && !paused
+}
+
 impl PcmUnderrunRecovery {
     pub fn begin_rebuffering(&mut self) -> bool {
         let changed = *self != Self::Rebuffering;
@@ -1262,6 +1274,20 @@ mod tests {
             ),
             TransferDrainState::Drained
         );
+    }
+
+    #[test]
+    fn pcm_underrun_detection_handles_short_initial_transfer_rings() {
+        // A single completed transfer followed by an empty ring is already
+        // an underrun; waiting for more completions than ring slots misses it.
+        assert!(should_begin_pcm_underrun_recovery(0, 1, false, false));
+        assert!(should_begin_pcm_underrun_recovery(0, 3, false, false));
+
+        // Startup, an active transfer, EOF drain, and pause are not underruns.
+        assert!(!should_begin_pcm_underrun_recovery(0, 0, false, false));
+        assert!(!should_begin_pcm_underrun_recovery(1, 1, false, false));
+        assert!(!should_begin_pcm_underrun_recovery(0, 1, true, false));
+        assert!(!should_begin_pcm_underrun_recovery(0, 1, false, true));
     }
 
     #[test]
