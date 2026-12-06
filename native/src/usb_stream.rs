@@ -2531,7 +2531,7 @@ mod pcm_queue_tests {
         let mut next_marker = 0u32;
         let watermark = crate::usb_feedback::conservative_packet_frame_bound(48_000, 125)
             .unwrap() as usize * 8 * 2;
-        assert_eq!(watermark, watermark);
+        assert_eq!(watermark, 128);
 
         // Publish enough sequentially marked PCM for three transfers.
         let mut pcm = Vec::with_capacity(160 * 4);
