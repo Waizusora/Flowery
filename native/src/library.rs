@@ -43,6 +43,7 @@ pub(crate) fn normalized_stem(name: &str) -> String {
     name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name).trim().to_lowercase()
 }
 
+#[cfg(test)]
 fn match_sidecar_lyrics(audio_names: &[String], lyric_names: &[String]) -> Vec<i32> {
     use std::collections::HashMap;
 
