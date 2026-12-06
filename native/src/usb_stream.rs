@@ -1087,6 +1087,19 @@ fn fill_and_submit(
     Ok(true)
 }
 
+#[cfg(any(target_os = "android", test))]
+fn feedback_sample_belongs_to_clock_epoch(
+    submitted_at: Option<Instant>,
+    epoch_started_at: Option<Instant>,
+) -> bool {
+    match epoch_started_at {
+        None => true,
+        Some(epoch_started_at) => submitted_at
+            .map(|submitted_at| submitted_at >= epoch_started_at)
+            .unwrap_or(false),
+    }
+}
+
 #[cfg(target_os = "android")]
 fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
     unsafe {
@@ -1250,6 +1263,9 @@ fn run_worker(
     let mut last_diagnostic_at = Instant::now();
     let mut feedback_cancelling = false;
     let mut feedback_reacquisition = FeedbackReacquisitionState::default();
+    // Feedback transfers submitted before a stale-clock transition belong to
+    // the expired epoch even if their callbacks arrive after the audio ring drains.
+    let mut feedback_reacquisition_started_at: Option<Instant> = None;
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
     let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
@@ -1355,6 +1371,7 @@ fn run_worker(
                         .unwrap_or(FEEDBACK_CLOCK_STALE_TIMEOUT),
                 );
             if feedback_reacquisition.begin_if_stale(clock_stale) {
+                feedback_reacquisition_started_at = Some(Instant::now());
                 // Do not use the expired estimate while the already-submitted
                 // audio ring drains. The feedback IN transfer remains active.
                 feedback_rate_hz = None;
@@ -1555,8 +1572,8 @@ fn run_worker(
         }
         if let Some(feedback) = feedback_slot.as_mut() {
             if feedback.submitted && feedback.signal.completed.swap(false, Ordering::AcqRel) {
+                let feedback_submitted_at = feedback.submitted_at.take();
                 feedback.submitted = false;
-                feedback.submitted_at = None;
                 let feedback_callback_at_us = feedback.signal.completed_at_us.load(Ordering::Acquire);
                 if let Some(feedback_dispatch_us) = crate::usb_feedback::feedback_callback_dispatch_latency_us(
                     feedback_callback_at_us,
@@ -1611,6 +1628,15 @@ fn run_worker(
                                     } else {
                                         set_error(&error, &status, message);
                                     }
+                                } else if !feedback_sample_belongs_to_clock_epoch(
+                                    feedback_submitted_at,
+                                    feedback_reacquisition_started_at,
+                                ) {
+                                    // This transfer was armed before the stale-clock
+                                    // transition. Its callback can arrive after the old
+                                    // audio ring drains, but it is still an old-epoch
+                                    // measurement and must not seed the reacquired clock.
+                                    feedback_telemetry.record_rejected();
                                 } else if feedback_reacquisition.ignores_feedback_for_estimation() {
                                     // Keep the feedback endpoint alive while old
                                     // audio transfers drain, but do not seed the
@@ -2514,6 +2540,66 @@ mod pcm_queue_tests {
         assert_eq!(&second_recovery[..32 * 4], vec![0x5a; 32 * 4]);
         assert_eq!(&second_recovery[32 * 4..], vec![0xa5; 16 * 4]);
         assert_eq!(active, 1);
+    }
+
+    #[test]
+    fn feedback_callback_from_previous_clock_epoch_is_rejected_even_after_ring_drain() {
+        use crate::usb_feedback::{FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler};
+        use std::time::{Duration, Instant};
+
+        let mut reacquisition = FeedbackReacquisitionState::default();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+
+        // Two old-clock audio callbacks remain pending when feedback becomes stale.
+        let old_feedback_submission = Instant::now();
+        let epoch_started_at = Instant::now() + Duration::from_millis(2);
+        assert!(reacquisition.begin_if_stale(true));
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Quiescing);
+        assert!(!feedback_sample_belongs_to_clock_epoch(
+            Some(old_feedback_submission),
+            Some(epoch_started_at),
+        ));
+
+        // Audio callbacks may complete out of order. The old ring cannot be
+        // declared drained until the final callback has been observed.
+        let mut pending_audio = vec![0u8, 1u8];
+        for callback in [1u8, 0u8] {
+            let index = pending_audio.iter().position(|id| *id == callback).unwrap();
+            pending_audio.swap_remove(index);
+            if pending_audio.is_empty() {
+                scheduler.reset();
+                reacquisition.audio_ring_drained();
+            }
+        }
+        assert!(pending_audio.is_empty());
+        assert_eq!(reacquisition, FeedbackReacquisitionState::AwaitingFreshFeedback);
+        assert!(!feedback_sample_belongs_to_clock_epoch(
+            Some(old_feedback_submission),
+            Some(epoch_started_at),
+        ));
+
+        // The delayed old feedback callback must not mutate the newly reset
+        // estimator. Only a transfer submitted in the new epoch may seed it.
+        assert_eq!(tracker.estimate_hz(), Some(48_000.0));
+        tracker.reset();
+        assert_eq!(tracker.estimate_hz(), None);
+        let new_feedback_submission = epoch_started_at + Duration::from_millis(1);
+        assert!(feedback_sample_belongs_to_clock_epoch(
+            Some(new_feedback_submission),
+            Some(epoch_started_at),
+        ));
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        for _ in 0..3 {
+            tracker.update_checked(48_900.0, 0.02).unwrap();
+        }
+        assert!(tracker.is_locked(3));
+        reacquisition.fresh_sample_accepted();
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Repriming);
+        assert!(reacquisition.audio_submission_allowed());
+        reacquisition.audio_submission_started();
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Running);
     }
 
     #[test]
