@@ -2588,10 +2588,11 @@ mod pcm_queue_tests {
         // Recovery is strictly gated at the watermark boundary, then can
         // repeat without discarding the queued tail or corrupting FIFO order.
         assert!(recovery.begin_rebuffering());
-        assert!(!recovery.try_resume(queue.occupancy().0 + 112, 128));
         queue.push(&vec![0x7b; 112 * 4]).unwrap();
+        assert_eq!(queue.occupancy().0, 127);
         assert!(!recovery.try_resume(queue.occupancy().0, 128));
         queue.push(&[0x7b; 4]).unwrap();
+        assert_eq!(queue.occupancy().0, 128);
         assert!(recovery.try_resume(queue.occupancy().0, 128));
 
         let mut candidate = scheduler;
@@ -2606,8 +2607,12 @@ mod pcm_queue_tests {
 
         // A second recovery again rejects 127 and accepts exactly 128 frames.
         recovery.begin_rebuffering();
-        assert!(!recovery.try_resume(127, 128));
-        assert!(recovery.try_resume(128, 128));
+        queue.push(&vec![0x7b; 48 * 4]).unwrap();
+        assert_eq!(queue.occupancy().0, 127);
+        assert!(!recovery.try_resume(queue.occupancy().0, 128));
+        queue.push(&[0x7b; 4]).unwrap();
+        assert_eq!(queue.occupancy().0, 128);
+        assert!(recovery.try_resume(queue.occupancy().0, 128));
     }
 
     #[test]
