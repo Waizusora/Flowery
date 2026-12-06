@@ -692,21 +692,16 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGai
     album_preamp_db: f32,
     prevent_clipping: jni::sys::jboolean,
 ) -> jint {
-    let mode = match mode {
-        0 => crate::replay_gain::ReplayGainMode::Off,
-        1 => crate::replay_gain::ReplayGainMode::Track,
-        2 => crate::replay_gain::ReplayGainMode::Album,
-        _ => return -1,
-    };
-    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() {
-        return -2;
-    }
-    crate::replay_gain::set_settings(crate::replay_gain::ReplayGainSettings {
+    let settings = match crate::replay_gain::settings_from_native_values(
         mode,
         track_preamp_db,
         album_preamp_db,
-        prevent_clipping: prevent_clipping != 0,
-    });
+        prevent_clipping != 0,
+    ) {
+        Ok(settings) => settings,
+        Err(_) => return -1,
+    };
+    crate::replay_gain::set_settings(settings);
     0
 }
 
