@@ -1371,7 +1371,7 @@ fn run_worker(
                         .unwrap_or(FEEDBACK_CLOCK_STALE_TIMEOUT),
                 );
             if feedback_reacquisition.begin_if_stale(clock_stale) {
-                feedback_reacquisition_started_at = Some(Instant::now());
+                feedback_fresh_epoch_started_at = None;
                 // Do not use the expired estimate while the already-submitted
                 // audio ring drains. The feedback IN transfer remains active.
                 feedback_rate_hz = None;
@@ -1630,7 +1630,7 @@ fn run_worker(
                                     }
                                 } else if !feedback_sample_belongs_to_clock_epoch(
                                     feedback_submitted_at,
-                                    feedback_reacquisition_started_at,
+                                    feedback_fresh_epoch_started_at,
                                 ) {
                                     // This transfer was armed before the stale-clock
                                     // transition. Its callback can arrive after the old
