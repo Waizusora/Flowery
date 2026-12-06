@@ -158,8 +158,8 @@ jobs:
             fi
           done
 
-      - name: Build debug and release APKs and run Android lint
-        run: gradle --no-daemon --warning-mode all assembleDebug assembleRelease lintDebug
+      - name: Run Android JVM unit tests, build APKs, and run lint
+        run: gradle --no-daemon --warning-mode all testDebugUnitTest assembleDebug assembleRelease lintDebug
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
