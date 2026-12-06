@@ -38,7 +38,7 @@ impl SincResampler {
         if input_rate == 0 || output_rate == 0 || !(1..=8).contains(&channels) {
             return Err("Invalid resampler rate or channel count");
         }
-        if taps < 16 || taps % 2 != 0 || phases < 64 {
+        if taps < 16 || !taps.is_multiple_of(2) || phases < 64 {
             return Err("Windowed-sinc quality requires an even tap count >= 16 and >= 64 phases");
         }
         // The sinc kernel uses the 2*fc normalized cutoff convention. At 2:1
@@ -90,7 +90,7 @@ impl SincResampler {
         if self.finished {
             return Err("Cannot append samples after resampler EOF");
         }
-        if interleaved.len() % self.channels != 0 {
+        if !interleaved.len().is_multiple_of(self.channels) {
             return Err("Resampler input is not aligned to complete channel frames");
         }
         if interleaved.iter().any(|sample| !sample.is_finite()) {
