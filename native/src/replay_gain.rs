@@ -242,6 +242,13 @@ mod tests {
     }
 
     #[test]
+    fn process_settings_round_trip_preserves_validated_preferences() {
+        let settings = super::settings_from_native_values(1, 3.5, -2.0, false).unwrap();
+        super::set_settings(settings);
+        assert_eq!(super::settings(), settings);
+    }
+
+    #[test]
     fn native_settings_validate_mode_finiteness_and_ui_preamp_bounds() {
         let settings = super::settings_from_native_values(2, 18.0, -18.0, false).unwrap();
         assert_eq!(settings.mode, ReplayGainMode::Album);
@@ -295,7 +302,7 @@ pub fn settings_from_native_values(
 #[cfg(any(target_os = "android", test))]
 static SETTINGS: std::sync::OnceLock<std::sync::RwLock<ReplayGainSettings>> = std::sync::OnceLock::new();
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub fn settings() -> ReplayGainSettings {
     *SETTINGS.get_or_init(|| std::sync::RwLock::new(ReplayGainSettings::default()))
         .read().unwrap_or_else(|error| error.into_inner())
