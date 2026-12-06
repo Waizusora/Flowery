@@ -1257,13 +1257,16 @@ class PlaybackService : Service() {
         val wakeLockToReleaseAfterTeardown = playbackWakeLock
         playbackWakeLock = null
         player.close {
-            queueState.close()
-            wakeLockToReleaseAfterTeardown?.let { lock ->
-                runCatching {
-                    if (lock.isHeld) lock.release()
-                    Log.d("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK released after engine teardown")
-                }.onFailure {
-                    Log.w("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK release after teardown failed", it)
+            try {
+                queueState.close()
+            } finally {
+                wakeLockToReleaseAfterTeardown?.let { lock ->
+                    runCatching {
+                        if (lock.isHeld) lock.release()
+                        Log.d("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK released after engine teardown")
+                    }.onFailure {
+                        Log.w("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK release after teardown failed", it)
+                    }
                 }
             }
         }
