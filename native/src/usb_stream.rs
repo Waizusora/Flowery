@@ -2549,7 +2549,11 @@ mod pcm_queue_tests {
             let rate_hz = 48_000.0 * (0.901 + triangle * 0.198);
             validate_feedback_rate_hz(48_000, rate_hz).unwrap();
             assert!(tracker.update_checked(rate_hz, 0.02).unwrap().is_some());
-            assert!(tracker.is_locked(3));
+            if cycle + 1 >= 3 {
+                assert!(tracker.is_locked(3));
+            } else {
+                assert!(!tracker.is_locked(3));
+            }
 
             // Refill only to the recovery watermark. Each frame carries a
             // monotonically increasing marker so FIFO corruption or stale
