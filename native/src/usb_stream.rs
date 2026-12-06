@@ -160,6 +160,7 @@ impl PcmQueue {
     /// Strict push: a full queue is reported as an error.
     ///
     /// Producers that can wait for the consumer must use [`Self::try_push`].
+    #[cfg(test)]
     fn push(&self, bytes: &[u8]) -> Result<(), String> {
         if self.try_push(bytes)? {
             Ok(())

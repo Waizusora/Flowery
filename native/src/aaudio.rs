@@ -269,6 +269,7 @@ pub(crate) fn output_persistence_enabled() -> bool {
 }
 
 /// Replaces the SPSC ring only while the AAudio callback is stopped.
+#[cfg(test)]
 fn reset_output_ring(engine: &mut Engine, expected_rate: i32, expected_channels: i32, expected_format: i32) -> Result<(), i32> {
     let output = engine.output.as_mut().ok_or(INVALID_STATE)?;
     if output.rate != expected_rate || output.channels != expected_channels as usize || output.format != expected_format {
@@ -818,16 +819,6 @@ pub(crate) fn signal_stream_track_eof(epoch: u64) -> bool {
     if let Some(output) = engine.output.as_ref() {
         output.track_eof.store(true, Ordering::Release);
         output.active.store(false, Ordering::Release);
-        return true;
-    }
-    false
-}
-
-pub(crate) fn signal_stream_eof(epoch: u64) -> bool {
-    let engine = engine().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !producer_epoch_matches(engine.producer_epoch, epoch) { return false; }
-    if let Some(output) = engine.output.as_ref() {
-        output.eof.store(true, Ordering::Release);
         return true;
     }
     false
