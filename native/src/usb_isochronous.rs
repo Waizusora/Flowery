@@ -268,6 +268,23 @@ pub fn pause_is_drained(paused: bool, audio_transfers_pending: bool) -> bool {
     paused && !audio_transfers_pending
 }
 
+/// Detect the empty transfer ring immediately after a deliberate Pause/Resume cycle.
+/// This path needs the same PCM reserve before resubmission, but is not an underrun:
+/// Pause intentionally drained the submitted transfers.
+pub fn should_begin_resume_rebuffering(
+    active_transfers: usize,
+    completed_transfers: u64,
+    eof: bool,
+    paused: bool,
+    resume_generation_changed: bool,
+) -> bool {
+    resume_generation_changed
+        && active_transfers == 0
+        && completed_transfers > 0
+        && !eof
+        && !paused
+}
+
 /// True only after every submitted audio and feedback transfer has published
 /// its completion callback. A cancellation request (including NOT_FOUND) must
 /// never be treated as callback completion.
@@ -1288,6 +1305,18 @@ mod tests {
         assert!(!should_begin_pcm_underrun_recovery(1, 1, false, false));
         assert!(!should_begin_pcm_underrun_recovery(0, 1, true, false));
         assert!(!should_begin_pcm_underrun_recovery(0, 1, false, true));
+    }
+
+    #[test]
+    fn resume_after_drained_pause_uses_rebuffering_not_underrun_classification() {
+        // A deliberate pause drains all audio transfers. The first worker cycle
+        // after Resume must rebuild the reserve without recording a real underrun.
+        assert!(should_begin_resume_rebuffering(0, 60_905, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, false, true, true));
+        assert!(!should_begin_resume_rebuffering(1, 60_905, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 0, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, true, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, false, false, false));
     }
 
     #[test]
