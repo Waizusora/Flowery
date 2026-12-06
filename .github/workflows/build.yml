@@ -71,6 +71,10 @@ jobs:
         working-directory: native
         run: cargo test --locked
 
+      - name: Run Rust Clippy diagnostics
+        working-directory: native
+        run: cargo clippy --locked --all-targets
+
       - name: Verify Kotlin and native JNI declarations
         run: python3 scripts/check_jni_contract.py
 
@@ -116,8 +120,23 @@ jobs:
             echo "Signing secrets are not configured; the release APK will be unsigned."
           fi
 
-      - name: Build debug and release APKs
-        run: gradle --no-daemon assembleDebug assembleRelease
+      - name: Inspect Android SDK metadata versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \\; || true
+          for metadata in \\
+            "$ANDROID_HOME/platforms/android-35/package.xml" \\
+            "$ANDROID_HOME/build-tools/35.0.0/package.xml" \\
+            "$ANDROID_HOME/ndk/27.2.12479018/package.xml"; do
+            if [[ -f "$metadata" ]]; then
+              echo "--- $metadata"
+              sed -n '1,8p' "$metadata"
+            fi
+          done
+
+      - name: Build debug and release APKs and run Android lint
+        run: gradle --no-daemon --warning-mode all assembleDebug assembleRelease lintDebug
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
