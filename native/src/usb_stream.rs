@@ -1265,7 +1265,7 @@ fn run_worker(
     let mut feedback_reacquisition = FeedbackReacquisitionState::default();
     // Feedback transfers submitted before a stale-clock transition belong to
     // the expired epoch even if their callbacks arrive after the audio ring drains.
-    let mut feedback_reacquisition_started_at: Option<Instant> = None;
+    let mut feedback_fresh_epoch_started_at: Option<Instant> = None;
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
     let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
@@ -1739,6 +1739,10 @@ fn run_worker(
             // Reset fractional phase before accepting the next feedback sample.
             packet_scheduler.reset();
             feedback_reacquisition.audio_ring_drained();
+            // Feedback transfers armed while the old ring was draining may
+            // still report the previous DAC clock. Only transfers submitted
+            // after this boundary may seed the reacquired clock estimate.
+            feedback_fresh_epoch_started_at = Some(Instant::now());
             log_usb_diagnostic("USB_FEEDBACK_REACQUIRE phase=awaiting_fresh_feedback audioRing=drained");
         }
         pending_min = pending_min.min(pending_now);
@@ -2554,12 +2558,11 @@ mod pcm_queue_tests {
 
         // Two old-clock audio callbacks remain pending when feedback becomes stale.
         let old_feedback_submission = Instant::now();
-        let epoch_started_at = Instant::now() + Duration::from_millis(2);
         assert!(reacquisition.begin_if_stale(true));
         assert_eq!(reacquisition, FeedbackReacquisitionState::Quiescing);
         assert!(!feedback_sample_belongs_to_clock_epoch(
             Some(old_feedback_submission),
-            Some(epoch_started_at),
+            None,
         ));
 
         // Audio callbacks may complete out of order. The old ring cannot be
@@ -2575,9 +2578,12 @@ mod pcm_queue_tests {
         }
         assert!(pending_audio.is_empty());
         assert_eq!(reacquisition, FeedbackReacquisitionState::AwaitingFreshFeedback);
+        let fresh_epoch_started_at = Instant::now();
+        // Even a feedback transfer re-armed during quiescing is stale if it
+        // was submitted before the old audio ring had fully drained.
         assert!(!feedback_sample_belongs_to_clock_epoch(
             Some(old_feedback_submission),
-            Some(epoch_started_at),
+            Some(fresh_epoch_started_at),
         ));
 
         // The delayed old feedback callback must not mutate the newly reset
@@ -2585,10 +2591,10 @@ mod pcm_queue_tests {
         assert_eq!(tracker.estimate_hz(), Some(48_000.0));
         tracker.reset();
         assert_eq!(tracker.estimate_hz(), None);
-        let new_feedback_submission = epoch_started_at + Duration::from_millis(1);
+        let new_feedback_submission = fresh_epoch_started_at + Duration::from_millis(1);
         assert!(feedback_sample_belongs_to_clock_epoch(
             Some(new_feedback_submission),
-            Some(epoch_started_at),
+            Some(fresh_epoch_started_at),
         ));
         tracker.update_checked(48_900.0, 0.02).unwrap();
         for _ in 0..3 {
