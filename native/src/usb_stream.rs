@@ -1089,8 +1089,8 @@ fn fill_and_submit(
 
 #[cfg(any(target_os = "android", test))]
 fn feedback_sample_belongs_to_clock_epoch(
-    submitted_at: Option<Instant>,
-    epoch_started_at: Option<Instant>,
+    submitted_at: Option<std::time::Instant>,
+    epoch_started_at: Option<std::time::Instant>,
 ) -> bool {
     match epoch_started_at {
         None => true,
