@@ -466,7 +466,7 @@ mod tests {
     fn conservative_prebuffer_bound_covers_scheduler_across_rates_and_intervals() {
         for nominal_rate in [44_100, 48_000, 96_000, 192_000, 384_000, 768_000] {
             for interval_us in [125, 250, 500, 1_000] {
-                let bound = conservative_packet_frame_bound(nominal_rate, interval_us).unwrap();
+                let bound = conservative_packet_frame_bound(nominal_rate, u64::from(interval_us)).unwrap();
                 let transfer_interval_us = u64::from(interval_us) * 8;
                 let transfer_bound = conservative_packet_frame_bound(nominal_rate, transfer_interval_us).unwrap();
                 for rate in [
@@ -482,8 +482,9 @@ mod tests {
                             "nominal={nominal_rate} rate={rate} interval={interval_us} packet={packet} frames={frames} bound={bound}");
                         transfer_frames += frames as u64;
                         if packet % 8 == 7 {
+                            let transfer_index = packet / 8;
                             assert!(transfer_frames <= transfer_bound,
-                                "nominal={nominal_rate} rate={rate} interval={interval_us} transfer={packet / 8} frames={transfer_frames} bound={transfer_bound}");
+                                "nominal={nominal_rate} rate={rate} interval={interval_us} transfer={transfer_index} frames={transfer_frames} bound={transfer_bound}");
                             transfer_frames = 0;
                         }
                     }
