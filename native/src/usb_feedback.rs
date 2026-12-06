@@ -41,13 +41,20 @@ impl PacketFrameScheduler {
     }
 
     pub fn next_frames(&mut self, rate_hz: f64, interval_us: u32) -> Result<usize, String> {
-        if !rate_hz.is_finite() || !(1_000.0..=MAX_FEEDBACK_RATE_HZ).contains(&rate_hz) {
+        // The nominal +10% boundary can be represented one ULP above the
+        // exact global maximum (for example 768_000 * 1.10). Accept only that
+        // representation error, then clamp before millihertz quantization.
+        let max_rounding_error = MAX_FEEDBACK_RATE_HZ * f64::EPSILON;
+        if !rate_hz.is_finite()
+            || rate_hz < 1_000.0
+            || rate_hz > MAX_FEEDBACK_RATE_HZ + max_rounding_error
+        {
             return Err("Packet scheduler rate is outside the supported USB audio range".into());
         }
         if interval_us == 0 {
             return Err("USB service interval must be non-zero".into());
         }
-        let rate_millihz = (rate_hz * 1_000.0).round() as u64;
+        let rate_millihz = (rate_hz.min(MAX_FEEDBACK_RATE_HZ) * 1_000.0).round() as u64;
         let numerator = rate_millihz
             .checked_mul(u64::from(interval_us))
             .ok_or("USB service interval frame calculation overflow")?;
@@ -583,6 +590,15 @@ mod tests {
         assert!(validate_feedback_rate_hz(48_000, 384_000.0).is_err());
         assert!(validate_feedback_rate_hz(48_000, f64::INFINITY).is_err());
         assert!(validate_feedback_rate_hz(0, 48_000.0).is_err());
+    }
+
+    #[test]
+    fn scheduler_accepts_exact_nominal_plus_ten_percent_at_maximum_rate() {
+        let upper = 768_000.0 * 1.10;
+        assert!(upper > MAX_FEEDBACK_RATE_HZ);
+        assert!(validate_feedback_rate_hz(768_000, upper).is_ok());
+        assert!(PacketFrameScheduler::default().next_frames(upper, 125).is_ok());
+        assert!(PacketFrameScheduler::default().next_frames(upper + 0.0001, 125).is_err());
     }
 
     #[test]
