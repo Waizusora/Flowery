@@ -1252,6 +1252,11 @@ fn run_worker(
     let mut pending_min = usize::MAX;
     let mut active_slots_min = usize::MAX;
     let mut ring_dry_events = 0u64;
+    // Pause increments the request generation and acknowledges it only after
+    // all submitted audio transfers have drained. Resume increments it again.
+    // Remember the generation at worker start so the first post-resume empty
+    // ring is classified as intentional rebuffering, not a playback underrun.
+    let mut last_handled_pause_generation = pause_request_generation.load(Ordering::Acquire);
     let mut idle_wait_iterations = 0u64;
     let mut idle_wait_log_count = 0u32;
     let mut callback_dispatch_max_us = 0u64;
@@ -1439,13 +1444,36 @@ fn run_worker(
         }
         let active_before_refill = slots.iter().filter(|slot| slot.submitted).count();
         active_slots_min = active_slots_min.min(active_before_refill);
-        // A ring with no submitted transfer while audio should be flowing means the
-        // host controller had nothing to play: an audible gap.
-        if crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+        // A deliberate Pause drains the transfer ring. On the first cycle after
+        // Resume, rebuild the PCM reserve but do not count that expected empty ring
+        // as an underrun or an audible transport gap.
+        let pause_generation = pause_request_generation.load(Ordering::Acquire);
+        let paused_now = paused.load(Ordering::Acquire);
+        let resume_generation_changed = !paused_now
+            && pause_generation != last_handled_pause_generation;
+        if resume_generation_changed {
+            last_handled_pause_generation = pause_generation;
+        }
+        if crate::usb_isochronous::should_begin_resume_rebuffering(
             active_before_refill,
             completed_transfers,
             eof,
-            paused.load(Ordering::Acquire),
+            paused_now,
+            resume_generation_changed,
+        ) {
+            if underrun_recovery.begin_rebuffering() {
+                log_usb_diagnostic(&format!(
+                    "USB_RESUME_REBUFFER completedTransfers={} queuedFrames={} recoveryWatermarkFrames={}",
+                    completed_transfers,
+                    pcm_queue.occupancy().0,
+                    recovery_prebuffer_frames
+                ));
+            }
+        } else if crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active_before_refill,
+            completed_transfers,
+            eof,
+            paused_now,
         ) {
             if underrun_recovery.begin_rebuffering() {
                 ring_dry_events = ring_dry_events.saturating_add(1);
