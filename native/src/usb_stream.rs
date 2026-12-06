@@ -1422,11 +1422,12 @@ fn run_worker(
         active_slots_min = active_slots_min.min(active_before_refill);
         // A ring with no submitted transfer while audio should be flowing means the
         // host controller had nothing to play: an audible gap.
-        if active_before_refill == 0
-            && completed_transfers > slots.len() as u64
-            && !eof
-            && !paused.load(Ordering::Acquire)
-        {
+        if crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active_before_refill,
+            completed_transfers,
+            eof,
+            paused.load(Ordering::Acquire),
+        ) {
             if underrun_recovery.begin_rebuffering() {
                 ring_dry_events = ring_dry_events.saturating_add(1);
                 log_usb_diagnostic(&format!(
