@@ -2410,6 +2410,69 @@ mod pcm_queue_tests {
     }
 
     #[test]
+    fn pause_resume_after_long_lifecycle_gap_rebuffers_before_resubmission() {
+        use crate::usb_isochronous::{
+            audio_submission_allowed_with_recovery, pause_is_drained,
+            should_begin_pcm_underrun_recovery, PcmUnderrunRecovery,
+        };
+        use std::time::Duration;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut active_transfers = 2usize;
+        let mut completed_transfers = 0u64;
+        let mut paused = true;
+        let watermark_frames = 128usize;
+
+        // A successful pause is not acknowledged until every submitted audio
+        // transfer has delivered its callback. While paused, an empty ring is
+        // intentional and must not be classified as an underrun.
+        assert!(!should_begin_pcm_underrun_recovery(
+            active_transfers, completed_transfers, false, paused,
+        ));
+        active_transfers -= 1;
+        completed_transfers += 1;
+        assert!(!pause_is_drained(paused, active_transfers != 0));
+        active_transfers -= 1;
+        completed_transfers += 1;
+        assert!(pause_is_drained(paused, active_transfers != 0));
+
+        // Model a long Android lifecycle/scheduler suspension without sleeping
+        // in the test. No transfer may be resubmitted merely because time passed.
+        let lifecycle_gap = Duration::from_secs(30);
+        assert!(lifecycle_gap > Duration::from_secs(1));
+        assert_eq!(active_transfers, 0);
+        assert!(!audio_submission_allowed_with_recovery(
+            false, paused, false, false, false, false,
+        ));
+
+        // The decoder may have been delayed during the lifecycle transition.
+        // Resume must enter rebuffering and wait for a complete reserve rather
+        // than submitting one stale/undersized transfer immediately.
+        paused = false;
+        let mut recovery = PcmUnderrunRecovery::default();
+        assert!(should_begin_pcm_underrun_recovery(
+            active_transfers, completed_transfers, false, paused,
+        ));
+        assert!(recovery.begin_rebuffering());
+        queue.push(&vec![0x6d; (watermark_frames - 1) * 4]).unwrap();
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark_frames));
+        assert!(!audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), paused, false, false, false, false,
+        ));
+
+        // The exact watermark is sufficient; the first resumed payload comes
+        // from the newly queued PCM and the worker can safely refill the ring.
+        queue.push(&[0x6d; 4]).unwrap();
+        assert!(recovery.try_resume(queue.occupancy().0, watermark_frames));
+        assert!(audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), paused, false, false, false, false,
+        ));
+        let resumed_pcm = queue.take_frames(48, false).unwrap();
+        assert_eq!(resumed_pcm, vec![0x6d; 48 * 4]);
+        assert_eq!(queue.occupancy().0, watermark_frames - 48);
+    }
+
+    #[test]
     fn combined_late_feedback_clock_shift_and_repeated_underruns_recover_safely() {
         use crate::usb_feedback::{
             FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler,
