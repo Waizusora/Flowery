@@ -2343,6 +2343,180 @@ mod pcm_queue_tests {
     use std::sync::Arc;
 
     #[test]
+    fn combined_late_feedback_clock_shift_and_repeated_underruns_recover_safely() {
+        use crate::usb_feedback::{
+            FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler,
+        };
+        use crate::usb_isochronous::PcmUnderrunRecovery;
+
+        fn submit_simulated_transfer(
+            queue: &PcmQueue,
+            feedback: &mut FeedbackReacquisitionState,
+            tracker: &FeedbackRateTracker,
+            scheduler: &mut PacketFrameScheduler,
+            recovery: &PcmUnderrunRecovery,
+            active: &mut usize,
+        ) -> Option<Vec<u8>> {
+            if !feedback.audio_submission_allowed() || recovery.is_rebuffering()
+                || !crate::usb_feedback::audio_clock_is_ready_with_lock(
+                    true,
+                    tracker.estimate_hz(),
+                    tracker.is_locked(3),
+                )
+            {
+                return None;
+            }
+
+            let mut candidate = *scheduler;
+            let rate = tracker.estimate_hz().unwrap_or(48_000.0);
+            let mut requested_frames = 0usize;
+            for _ in 0..8 {
+                requested_frames += candidate.next_frames(rate, 125).unwrap();
+            }
+            let pcm = queue.take_frames(requested_frames, false)?;
+            if pcm.is_empty() {
+                return None;
+            }
+
+            *scheduler = candidate;
+            *active += 1;
+            feedback.audio_submission_started();
+            Some(pcm)
+        }
+
+        fn complete_simulated_transfer(
+            active: &mut usize,
+            completed: &mut u64,
+            feedback: &mut FeedbackReacquisitionState,
+            tracker: &mut FeedbackRateTracker,
+            scheduler: &mut PacketFrameScheduler,
+        ) {
+            assert!(*active > 0);
+            *active -= 1;
+            *completed += 1;
+            if *active == 0 && *feedback == FeedbackReacquisitionState::Quiescing {
+                scheduler.reset();
+                tracker.reset();
+                feedback.audio_ring_drained();
+            }
+        }
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut feedback = FeedbackReacquisitionState::Running;
+        let mut tracker = FeedbackRateTracker::new(0.25).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut underrun = PcmUnderrunRecovery::default();
+        let mut active = 0usize;
+        let mut completed = 0u64;
+
+        // Begin at 48 kHz and submit two transfers. Eight 125-us packets
+        // consume 48 frames per transfer.
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+        queue.push(&vec![0x11; 96 * 4]).unwrap();
+        let first = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        let second = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert_eq!(first.len(), 48 * 4);
+        assert_eq!(second.len(), 48 * 4);
+        assert!(first.iter().all(|byte| *byte == 0x11));
+        assert!(second.iter().all(|byte| *byte == 0x11));
+        assert_eq!(queue.occupancy().0, 0);
+        assert_eq!(active, 2);
+
+        // Feedback becomes stale while both old-clock transfers are pending.
+        // The old estimate is invalidated and no further audio may be submitted.
+        assert!(feedback.begin_if_stale(true));
+        tracker.reset();
+        assert!(feedback.ignores_feedback_for_estimation());
+        assert!(submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).is_none());
+
+        // A late sample during quiescing is deliberately ignored.
+        assert!(feedback.ignores_feedback_for_estimation());
+        assert_eq!(tracker.estimate_hz(), None);
+
+        // Complete out of order. Reacquisition cannot begin until the final
+        // transfer drains, at which point the old scheduler phase is discarded.
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(feedback, FeedbackReacquisitionState::Quiescing);
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(feedback, FeedbackReacquisitionState::AwaitingFreshFeedback);
+        assert_eq!(tracker.estimate_hz(), None);
+
+        // The dry ring starts underrun recovery even though the feedback clock
+        // is independently waiting for reacquisition.
+        assert!(crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active, completed, false, false,
+        ));
+        assert!(underrun.begin_rebuffering());
+
+        // The DAC clock has shifted slightly. Three fresh, stable samples lock
+        // the new epoch, but the PCM watermark must still gate audio submission.
+        for rate in [48_200.0, 48_210.0, 48_190.0] {
+            tracker.update_checked(rate, 0.02).unwrap();
+            if tracker.is_locked(3) {
+                feedback.fresh_sample_accepted();
+            }
+        }
+        assert!(tracker.is_locked(3));
+        assert_eq!(feedback, FeedbackReacquisitionState::Repriming);
+        queue.push(&vec![0x5a; 127 * 4]).unwrap();
+        assert!(!underrun.try_resume(queue.occupancy().0, 128));
+        assert!(submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).is_none());
+
+        // One additional frame reaches the watermark. The first recovered
+        // transfer must contain only newly queued PCM, never the old ring data.
+        queue.push(&vec![0x5a; 4]).unwrap();
+        assert!(underrun.try_resume(queue.occupancy().0, 128));
+        let recovered = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert!(recovered.iter().all(|byte| *byte == 0x5a));
+        assert_eq!(feedback, FeedbackReacquisitionState::Running);
+        assert_eq!(active, 1);
+
+        // Drain the remaining valid queue in another transfer. Its completion
+        // leaves fewer than one transfer's frames, producing a second underrun.
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        let tail = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &mut underrun, &mut active,
+        ).unwrap();
+        assert!(tail.iter().all(|byte| *byte == 0x5a));
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(queue.occupancy().0, 32);
+        assert!(crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active, completed, false, false,
+        ));
+        assert!(underrun.begin_rebuffering());
+        assert!(!underrun.try_resume(queue.occupancy().0, 128));
+
+        // A second producer refill resumes only at the watermark and preserves
+        // FIFO order across the old queued tail and newly published frames.
+        queue.push(&vec![0xa5; 96 * 4]).unwrap();
+        assert!(underrun.try_resume(queue.occupancy().0, 128));
+        let second_recovery = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert_eq!(&second_recovery[..32 * 4], vec![0x5a; 32 * 4]);
+        assert_eq!(&second_recovery[32 * 4..], vec![0xa5; 16 * 4]);
+        assert_eq!(active, 1);
+    }
+
+    #[test]
     fn transfer_status_error_classification_is_independent_of_packet_metrics() {
         assert!(!super::transfer_status_failed(0));
         for status in [1, 2, 3, 4, 5, 6, -1] {
