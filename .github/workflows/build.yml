@@ -124,10 +124,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \\; || true
-          for metadata in \\
-            "$ANDROID_HOME/platforms/android-35/package.xml" \\
-            "$ANDROID_HOME/build-tools/35.0.0/package.xml" \\
+          find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \; || true
+          for metadata in \
+            "$ANDROID_HOME/platforms/android-35/package.xml" \
+            "$ANDROID_HOME/build-tools/35.0.0/package.xml" \
             "$ANDROID_HOME/ndk/27.2.12479018/package.xml"; do
             if [[ -f "$metadata" ]]; then
               echo "--- $metadata"
