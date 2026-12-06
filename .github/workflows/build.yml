@@ -101,9 +101,11 @@ jobs:
             esac
             # cc-rs (used by ring) needs an explicit NDK compiler for each
             # target; the NDK's API-suffixed clang wrappers target Android 26.
-            export "CC_${target}=${NDK_BIN}/${target}26-clang"
-            export "AR_${target}=${NDK_BIN}/llvm-ar"
-            test -x "${NDK_BIN}/${target}26-clang"
+            # Each target is checked separately, so cc-rs can use its generic
+            # CC/AR variables without target-specific environment names.
+            export CC="${NDK_BIN}/${target}26-clang"
+            export AR="${NDK_BIN}/llvm-ar"
+            test -x "$CC"
             export PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/native/prebuilt/libusb/${abi}/lib/pkgconfig"
             cargo clippy --locked --all-targets --target "$target"
           done
