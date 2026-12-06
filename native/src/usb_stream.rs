@@ -55,12 +55,13 @@ const MIN_TRANSFER_RING_SIZE: usize = 4;
 #[cfg(any(target_os = "android", test))]
 const MAX_TRANSFER_RING_SIZE: usize = 32;
 /// Buffering target, in microseconds, for streams whose packets all carry the same
-/// number of frames (for example 48 kHz and 96 kHz at 125 us service intervals). These
-/// streams play without audible gaps at four 1 ms transfers on the tested DAC. A
-/// 32 ms ring also streamed correctly at 96 kHz, but the player did not advance to the
-/// next track, so the shallow ring is kept until that is understood.
+/// number of frames (for example 48 kHz and 96 kHz at 125 us service intervals).
+/// A 4 ms ring was insufficient when Android background scheduling delayed the USB
+/// worker by about 15 ms. A 32 ms ring previously exposed a next-track progression
+/// regression at 96 kHz, so use this intermediate 20 ms target while preserving the
+/// existing EOF and track-transition tests.
 #[cfg(any(target_os = "android", test))]
-const CONSTANT_PACKET_RING_BUFFER_US: u64 = 4_000;
+const CONSTANT_PACKET_RING_BUFFER_US: u64 = 20_000;
 /// Buffering target for streams whose packets alternate between frame counts (44.1 kHz
 /// and 88.2 kHz). A 4 ms ring ran dry about once every 2.6 s at 44.1 kHz because the
 /// worker thread occasionally stalled for 4 to 8 ms. A 32 ms ring also exposed
@@ -2312,10 +2313,12 @@ mod tests {
     }
 
     #[test]
-    fn constant_packet_rates_keep_the_shallow_ring() {
-        assert_eq!(super::transfer_ring_size(48_000, 125).unwrap(), 4);
-        assert_eq!(super::transfer_ring_size(96_000, 125).unwrap(), 4);
-        assert_eq!(super::transfer_ring_size(192_000, 125).unwrap(), 4);
+    fn constant_packet_rates_use_intermediate_background_resilient_ring() {
+        // At 125 us service intervals, eight packets make each transfer 1 ms.
+        // Twenty in-flight transfers provide 20 ms of scheduling tolerance.
+        assert_eq!(super::transfer_ring_size(48_000, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(96_000, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(192_000, 125).unwrap(), 20);
     }
 
     #[test]
