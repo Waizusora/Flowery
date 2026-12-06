@@ -281,7 +281,9 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
     if transfer_us == 0 {
         return Err("USB transfer duration must be non-zero".into());
     }
-    let wanted = target_us.div_ceil(transfer_us)
+    let wanted_numerator = target_us.checked_add(transfer_us - 1)
+        .ok_or("USB transfer ring target overflow")?;
+    let wanted = (wanted_numerator / transfer_us)
         .clamp(MIN_TRANSFER_RING_SIZE as u64, MAX_TRANSFER_RING_SIZE as u64) as usize;
     // Explicit feedback is accepted within ±10% of the nominal rate. Size
     // the in-flight ring for the upper bound, not only the nominal rate, so
