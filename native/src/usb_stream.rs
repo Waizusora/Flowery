@@ -2517,6 +2517,100 @@ mod pcm_queue_tests {
     }
 
     #[test]
+    fn clock_drift_while_callbacks_are_pending_preserves_scheduler_phase_and_watermark_edges() {
+        use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler};
+        use crate::usb_isochronous::PcmUnderrunRecovery;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut recovery = PcmUnderrunRecovery::default();
+        let mut pending = Vec::<u8>::new();
+        let mut active = 0usize;
+        let mut completed = 0usize;
+        let mut next_marker = 0u32;
+
+        // Publish enough sequentially marked PCM for three transfers.
+        let mut pcm = Vec::with_capacity(160 * 4);
+        for marker in 0..160u32 {
+            pcm.extend_from_slice(&marker.to_le_bytes());
+        }
+        queue.push(&pcm).unwrap();
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+
+        let mut submit = |callback_id: u8, rate_hz: f64| {
+            let mut candidate = scheduler;
+            let mut requested_frames = 0usize;
+            for _ in 0..8 {
+                requested_frames += candidate.next_frames(rate_hz, 125).unwrap();
+            }
+            let bytes = queue.take_frames(requested_frames, false).unwrap();
+            assert_eq!(bytes.len(), requested_frames * 4);
+            for frame in bytes.chunks_exact(4) {
+                let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                assert_eq!(marker, next_marker, "PCM order changed with callbacks pending");
+                next_marker += 1;
+            }
+            scheduler = candidate;
+            active += 1;
+            pending.push(callback_id);
+            requested_frames
+        };
+
+        // The first transfer remains in flight while feedback changes. Its
+        // already scheduled packet count must not be retroactively modified.
+        assert_eq!(submit(0, tracker.estimate_hz().unwrap()), 48);
+        assert_eq!(active, 1);
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        assert_eq!(tracker.estimate_hz(), Some(48_900.0));
+
+        // Continue submitting at the new clock before the older callback
+        // arrives. Fractional scheduler phase must carry across both epochs.
+        assert_eq!(submit(1, tracker.estimate_hz().unwrap()), 48);
+        assert_eq!(active, 2);
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        assert_eq!(submit(2, tracker.estimate_hz().unwrap()), 49);
+        assert_eq!(active, 3);
+        assert_eq!(pending.len(), 3);
+        assert_eq!(next_marker, 145);
+
+        // Callback order is intentionally different from submission order.
+        for callback_id in [1u8, 0, 2] {
+            let index = pending.iter().position(|id| *id == callback_id).unwrap();
+            pending.swap_remove(index);
+            active -= 1;
+            completed += 1;
+        }
+        assert_eq!(active, 0);
+        assert_eq!(completed, 3);
+        assert!(pending.is_empty());
+
+        // Recovery is strictly gated at the watermark boundary, then can
+        // repeat without discarding the queued tail or corrupting FIFO order.
+        assert!(recovery.begin_rebuffering());
+        assert!(!recovery.try_resume(queue.occupancy().0 + 112, 128));
+        queue.push(&vec![0x7b; 112 * 4]).unwrap();
+        assert!(!recovery.try_resume(queue.occupancy().0, 128));
+        queue.push(&[0x7b; 4]).unwrap();
+        assert!(recovery.try_resume(queue.occupancy().0, 128));
+
+        let mut candidate = scheduler;
+        let mut requested_frames = 0usize;
+        for _ in 0..8 {
+            requested_frames += candidate.next_frames(48_900.0, 125).unwrap();
+        }
+        assert_eq!(requested_frames, 49);
+        let resumed = queue.take_frames(requested_frames, false).unwrap();
+        assert_eq!(resumed.len(), requested_frames * 4);
+        assert!(resumed.chunks_exact(4).all(|frame| frame == [0x7b; 4]));
+
+        // A second recovery again rejects 127 and accepts exactly 128 frames.
+        recovery.begin_rebuffering();
+        assert!(!recovery.try_resume(127, 128));
+        assert!(recovery.try_resume(128, 128));
+    }
+
+    #[test]
     fn long_running_usb_stream_stress_survives_clock_edges_delayed_callbacks_and_rebuffer_cycles() {
         use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler, validate_feedback_rate_hz};
         use crate::usb_isochronous::{should_begin_pcm_underrun_recovery, PcmUnderrunRecovery};
