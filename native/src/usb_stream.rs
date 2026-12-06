@@ -2540,8 +2540,12 @@ mod pcm_queue_tests {
         for cycle in 0..CYCLES {
             // Sweep repeatedly between -9.9% and +9.9% of nominal. The
             // per-sample movement stays below the estimator's 2% step guard.
-            let phase = (cycle % 1_024) as f64 / 1_023.0;
-            let triangle = if cycle % 2_048 < 1_024 { phase } else { 1.0 - phase };
+            let sweep_position = cycle % 2_048;
+            let triangle = if sweep_position <= 1_023 {
+                sweep_position as f64 / 1_023.0
+            } else {
+                (2_047 - sweep_position) as f64 / 1_023.0
+            };
             let rate_hz = 48_000.0 * (0.901 + triangle * 0.198);
             validate_feedback_rate_hz(48_000, rate_hz).unwrap();
             assert!(tracker.update_checked(rate_hz, 0.02).unwrap().is_some());
