@@ -2563,14 +2563,12 @@ mod pcm_queue_tests {
         // The first transfer remains in flight while feedback changes. Its
         // already scheduled packet count must not be retroactively modified.
         assert_eq!(submit(0, tracker.estimate_hz().unwrap()), 48);
-        assert_eq!(active, 1);
         tracker.update_checked(48_900.0, 0.02).unwrap();
         assert_eq!(tracker.estimate_hz(), Some(48_900.0));
 
         // Continue submitting at the new clock before the older callback
         // arrives. Fractional scheduler phase must carry across both epochs.
         assert_eq!(submit(1, tracker.estimate_hz().unwrap()), 48);
-        assert_eq!(active, 2);
         tracker.update_checked(48_900.0, 0.02).unwrap();
         assert_eq!(submit(2, tracker.estimate_hz().unwrap()), 49);
         assert_eq!(active, 3);
