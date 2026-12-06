@@ -88,6 +88,7 @@ fn register_session(session: SessionState) -> jlong {
     }
 }
 
+#[cfg(test)]
 fn valid_route(route: i32) -> bool { (0..=3).contains(&route) }
 
 fn is_completed_stop_noop(current: i32, command: i32) -> bool {
