@@ -242,6 +242,18 @@ mod tests {
     }
 
     #[test]
+    fn native_settings_validate_mode_finiteness_and_ui_preamp_bounds() {
+        let settings = super::settings_from_native_values(2, 18.0, -18.0, false).unwrap();
+        assert_eq!(settings.mode, ReplayGainMode::Album);
+        assert_eq!(settings.track_preamp_db, 12.0);
+        assert_eq!(settings.album_preamp_db, -12.0);
+        assert!(!settings.prevent_clipping);
+        assert!(super::settings_from_native_values(3, 0.0, 0.0, true).is_err());
+        assert!(super::settings_from_native_values(1, f32::NAN, 0.0, true).is_err());
+        assert!(super::settings_from_native_values(1, 0.0, f32::INFINITY, true).is_err());
+    }
+
+    #[test]
     fn preamp_is_bounded_and_non_finite_values_are_ignored() {
         let metadata = ReplayGainMetadata::from_values(None, None, None, None);
         let plan = metadata.plan(ReplayGainSettings {
@@ -251,6 +263,32 @@ mod tests {
         });
         assert_eq!(plan.gain_db, 0.0);
     }
+}
+
+/// Convert the Android preference boundary into validated native settings.
+/// The UI currently limits preamp to +/-12 dB; enforce the same contract here.
+#[cfg(any(target_os = "android", test))]
+pub fn settings_from_native_values(
+    mode: i32,
+    track_preamp_db: f32,
+    album_preamp_db: f32,
+    prevent_clipping: bool,
+) -> Result<ReplayGainSettings, &'static str> {
+    let mode = match mode {
+        0 => ReplayGainMode::Off,
+        1 => ReplayGainMode::Track,
+        2 => ReplayGainMode::Album,
+        _ => return Err("ReplayGain mode must be 0 (off), 1 (track), or 2 (album)"),
+    };
+    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() {
+        return Err("ReplayGain preamp values must be finite");
+    }
+    Ok(ReplayGainSettings {
+        mode,
+        track_preamp_db: track_preamp_db.clamp(-12.0, 12.0),
+        album_preamp_db: album_preamp_db.clamp(-12.0, 12.0),
+        prevent_clipping,
+    })
 }
 
 /// Process-wide playback preference. USB Direct deliberately never reads this setting.
