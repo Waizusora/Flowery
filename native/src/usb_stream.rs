@@ -2376,6 +2376,40 @@ mod pcm_queue_tests {
     use std::sync::Arc;
 
     #[test]
+    fn ring_dry_with_nearly_full_pcm_queue_recovers_without_discarding_queued_audio() {
+        use crate::usb_isochronous::{
+            audio_submission_allowed_with_recovery, should_begin_pcm_underrun_recovery,
+            PcmUnderrunRecovery,
+        };
+
+        // Reproduce the observed background-stall shape: no USB transfer remains
+        // submitted, but the decoder queue is almost full (16,256 / 16,384 frames).
+        let queue = PcmQueue::new(4).unwrap();
+        let queued_before_recovery = 16_256;
+        let pcm = vec![0x5a; queued_before_recovery * 4];
+        queue.push(&pcm).unwrap();
+        assert_eq!(queue.occupancy().0, queued_before_recovery);
+
+        // Ring dryness is a transport scheduling failure even when PCM is ready.
+        assert!(should_begin_pcm_underrun_recovery(0, 42_281, false, false));
+        let mut recovery = PcmUnderrunRecovery::default();
+        assert!(recovery.begin_rebuffering());
+        assert!(!audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), false, false, false, false, false,
+        ));
+
+        // The existing queue already exceeds the two-transfer watermark, so
+        // recovery can resume immediately without flushing or replaying stale data.
+        assert!(recovery.try_resume(queue.occupancy().0, 128));
+        assert!(audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), false, false, false, false, false,
+        ));
+        let first_recovered_frames = queue.take_frames(48, false).unwrap();
+        assert_eq!(first_recovered_frames, vec![0x5a; 48 * 4]);
+        assert_eq!(queue.occupancy().0, queued_before_recovery - 48);
+    }
+
+    #[test]
     fn combined_late_feedback_clock_shift_and_repeated_underruns_recover_safely() {
         use crate::usb_feedback::{
             FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler,
