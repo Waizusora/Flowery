@@ -1251,7 +1251,22 @@ class PlaybackService : Service() {
         Log.w("FloweryDiagnostics", "SERVICE_DESTROY index=$queueIndex queueSize=${queue.size} playbackState=$playbackState")
         persistPlaybackSnapshot()
         playbackPrefetch.close()
-        player.close { queueState.close() }
+        // PlaybackCoordinator closes asynchronously and invokes this callback only
+        // after the engine worker has joined and native USB teardown has drained
+        // (or safely retained) every callback-visible transfer resource.
+        val wakeLockToReleaseAfterTeardown = playbackWakeLock
+        playbackWakeLock = null
+        player.close {
+            queueState.close()
+            wakeLockToReleaseAfterTeardown?.let { lock ->
+                runCatching {
+                    if (lock.isHeld) lock.release()
+                    Log.d("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK released after engine teardown")
+                }.onFailure {
+                    Log.w("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK release after teardown failed", it)
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let(audioManager::abandonAudioFocusRequest)
         else abandonLegacyAudioFocus()
         hasAudioFocus = false
@@ -1265,8 +1280,7 @@ class PlaybackService : Service() {
         session.release()
         io.shutdownNow()
         playbackDispatch.shutdownNow()
-        playbackWakeLock?.let { lock -> if (lock.isHeld) runCatching { lock.release() } }
-        playbackWakeLock = null
+        // The wake lock is released by the close callback after worker/native teardown.
         super.onDestroy()
     }
 
