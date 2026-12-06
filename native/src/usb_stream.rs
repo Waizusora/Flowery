@@ -179,7 +179,7 @@ impl PcmQueue {
     /// frames that were already consumed. Only malformed input and terminal
     /// producer states are errors.
     fn try_push(&self, bytes: &[u8]) -> Result<bool, String> {
-        if bytes.len() % self.frame_bytes != 0 {
+        if self.frame_bytes == 0 || !bytes.len().is_multiple_of(self.frame_bytes) {
             return Err("Decoder produced PCM that is not aligned to complete frames".into());
         }
         if self.eof.load(Ordering::Acquire) {
@@ -248,7 +248,7 @@ impl PcmQueue {
         let max = self.decoder_read_max_us.load(Ordering::Relaxed);
         let starvation = self.starvation_count.load(Ordering::Relaxed);
         let minimum = self.queued_min_frames.load(Ordering::Relaxed);
-        (calls, if calls == 0 { 0 } else { total / calls }, max, starvation,
+        (calls, total.checked_div(calls).unwrap_or(0), max, starvation,
             if minimum == u64::MAX { 0 } else { minimum })
     }
 }
@@ -256,7 +256,7 @@ impl PcmQueue {
 /// True when every service interval carries a whole number of frames.
 #[cfg(any(target_os = "android", test))]
 fn has_constant_packet_frames(sample_rate: u32, interval_us: u32) -> bool {
-    (u64::from(sample_rate) * u64::from(interval_us)) % 1_000_000 == 0
+    (u64::from(sample_rate) * u64::from(interval_us)).is_multiple_of(1_000_000)
 }
 
 /// Number of isochronous transfers to keep in flight for a stream, bounded to
@@ -278,26 +278,27 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
     let transfer_us = (PACKETS_PER_TRANSFER as u64)
         .checked_mul(u64::from(interval_us.max(1)))
         .ok_or("USB transfer duration overflow")?;
-    let wanted_numerator = target_us.checked_add(transfer_us - 1)
-        .ok_or("USB transfer ring target overflow")?;
-    let wanted = (wanted_numerator / transfer_us)
+    if transfer_us == 0 {
+        return Err("USB transfer duration must be non-zero".into());
+    }
+    let wanted = target_us.div_ceil(transfer_us)
         .clamp(MIN_TRANSFER_RING_SIZE as u64, MAX_TRANSFER_RING_SIZE as u64) as usize;
     // Explicit feedback is accepted within ±10% of the nominal rate. Size
     // the in-flight ring for the upper bound, not only the nominal rate, so
     // actual packet scheduling cannot exceed the PCM queue budget.
     // ceil(sample_rate * 1.10 * transfer_us / 1_000_000), kept integral.
-    let frame_numerator = u64::from(sample_rate).checked_mul(11)
+    let frames_per_transfer = u64::from(sample_rate).checked_mul(11)
         .and_then(|rate_tenths| rate_tenths.checked_mul(transfer_us))
-        .and_then(|value| value.checked_add(9_999_999))
-        .ok_or("USB transfer frame calculation overflow")?;
-    let frames_per_transfer = (frame_numerator / 10_000_000).max(1);
+        .map(|value| value.div_ceil(10_000_000))
+        .ok_or("USB transfer frame calculation overflow")?
+        .max(1);
     let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES as u64 / 2) / frames_per_transfer;
     if queue_limited < MIN_TRANSFER_RING_SIZE as u64 {
         return Err(format!(
             "USB transfer ring minimum of {MIN_TRANSFER_RING_SIZE} slots exceeds half of the PCM queue capacity"
         ));
     }
-    Ok(wanted.min(queue_limited as usize).min(MAX_TRANSFER_RING_SIZE).max(MIN_TRANSFER_RING_SIZE))
+    Ok(wanted.min(queue_limited as usize).clamp(MIN_TRANSFER_RING_SIZE, MAX_TRANSFER_RING_SIZE))
 }
 
 /// Raises the scheduling priority of the calling thread (negative nice value).
@@ -332,7 +333,7 @@ fn push_pcm_bytes_with_backpressure(
     bytes: &[u8],
     stop: &AtomicBool,
 ) -> Result<bool, String> {
-    if bytes.len() % queue.frame_bytes != 0 {
+    if queue.frame_bytes == 0 || !bytes.len().is_multiple_of(queue.frame_bytes) {
         return Err("Converted USB PCM is not aligned to complete output frames".into());
     }
     let total_frames = bytes.len() / queue.frame_bytes;
@@ -1718,16 +1719,16 @@ fn run_worker(
                 feedback_rate_hz.map(|rate| format!("{rate:.3}")).unwrap_or_else(|| "none".into()),
                 played_frames.load(Ordering::Acquire),
                 fill_calls,
-                if fill_calls == 0 { 0 } else { fill_total_us / fill_calls },
+                fill_total_us.checked_div(fill_calls).unwrap_or(0),
                 fill_max_us,
                 submit_gap_max_us,
                 if pending_min == usize::MAX { 0 } else { pending_min },
                 if active_slots_min == usize::MAX { 0 } else { active_slots_min },
                 callback_dispatch_max_us,
-                if feedback_callback_dispatch_count == 0 { 0 } else { feedback_callback_dispatch_total_us / feedback_callback_dispatch_count },
+                feedback_callback_dispatch_total_us.checked_div(feedback_callback_dispatch_count).unwrap_or(0),
                 feedback_callback_dispatch_max_us,
                 feedback_callback_dispatch_count,
-                if callback_to_resubmit_count == 0 { 0 } else { callback_to_resubmit_total_us / callback_to_resubmit_count },
+                callback_to_resubmit_total_us.checked_div(callback_to_resubmit_count).unwrap_or(0),
                 callback_to_resubmit_max_us,
                 callback_to_resubmit_count,
                 zero_padded_frames,

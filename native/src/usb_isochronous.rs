@@ -131,7 +131,7 @@ pub fn required_isochronous_packet_capacity(
     }
     let nominal = u64::from(sample_rate);
     let maximum_rate = if feedback_required {
-        (nominal * 110 + 99) / 100
+        (nominal * 110).div_ceil(100)
     } else {
         nominal
     };
@@ -154,7 +154,7 @@ pub fn copy_pcm_into_packet(destination: &mut [u8], source: &[u8], frame_bytes: 
     if frame_bytes == 0 {
         return Err("PCM frame size must be non-zero".into());
     }
-    if destination.len() % frame_bytes != 0 || source.len() % frame_bytes != 0 {
+    if !destination.len().is_multiple_of(frame_bytes) || !source.len().is_multiple_of(frame_bytes) {
         return Err("PCM packet data is not aligned to complete sample frames".into());
     }
     if source.len() > destination.len() {

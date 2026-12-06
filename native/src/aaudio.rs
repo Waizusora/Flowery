@@ -336,7 +336,7 @@ pub(crate) fn write_output_pcm_bytes(epoch: u64, samples: &[u8]) -> Result<usize
     if !producer_epoch_matches(engine.producer_epoch, epoch) { return Err(INVALID_STATE); }
     let output = engine.output.as_ref().ok_or(INVALID_STATE)?;
     let bytes_per_frame = output.channels.checked_mul(output.bytes_per_sample).ok_or(INVALID_FORMAT)?;
-    if bytes_per_frame == 0 || samples.len() % bytes_per_frame != 0 {
+    if bytes_per_frame == 0 || !samples.len().is_multiple_of(bytes_per_frame) {
         return Err(INVALID_FORMAT);
     }
     let producer = engine.producer.as_mut().ok_or(INVALID_STATE)?;
@@ -504,10 +504,11 @@ fn output_scheduler_tick(low_watermark: u64, phase: i32, start_requested: &mut b
     let output = e.output.as_ref().ok_or(INVALID_STATE)?;
     let error = output.error.load(Ordering::Acquire);
     if error != 0 { return Err(error); }
-    let bytes_per_frame = output.channels * output.bytes_per_sample;
-    let buffered = if bytes_per_frame == 0 { 0 } else {
-        (output.capacity as u64).saturating_sub((e.producer.as_ref().ok_or(INVALID_STATE)?.slots() / bytes_per_frame) as u64)
-    };
+    let bytes_per_frame = output.channels.checked_mul(output.bytes_per_sample).ok_or(INVALID_FORMAT)?;
+    if bytes_per_frame == 0 { return Err(INVALID_FORMAT); }
+    let queued_frames = e.producer.as_ref().ok_or(INVALID_STATE)?.slots()
+        .checked_div(bytes_per_frame).ok_or(INVALID_FORMAT)?;
+    let buffered = (output.capacity as u64).saturating_sub(queued_frames as u64);
     let eof = output.eof.load(Ordering::Acquire);
     let track_eof = output.track_eof.load(Ordering::Acquire);
     let active = output.active.load(Ordering::Acquire);
@@ -886,7 +887,7 @@ fn stop_output_completely() {
     stop_output_completely();
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLastOutputOpenDiagnostics(env:JNIEnv,_:JClass)->jlongArray{let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=env.set_long_array_region(&a,0,&e.last_open);a.into_raw()}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputDiagnostics(env:JNIEnv,_:JClass)->jlongArray{let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{let bpf=o.channels*o.bytes_per_sample;if bpf==0{0}else{o.capacity.saturating_sub((p.slots()/bpf) as u64) as i64}}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}if !e.stream.is_null(){unsafe{v[1]=AAudioStream_getXRunCount(e.stream) as i64;v[4]=AAudioStream_getBufferSizeInFrames(e.stream) as i64;v[5]=AAudioStream_getFramesPerBurst(e.stream) as i64;v[6]=AAudioStream_getState(e.stream) as i64;v[7]=AAudioStream_getSampleRate(e.stream) as i64;v[8]=AAudioStream_getDeviceId(e.stream) as i64;v[9]=AAudioStream_getSharingMode(e.stream) as i64;v[10]=AAudioStream_getFormat(e.stream) as i64;v[11]=AAudioStream_getChannelCount(e.stream) as i64;v[12]=AAudioStream_getPerformanceMode(e.stream) as i64;v[26]=AAudioStream_getBufferCapacityInFrames(e.stream) as i64;}}let growth=crate::streaming::aaudio_buffer_growth_diagnostics();v[34]=growth[0] as i64;v[35]=growth[1] as i64;v[36]=growth[2] as i64;v[37]=growth[3] as i64;v[38]=growth[4] as i64;let a=env.new_long_array(39).unwrap();let _=env.set_long_array_region(&a,0,&v);a.into_raw()}
+#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputDiagnostics(env:JNIEnv,_:JClass)->jlongArray{let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{o.channels.checked_mul(o.bytes_per_sample).and_then(|bpf|p.slots().checked_div(bpf)).map(|queued|o.capacity.saturating_sub(queued as u64) as i64).unwrap_or(0)}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}if !e.stream.is_null(){unsafe{v[1]=AAudioStream_getXRunCount(e.stream) as i64;v[4]=AAudioStream_getBufferSizeInFrames(e.stream) as i64;v[5]=AAudioStream_getFramesPerBurst(e.stream) as i64;v[6]=AAudioStream_getState(e.stream) as i64;v[7]=AAudioStream_getSampleRate(e.stream) as i64;v[8]=AAudioStream_getDeviceId(e.stream) as i64;v[9]=AAudioStream_getSharingMode(e.stream) as i64;v[10]=AAudioStream_getFormat(e.stream) as i64;v[11]=AAudioStream_getChannelCount(e.stream) as i64;v[12]=AAudioStream_getPerformanceMode(e.stream) as i64;v[26]=AAudioStream_getBufferCapacityInFrames(e.stream) as i64;}}let growth=crate::streaming::aaudio_buffer_growth_diagnostics();v[34]=growth[0] as i64;v[35]=growth[1] as i64;v[36]=growth[2] as i64;v[37]=growth[3] as i64;v[38]=growth[4] as i64;let a=env.new_long_array(39).unwrap();let _=env.set_long_array_region(&a,0,&v);a.into_raw()}
 #[cfg(test)]
 mod tests {
     #[test]

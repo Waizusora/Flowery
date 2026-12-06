@@ -554,7 +554,7 @@ pub(super) fn encode_usb_integer_pcm(
     match samples {
         UsbPcmSamples::F32(values)
             if matches!(format.valid_bits, 16 | 24 | 32)
-                && matches!(format.subslot_bytes, 2 | 3 | 4)
+                && matches!(format.subslot_bytes, 2..=4)
                 && format.valid_bits as u16 <= format.subslot_bytes as u16 * 8 =>
         {
             // Symphonia emits normalized float PCM for lossy codecs. Convert
@@ -594,7 +594,7 @@ pub(super) fn encode_usb_integer_pcm(
         // a 32-bit subslot.
         UsbPcmSamples::S32(values)
             if matches!(format.valid_bits, 16 | 24 | 32)
-                && matches!(format.subslot_bytes, 2 | 3 | 4)
+                && matches!(format.subslot_bytes, 2..=4)
                 && format.valid_bits as u16 <= format.subslot_bytes as u16 * 8 =>
         {
             let padding = if format.subslot_bytes == 4 {
@@ -639,7 +639,7 @@ fn validate_sample_alignment(
     samples: &UsbPcmSamples,
     format: PcmFormat,
 ) -> Result<(), &'static str> {
-    if samples.len() % usize::from(format.channels) != 0 {
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
         return Err("Decoded PCM sample count is not channel-frame aligned");
     }
     Ok(())
@@ -710,7 +710,7 @@ pub(super) fn encode_normalized_usb_pcm(
     output: &mut Vec<u8>,
 ) -> Result<(), &'static str> {
     let format = format.validate()?;
-    if samples.len() % usize::from(format.channels) != 0 {
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
         return Err("Normalized PCM sample count is not channel-frame aligned");
     }
     match data_format {
