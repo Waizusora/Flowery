@@ -129,17 +129,16 @@ pub fn required_isochronous_packet_capacity(
     if !(1_000..=768_000).contains(&sample_rate) || channels == 0 || subslot_bytes == 0 || interval_us == 0 {
         return Err("Invalid USB audio rate, PCM frame size, or service interval".into());
     }
-    let nominal = u64::from(sample_rate);
-    let maximum_rate = if feedback_required {
-        (nominal * 110).div_ceil(100)
-    } else {
-        nominal
-    };
-    let frames = maximum_rate
+    // Match PacketFrameScheduler's millihertz accumulator exactly:
+    // feedback may reach nominal * 1.10, and the scheduler rounds Hz to
+    // millihertz before multiplying by the service interval.
+    let rate_millihz = u64::from(sample_rate)
+        .checked_mul(if feedback_required { 1_100 } else { 1_000 })
+        .ok_or("USB packet capacity calculation overflow")?;
+    let frames = rate_millihz
         .checked_mul(u64::from(interval_us))
-        .and_then(|value| value.checked_add(999_999))
         .ok_or("USB packet capacity calculation overflow")?
-        / 1_000_000;
+        .div_ceil(1_000_000_000);
     let bytes = frames
         .checked_mul(u64::from(channels))
         .and_then(|value| value.checked_mul(u64::from(subslot_bytes)))
