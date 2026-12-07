@@ -6,8 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -19,14 +19,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * Folder browser for the scanned library.
+ * Folder browser for the scanned library index.
  *
- * Top level shows a flat list of every folder path that contains at least one
- * indexed audio track, plus the virtual CUE & Playlists entry when present.
- * Selecting a folder lists only the tracks that belong to that exact path;
- * subfolders are not nested further. Track rows show title above artist.
- * When embedded tags are missing, title falls back to the file stem and
- * artist falls back to "Unknown artist".
+ * Lists are text-first: folder rows show name, relative path, and track count;
+ * track rows show title and artist. Row icons and full-width dividers are omitted
+ * so the UI reads as a virtual catalog rather than a file manager. App-bar
+ * controls and the playing indicator remain for navigation and status.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -47,12 +45,10 @@ internal fun FoldersDestination(
     onVirtualCueFolder: (Boolean) -> Unit,
     onPlay: (AudioTrackItem, List<AudioTrackItem>) -> Unit
 ) {
-    // Regular (non-playlist / non-CUE) tracks only for the folder index.
     val libraryTracks = remember(tracks) {
         tracks.filter { it.cuePlaylist == null && it.playlistName == null }
     }
 
-    // Distinct folder paths that contain at least one regular track, sorted.
     val scannedFolderPaths = remember(libraryTracks) {
         libraryTracks
             .map { it.folder }
@@ -66,12 +62,17 @@ internal fun FoldersDestination(
             IconButton(onClick = { onBackToPlayer() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Now playing", tint = foreground)
             }
-            Heading("Folders", foreground)
-            Spacer(Modifier.weight(1f))
+            Text(
+                "Folders",
+                color = foreground,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
             IconButton(onClick = onScan, enabled = !libraryScanActive) {
                 Icon(
                     Icons.Default.Refresh,
-                    "Refresh library",
+                    if (libraryScanActive) "Scanning library" else "Scan library",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.graphicsLayer {
                         rotationZ = if (libraryScanActive) refreshRotation else 0f
@@ -79,241 +80,200 @@ internal fun FoldersDestination(
                 )
             }
         }
+
         Text(
             "SCANNED FOLDERS",
             color = muted,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
         )
 
         val cueVirtualTracks = tracks.filter { it.cuePlaylist != null }
         val playlistVirtualTracks = tracks.filter { it.playlistName != null }
         if (cueVirtualTracks.isNotEmpty() || playlistVirtualTracks.isNotEmpty()) {
+            val virtualCount = cueVirtualTracks.size + playlistVirtualTracks.size
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        onVirtualCueFolder(true)
-                        onSelectedFolder(null)
-                    }
-                    .padding(horizontal = 4.dp, vertical = 13.dp),
+                    .clickable { onVirtualCueFolder(true) }
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Default.FolderSpecial,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(27.dp)
-                )
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "CUE & PLAYLISTS",
+                        "CUE & Playlists",
                         color = foreground,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.titleMedium
+                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1
                     )
                     Text(
-                        "Virtual playlists · CUE, M3U, M3U8, PLS",
+                        "Virtual library entries",
                         color = muted,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1
                     )
                 }
                 Text(
-                    (cueVirtualTracks.size + playlistVirtualTracks.size).toString(),
-                    color = muted
+                    "$virtualCount",
+                    color = muted,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
-            HorizontalDivider(color = muted.copy(alpha = .16f))
         }
 
         if (scannedFolderPaths.isEmpty() && folders.isEmpty()) {
             Text(
                 "No folders added. Add folders in Settings → Library.",
-                color = muted
+                color = muted,
+                modifier = Modifier.padding(vertical = 12.dp)
             )
         } else if (scannedFolderPaths.isEmpty()) {
             Text(
                 "No songs indexed yet. Use Refresh after adding folders in Settings → Library.",
-                color = muted
+                color = muted,
+                modifier = Modifier.padding(vertical = 12.dp)
             )
         }
 
         scannedFolderPaths.forEach { path ->
             val folderTracks = libraryTracks.filter { it.folder == path }
-            val displayName = path.substringAfterLast('/')
-            val secondary = if (path.contains('/')) path else "FLOWERY LIBRARY"
+            val displayName = path.substringAfterLast('/').ifBlank { path }
+            val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "").ifBlank { "FLOWERY LIBRARY" }
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clickable {
-                        onSelectedFolder(LibraryFolder(uri = "", name = path, enabled = true))
-                        onVirtualCueFolder(false)
+                        onSelectedFolder(
+                            LibraryFolder(uri = "", name = path, enabled = true)
+                        )
                     }
-                    .padding(horizontal = 4.dp, vertical = 13.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Default.Folder,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(27.dp)
-                )
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         displayName,
                         color = foreground,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
                     Text(
-                        secondary,
+                        parentPath,
                         color = muted,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
-                Icon(
-                    Icons.Default.MusicNote,
-                    null,
-                    tint = muted,
-                    modifier = Modifier.size(15.dp)
-                )
                 Text(
-                    "  ${folderTracks.size}",
+                    "${folderTracks.size}",
                     color = muted,
-                    style = MaterialTheme.typography.labelMedium
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
-            HorizontalDivider(color = muted.copy(alpha = .16f))
         }
     } else if (virtualCueFolder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onVirtualCueFolder(false) }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to folders", tint = foreground)
             }
-            Heading("CUE & PLAYLISTS", foreground)
+            Text(
+                "CUE & Playlists",
+                color = foreground,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
         }
+
         val cueTracks = tracks.filter { it.cuePlaylist != null }
         val m3uTracks = tracks.filter { it.playlistName != null }
-        cueTracks.groupBy { it.cuePlaylist }.forEach { (name, entries) ->
+
+        if (cueTracks.isNotEmpty()) {
             Text(
-                name ?: "CUE playlist",
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
+                "CUE",
+                color = muted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
             )
-            entries.sortedBy { it.cueStartMs ?: 0L }.forEach { item ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlay(item, entries) }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(25.dp)
-                    )
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(
-                            item.title,
-                            color = foreground,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                        )
-                        Text(
-                            item.artist.ifBlank { name ?: "CUE" },
-                            color = muted,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                        )
-                    }
-                    if (selectedTrack?.let { it.uri == item.uri && it.cueStartMs == item.cueStartMs } == true) {
-                        Icon(
-                            Icons.Default.GraphicEq,
-                            "Playing",
-                            tint = MaterialTheme.colorScheme.primary
+            cueTracks
+                .groupBy { it.cuePlaylist }
+                .toSortedMap(compareBy { it?.lowercase() ?: "" })
+                .forEach { (playlistName, entries) ->
+                    entries.sortedBy { it.cueStartMs ?: 0L }.forEach { item ->
+                        TrackTextRow(
+                            title = item.title,
+                            subtitle = playlistName ?: "CUE playlist",
+                            foreground = foreground,
+                            muted = muted,
+                            playing = selectedTrack?.let {
+                                it.uri == item.uri && it.cueStartMs == item.cueStartMs
+                            } == true,
+                            onClick = { onPlay(item, entries) }
                         )
                     }
                 }
-                HorizontalDivider(color = muted.copy(alpha = .16f))
-            }
         }
-        m3uTracks.groupBy { it.playlistName }.forEach { (name, entries) ->
+
+        if (m3uTracks.isNotEmpty()) {
             Text(
-                name ?: "Playlist",
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
+                "PLAYLISTS",
+                color = muted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
             )
-            entries.sortedBy { it.playlistOrder ?: Int.MAX_VALUE }.forEach { item ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlay(item, entries) }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.QueueMusic,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(25.dp)
-                    )
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(
-                            item.title,
-                            color = foreground,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                        )
-                        Text(
-                            item.artist.ifBlank { name ?: "Playlist" },
-                            color = muted,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+            m3uTracks
+                .groupBy { it.playlistName }
+                .toSortedMap(compareBy { it?.lowercase() ?: "" })
+                .forEach { (playlistName, entries) ->
+                    entries.sortedBy { it.playlistOrder ?: 0 }.forEach { item ->
+                        TrackTextRow(
+                            title = item.title,
+                            subtitle = playlistName ?: "Playlist",
+                            foreground = foreground,
+                            muted = muted,
+                            playing = selectedTrack?.let {
+                                it.uri == item.uri && it.playlistName == item.playlistName
+                            } == true,
+                            onClick = { onPlay(item, entries) }
                         )
                     }
                 }
-                HorizontalDivider(color = muted.copy(alpha = .16f))
-            }
-        }
-        if (cueTracks.isEmpty() && m3uTracks.isEmpty()) {
-            Text("No CUE or playlist files were indexed.", color = muted)
         }
     } else {
-        val currentPath = selectedFolder!!.name
-        val displayName = currentPath.substringAfterLast('/')
+        val currentPath = selectedFolder?.name.orEmpty()
         val folderTracks = libraryTracks.filter { it.folder == currentPath }
-        val rootName = currentPath.substringBefore('/')
+        val displayName = currentPath.substringAfterLast('/').ifBlank { currentPath }
+        val parentPath = currentPath.substringBeforeLast('/', missingDelimiterValue = "").ifBlank { "FLOWERY LIBRARY" }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onSelectedFolder(null) }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to folders", tint = foreground)
             }
             Column(Modifier.weight(1f)) {
-                Heading(displayName, foreground)
                 Text(
-                    if (currentPath.contains('/')) currentPath else "FLOWERY LIBRARY",
-                    color = muted,
-                    style = MaterialTheme.typography.labelSmall,
+                    displayName,
+                    color = foreground,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                 )
+                Text(
+                    parentPath,
+                    color = muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
             }
             val rootFolder = folders.firstOrNull {
-                it.name.equals(rootName, ignoreCase = true)
-            } ?: LibraryFolder(uri = "", name = rootName, enabled = true)
+                currentPath == it.name || currentPath.startsWith("${it.name}/")
+            }
             IconButton(
-                onClick = { onRefreshFolder(rootFolder) },
-                enabled = !libraryScanActive
+                onClick = { rootFolder?.let(onRefreshFolder) },
+                enabled = rootFolder != null && !libraryScanActive
             ) {
                 Icon(
                     Icons.Default.Refresh,
@@ -329,55 +289,74 @@ internal fun FoldersDestination(
         Text(
             "${folderTracks.size} songs",
             color = muted,
-            style = MaterialTheme.typography.labelMedium
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(bottom = 2.dp)
         )
 
         folderTracks.forEach { track ->
             val displayArtist = track.artist.ifBlank { "Unknown artist" }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onPlay(track, folderTracks) }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.MusicNote,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        track.title,
-                        color = foreground,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                    )
-                    Text(
-                        displayArtist,
-                        color = muted,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                    )
-                }
-                if (selectedTrack?.let { it.uri == track.uri && it.cueStartMs == null && it.playlistName == null } == true) {
-                    Icon(
-                        Icons.Default.GraphicEq,
-                        "Playing",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            HorizontalDivider(color = muted.copy(alpha = .2f))
+            TrackTextRow(
+                title = track.title,
+                subtitle = displayArtist,
+                foreground = foreground,
+                muted = muted,
+                playing = selectedTrack?.let {
+                    it.uri == track.uri && it.cueStartMs == null && it.playlistName == null
+                } == true,
+                emphasizePlayingTitle = true,
+                onClick = { onPlay(track, folderTracks) }
+            )
         }
 
         if (folderTracks.isEmpty()) {
             Text(
                 "No songs indexed in this folder. Use Refresh to update the library.",
-                color = muted
+                color = muted,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TrackTextRow(
+    title: String,
+    subtitle: String,
+    foreground: Color,
+    muted: Color,
+    playing: Boolean,
+    emphasizePlayingTitle: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(
+                title,
+                color = if (playing && emphasizePlayingTitle) MaterialTheme.colorScheme.primary else foreground,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+            )
+            Text(
+                subtitle,
+                color = muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+            )
+        }
+        if (playing) {
+            Icon(
+                Icons.Default.GraphicEq,
+                "Playing",
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }
