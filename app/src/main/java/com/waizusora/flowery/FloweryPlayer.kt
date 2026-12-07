@@ -610,23 +610,28 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 Thread.currentThread().interrupt()
             } catch (error: Throwable) {
                 sessionFailed = true
-                val streamPumpStatus = if (handle != 0L) {
+                // USB Direct owns its own libusb isochronous workers; it never registers
+                // an AAudio Rust stream-pump worker. Querying that registry for a USB
+                // failure always returns the misleading "worker unavailable" sentinel.
+                val streamPumpDiagnosticsApplicable = handle != 0L && !usbRouteActive
+                val streamPumpStatus = if (streamPumpDiagnosticsApplicable) {
                     runCatching { NativeAudio.nativeGetStreamPumpStatus(handle) }
                         .getOrDefault(Int.MIN_VALUE)
                 } else {
                     Int.MIN_VALUE
                 }
-                val streamPumpError = if (handle != 0L) {
-                    runCatching { NativeAudio.nativeGetStreamPumpError(handle) }
+                val streamPumpError = when {
+                    handle == 0L -> "No active decoder handle"
+                    usbRouteActive -> "not_applicable_for_usb_direct"
+                    else -> runCatching { NativeAudio.nativeGetStreamPumpError(handle) }
                         .getOrElse { "Unable to read stream-pump error: ${it.message}" }
-                } else {
-                    "No active decoder handle"
                 }
+                val failureBackend = if (usbRouteActive) "USB_DIRECT" else "AAUDIO"
                 Log.e(
                     "FloweryDiagnostics",
-                    "PLAYBACK_ENGINE_FAILURE generation=$generation decoderHandle=$handle " +
-                        "sessionHandle=$sessionHandle streamPumpStatus=$streamPumpStatus " +
-                        "streamPumpError=${streamPumpError.replace('\n', ' ')}",
+                    "PLAYBACK_ENGINE_FAILURE generation=$generation backend=$failureBackend " +
+                        "decoderHandle=$handle sessionHandle=$sessionHandle " +
+                        "streamPumpStatus=$streamPumpStatus streamPumpError=${streamPumpError.replace('\n', ' ')}",
                     error
                 )
                 if (!stopped.get()) onState("Playback error: ${error.message ?: error.javaClass.simpleName}")
