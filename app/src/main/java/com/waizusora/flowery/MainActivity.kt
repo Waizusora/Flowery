@@ -216,6 +216,7 @@ class MainActivity : ComponentActivity() {
     }
     private val folders = mutableStateListOf<LibraryFolder>()
     private val tracks = mutableStateListOf<AudioTrackItem>()
+    private val libraryIndexStore by lazy { LibraryIndexStore(this) }
     private var status by mutableStateOf("Choose a music folder to begin")
     private var libraryScanActive by mutableStateOf(false)
     private var libraryScanStatus by mutableStateOf("No library scan has been run")
