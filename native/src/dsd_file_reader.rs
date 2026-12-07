@@ -222,7 +222,7 @@ mod tests {
 
         match reader.next_chunk().unwrap().unwrap() {
             DsdChunk::Raw(bytes) => assert_eq!(bytes, &[0x69, 0x3c, 0x96, 0xc3]),
-            DsdChunk::DstFrame(_) => panic!("plain DSF must not produce DST frames"),
+            DsdChunk::DstFrame { .. } => panic!("plain DSF must not produce DST frames"),
         }
         assert!(reader.next_chunk().unwrap().is_none());
     }
@@ -240,7 +240,7 @@ mod tests {
 
         match reader.next_chunk().unwrap().unwrap() {
             DsdChunk::Raw(bytes) => assert_eq!(bytes, &[0x69, 0x3c, 0x96, 0xc3]),
-            DsdChunk::DstFrame(_) => panic!("plain DFF must not produce DST frames"),
+            DsdChunk::DstFrame { .. } => panic!("plain DFF must not produce DST frames"),
         }
         assert!(reader.next_chunk().unwrap().is_none());
     }
@@ -259,6 +259,73 @@ mod tests {
         match reader.next_chunk().unwrap().unwrap() {
             DsdChunk::DstFrame { frame, crc } => { assert_eq!(frame, &[0x00, 0x11, 0x22, 0x33]); assert_eq!(crc, Some([0; 4])); },
             DsdChunk::Raw(_) => panic!("DST frame must not be exposed as raw DSD"),
+        }
+        assert!(reader.next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn verifies_valid_dstc_against_the_decoded_interleaved_dsd_frame() {
+        let raw = vec![0x69; 9_408];
+        let crc = crate::dst_crc::calculate(&raw).to_be_bytes();
+        let mut encoded = Vec::with_capacity(raw.len() + 1);
+        encoded.push(0x00);
+        encoded.extend_from_slice(&raw);
+
+        let file = build_dff(b"DST ", &build_dst_data(&encoded, Some(crc)), 2);
+        let mut reader = DsdFileReader::new(file.as_slice()).unwrap();
+        let mut decoder = crate::dst_decoder::DstFrameDecoder::new(2_822_400, 2).unwrap();
+
+        match reader.next_chunk().unwrap().unwrap() {
+            DsdChunk::DstFrame { frame, crc: Some(crc) } => {
+                let mut decoded = Vec::new();
+                decoder.decode_frame(frame, &mut decoded).unwrap();
+                assert_eq!(decoded, raw);
+                assert_eq!(crate::dst_crc::verify(&decoded, &crc), Ok(()));
+            }
+            other => panic!("expected DSTF paired with DSTC, got {other:?}"),
+        }
+        assert!(reader.next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn rejects_corrupted_dstc_after_decoding_the_matching_frame() {
+        let raw = vec![0x69; 9_408];
+        let mut crc = crate::dst_crc::calculate(&raw).to_be_bytes();
+        crc[2] ^= 0x40;
+        let mut encoded = Vec::with_capacity(raw.len() + 1);
+        encoded.push(0x00);
+        encoded.extend_from_slice(&raw);
+
+        let file = build_dff(b"DST ", &build_dst_data(&encoded, Some(crc)), 2);
+        let mut reader = DsdFileReader::new(file.as_slice()).unwrap();
+        let mut decoder = crate::dst_decoder::DstFrameDecoder::new(2_822_400, 2).unwrap();
+
+        match reader.next_chunk().unwrap().unwrap() {
+            DsdChunk::DstFrame { frame, crc: Some(crc) } => {
+                let mut decoded = Vec::new();
+                decoder.decode_frame(frame, &mut decoded).unwrap();
+                assert!(crate::dst_crc::verify(&decoded, &crc).is_err());
+            }
+            other => panic!("expected DSTF paired with corrupted DSTC, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_dff_where_optional_dstc_is_absent_for_every_frame() {
+        let raw = vec![0x69; 9_408];
+        let mut encoded = Vec::with_capacity(raw.len() + 1);
+        encoded.push(0x00);
+        encoded.extend_from_slice(&raw);
+
+        let file = build_dff(b"DST ", &build_dst_data(&encoded, None), 2);
+        let mut reader = DsdFileReader::new(file.as_slice()).unwrap();
+
+        match reader.next_chunk().unwrap().unwrap() {
+            DsdChunk::DstFrame { frame, crc } => {
+                assert_eq!(frame, encoded);
+                assert_eq!(crc, None);
+            }
+            other => panic!("expected DSTF without optional DSTC, got {other:?}"),
         }
         assert!(reader.next_chunk().unwrap().is_none());
     }
