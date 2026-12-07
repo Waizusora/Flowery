@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn dsd_conversion_is_independent_of_input_chunk_boundaries() {
-        let input: Vec<u8> = (0..2 * 8192)
+        let input: Vec<u8> = (0usize..2 * 8192)
             .map(|index| (index.wrapping_mul(37).wrapping_add(13) & 0xff) as u8)
             .collect();
 
@@ -208,6 +208,23 @@ mod tests {
 
         assert_eq!(chunked_output, whole_output);
         assert_eq!(whole_output.len(), 4096);
+    }
+
+    #[test]
+    fn converter_reset_restarts_filter_and_dither_state() {
+        let input = vec![0x69; 2 * 4096];
+        let mut converter = DsdPcmConverter::new(2_822_400, 2, 96_000, 24, 0x55aa).unwrap();
+
+        let mut first = Vec::new();
+        converter.process_interleaved(&input, &mut first).unwrap();
+        converter.finish(&mut first);
+
+        converter.reset().unwrap();
+        let mut second = Vec::new();
+        converter.process_interleaved(&input, &mut second).unwrap();
+        converter.finish(&mut second);
+
+        assert_eq!(second, first);
     }
 
     #[test]
