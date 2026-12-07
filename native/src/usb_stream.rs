@@ -1606,6 +1606,15 @@ fn run_worker(
         let drained = crate::usb_isochronous::pause_is_drained(paused_now, audio_pending);
         pause_drained.store(drained, Ordering::Release);
         if drained && generation_before == generation_after {
+            // Exclude the intentional pause interval from callback-to-resubmit
+            // and submit-gap latency metrics. All audio callbacks have drained,
+            // so their completion timestamps cannot be used for a later resume.
+            if pause_ack_generation.load(Ordering::Acquire) != generation_after {
+                last_submit_at = None;
+                for slot in &mut slots {
+                    slot.completion_at_us = None;
+                }
+            }
             pause_ack_generation.store(generation_after, Ordering::Release);
         }
         let feedback_pending = feedback_slot.as_ref().map(|slot| slot.submitted).unwrap_or(false);
