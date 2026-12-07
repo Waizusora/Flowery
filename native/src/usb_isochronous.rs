@@ -174,6 +174,17 @@ pub enum PcmUnderrunRecovery {
     Rebuffering,
 }
 
+/// Recovery transitions are meaningful only while playback is active.
+/// Intentional shutdown and terminal stream failures must not be classified as
+/// PCM underruns or trigger a resume rebuffer cycle.
+pub fn recovery_transition_allowed(
+    cancelling: bool,
+    stop_requested: bool,
+    stream_failed: bool,
+) -> bool {
+    !cancelling && !stop_requested && !stream_failed
+}
+
 /// Detect a dry playback ring only after at least one transfer has
 /// completed. This avoids treating an unprimed startup ring as an underrun,
 /// while allowing short initial bursts to enter recovery immediately.
@@ -1305,6 +1316,28 @@ mod tests {
         assert!(!should_begin_pcm_underrun_recovery(1, 1, false, false));
         assert!(!should_begin_pcm_underrun_recovery(0, 1, true, false));
         assert!(!should_begin_pcm_underrun_recovery(0, 1, false, true));
+    }
+
+    #[test]
+    fn intentional_shutdown_with_nearly_empty_ring_does_not_enter_recovery() {
+        // The physical Next/Previous trace reached an empty transfer ring while
+        // the old stream was being stopped. That is intentional teardown, not
+        // an underrun requiring a PCM prebuffer cycle.
+        let dry_ring = should_begin_pcm_underrun_recovery(0, 1, false, false);
+        assert!(dry_ring);
+        assert!(recovery_transition_allowed(false, false, false));
+        assert!(!recovery_transition_allowed(true, false, false));
+        assert!(!recovery_transition_allowed(false, true, false));
+        assert!(!recovery_transition_allowed(false, false, true));
+
+        let drained_pause_resume = should_begin_resume_rebuffering(0, 60_905, false, false, true);
+        assert!(drained_pause_resume);
+        assert!(!(
+            recovery_transition_allowed(true, false, false) && drained_pause_resume
+        ));
+        assert!(!(
+            recovery_transition_allowed(false, true, false) && drained_pause_resume
+        ));
     }
 
     #[test]
