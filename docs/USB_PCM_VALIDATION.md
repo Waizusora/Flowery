@@ -390,9 +390,9 @@ The current software baseline on branch `try` is commit
 `46608756783` completed successfully: native unit tests, Kotlin/JNI contract
 validation, Android native target compilation, Android unit tests, and debug /
 release APK builds all passed. This result does not substitute for physical
-UAC1/UAC2 DAC testing or USB payload capture. SuperSpeed remains unsupported
-until endpoint companion descriptor handling and service-interval payload
-validation are implemented.
+UAC1/UAC2 DAC testing or USB payload capture. At this Stage 35 baseline,
+SuperSpeed companion handling had not yet been implemented; Stage 37 below
+records the subsequent implementation and its current hardware-validation limits.
 
 
 ## Stage 36 malformed descriptor regression
