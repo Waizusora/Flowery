@@ -15,6 +15,7 @@ mod playback_policy;
 mod usb_audio;
 mod output_compatibility;
 mod high_quality_resampler;
+#[allow(dead_code)]
 mod dsd_file_reader;
 #[cfg(test)]
 mod dsd_engine;
