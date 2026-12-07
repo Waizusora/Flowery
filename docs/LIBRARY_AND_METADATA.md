@@ -6,6 +6,26 @@ Flowery uses the Android Storage Access Framework (SAF), not MediaStore. Users s
 
 Rust owns audio classification, same-directory sidecar matching, playlist parsing and association, root-confined path resolution, virtual-track construction, CUE time-range calculation, and catalog deduplication. Kotlin traverses SAF trees, reads playlist text using the selected charset, and maps Rust catalog URI values back to Android `Uri` models. Rust parses CUE/M3U/M3U8/PLS entries, resolves paths within the selected root, and builds virtual playlist tracks; recognizing an extension is only a discovery filter and does not guarantee that Symphonia can decode the file.
 
+
+## Local library index
+
+After a successful scan or refresh, Flowery writes a durable index to app-private
+storage (`files/library_index.json`). The index stores document URI, title,
+artist, album, duration, optional cover cache path, size, and last-modified time
+for change detection.
+
+The Folders UI reads this in-memory index only. It does not call
+`DocumentFile.listFiles()` when opening a folder. SAF is used to:
+
+1. Build or refresh the index (full scan / folder refresh)
+2. Open a document for playback
+3. Read or write tags and sidecar lyrics
+
+On refresh, tracks whose size and last-modified time are unchanged reuse the
+previous index metadata so Flowery does not reopen every file through SAF.
+Legacy `SharedPreferences` `scanned_tracks` values are migrated once into the
+file index and then removed.
+
 ## Audio tag editor and album artwork
 
 The tag editor can add, replace, or remove embedded album artwork. ADD opens Android's Storage Access Framework document picker and accepts image files; the image is validated before it is passed to Lofty. Remove clears the embedded album-cover picture when the tag changes are saved. Picture types that the format distinguishes (such as ID3v2 back covers) are preserved; formats such as MP4 use a generic picture type, so their existing generic cover is replaced.

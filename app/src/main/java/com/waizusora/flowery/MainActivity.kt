@@ -699,7 +699,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             try {
                 require(roots.isNotEmpty()) { "No enabled library folders" }
-                val found = LibraryScanner(this).scan(roots)
+                val found = LibraryScanner(this).scan(roots, previousIndex = tracks.toList())
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(found)
@@ -717,7 +717,7 @@ class MainActivity : ComponentActivity() {
         val (generation, startedAt) = run
         io.execute {
             try {
-                val refreshed = LibraryScanner(this).scan(listOf(folder))
+                val refreshed = LibraryScanner(this).scan(listOf(folder), previousIndex = tracks.toList())
                 runOnUiThread {
                     tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
                     tracks.addAll(refreshed)
@@ -731,50 +731,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun persistScannedTracks() {
-        val array = JSONArray()
-        tracks.forEach { track ->
-            array.put(JSONObject().apply {
-                put("uri", track.uri.toString())
-                put("title", track.title)
-                put("artist", track.artist)
-                put("folder", track.folder)
-                put("mimeType", track.mimeType ?: JSONObject.NULL)
-                put("lyricsUri", track.sidecarLyricsUri?.toString() ?: JSONObject.NULL)
-                put("cueStartMs", track.cueStartMs ?: JSONObject.NULL)
-                put("cueEndMs", track.cueEndMs ?: JSONObject.NULL)
-                put("cuePlaylist", track.cuePlaylist ?: JSONObject.NULL)
-                put("playlistName", track.playlistName ?: JSONObject.NULL)
-                put("playlistOrder", track.playlistOrder ?: JSONObject.NULL)
-            })
-        }
-        getSharedPreferences("library", MODE_PRIVATE).edit()
-            .putString("scanned_tracks", array.toString())
-            .putLong("last_scan_time", System.currentTimeMillis())
-            .apply()
+        libraryIndexStore.save(tracks.toList())
     }
 
     private fun restoreScannedTracks() {
-        val stored = getSharedPreferences("library", MODE_PRIVATE).getString("scanned_tracks", null) ?: return
         runCatching {
-            val array = JSONArray(stored)
-            for (index in 0 until array.length()) {
-                val item = array.getJSONObject(index)
-                val uri = Uri.parse(item.getString("uri"))
-                val lyrics = item.optString("lyricsUri").takeIf { it.isNotBlank() && it != "null" }?.let(Uri::parse)
-                tracks += AudioTrackItem(
-                    uri = uri,
-                    title = item.optString("title"),
-                    artist = item.optString("artist"),
-                    folder = item.optString("folder"),
-                    mimeType = item.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
-                    sidecarLyricsUri = lyrics,
-                    cueStartMs = if (item.has("cueStartMs") && !item.isNull("cueStartMs")) item.optLong("cueStartMs") else null,
-                    cueEndMs = if (item.has("cueEndMs") && !item.isNull("cueEndMs")) item.optLong("cueEndMs") else null,
-                    cuePlaylist = item.optString("cuePlaylist").takeIf { it.isNotBlank() && it != "null" },
-                    playlistName = item.optString("playlistName").takeIf { it.isNotBlank() && it != "null" },
-                    playlistOrder = if (item.has("playlistOrder") && !item.isNull("playlistOrder")) item.optInt("playlistOrder") else null
-                )
-            }
+            val restored = libraryIndexStore.load()
+            tracks.clear()
+            tracks.addAll(restored)
             status = if (tracks.isEmpty()) "Choose a music folder to begin"
                 else "Library restored · ${tracks.size} indexed audio files"
         }.onFailure {
@@ -907,6 +871,7 @@ class MainActivity : ComponentActivity() {
             left.playlistOrder == right.playlistOrder
 
     private fun resolveTrackDurationMs(track: AudioTrackItem, tag: AudioTag?): Long {
+        track.durationMs?.takeIf { it > 0L }?.let { return it }
         val sourceDuration = tag?.durationMs?.takeIf { it > 0L } ?: runCatching {
             val retriever = MediaMetadataRetriever()
             try {
