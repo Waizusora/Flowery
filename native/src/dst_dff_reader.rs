@@ -16,7 +16,6 @@ pub(super) struct DstDffReader<R: Read> {
     remaining: u64,
     frames_remaining: u32,
     max_frame: u64,
-    crc_mode: Option<bool>,
     lookahead: Option<ChunkHeader>,
     frame: Vec<u8>,
     crc: Option<[u8; 4]>,
@@ -45,7 +44,6 @@ impl<R: Read> DstDffReader<R> {
                 .checked_mul(2)
                 .and_then(|size| size.checked_add(64))
                 .ok_or_else(|| "DST maximum frame size overflow".to_string())?,
-            crc_mode: None,
             lookahead: None,
             frame: Vec::new(),
             crc: None,
@@ -61,7 +59,7 @@ impl<R: Read> DstDffReader<R> {
     }
 
     /// Reads one DSTF and its immediately following optional DSTC.
-    /// CRC presence must be consistent throughout a stream once established.
+    /// CRC presence is optional independently for each frame, as specified by DSDIFF.
     pub(super) fn next_frame(&mut self) -> Result<bool, String> {
         self.crc = None;
 
@@ -96,18 +94,10 @@ impl<R: Read> DstDffReader<R> {
                 if next.size != 4 {
                     return Err(format!("DSTC must contain exactly four bytes, got {}", next.size));
                 }
-                if self.crc_mode == Some(false) {
-                    return Err("DSTC appeared after a prior frame without CRC".to_string());
-                }
                 let mut crc = [0u8; 4];
                 Self::read_chunk_body(&mut self.reader, next.size, &mut crc)?;
                 self.crc = Some(crc);
-                self.crc_mode = Some(true);
             } else if &next.id == b"DSTF" {
-                if self.crc_mode == Some(true) {
-                    return Err("DSTC is missing after a frame in a CRC-enabled stream".to_string());
-                }
-                self.crc_mode = Some(false);
                 self.lookahead = Some(next);
             } else {
                 return Err(format!(
@@ -115,10 +105,6 @@ impl<R: Read> DstDffReader<R> {
                     next.id
                 ));
             }
-        } else if self.crc_mode == Some(true) {
-            return Err("DSTC is missing after the final frame in a CRC-enabled stream".to_string());
-        } else {
-            self.crc_mode.get_or_insert(false);
         }
 
         self.frames_remaining -= 1;
@@ -226,27 +212,22 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_crc_after_crc_mode_has_been_established() {
+    fn allows_crc_to_be_absent_on_individual_frames() {
         let mut data = Vec::new();
         chunk(&mut data, b"DSTF", &[0x00, 0x11]);
         chunk(&mut data, b"DSTC", &[1, 2, 3, 4]);
         chunk(&mut data, b"DSTF", &[0x00, 0x22]);
+        chunk(&mut data, b"DSTF", &[0x00, 0x33]);
+        chunk(&mut data, b"DSTC", &[5, 6, 7, 8]);
 
-        let mut reader = reader(&data, 2);
+        let mut reader = reader(&data, 3);
         assert!(reader.next_frame().unwrap());
-        assert!(reader.next_frame().is_err());
-    }
-
-    #[test]
-    fn rejects_crc_that_appears_only_after_a_frame_without_crc() {
-        let mut data = Vec::new();
-        chunk(&mut data, b"DSTF", &[0x00, 0x11]);
-        chunk(&mut data, b"DSTF", &[0x00, 0x22]);
-        chunk(&mut data, b"DSTC", &[1, 2, 3, 4]);
-
-        let mut reader = reader(&data, 2);
+        assert_eq!(reader.crc(), Some([1, 2, 3, 4]));
         assert!(reader.next_frame().unwrap());
-        assert!(reader.next_frame().is_err());
+        assert_eq!(reader.crc(), None);
+        assert!(reader.next_frame().unwrap());
+        assert_eq!(reader.crc(), Some([5, 6, 7, 8]));
+        assert!(!reader.next_frame().unwrap());
     }
 
     #[test]
