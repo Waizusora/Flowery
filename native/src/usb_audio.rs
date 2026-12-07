@@ -39,6 +39,10 @@ pub struct UsbAudioFormat {
     pub feedback_endpoint_address: Option<u8>,
     pub feedback_max_packet_size: Option<u16>,
     pub feedback_interval: Option<u8>,
+    /// SuperSpeed isochronous Endpoint Companion bMaxBurst (0..=15).
+    pub ss_max_burst: Option<u8>,
+    /// SuperSpeed isochronous Endpoint Companion Mult (0..=2).
+    pub ss_mult: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -79,7 +83,9 @@ struct Alternate {
     uac3_cluster_descriptor_id: Option<u16>,
     /// SuperSpeed Endpoint Companion wBytesPerInterval for the data OUT endpoint.
     ss_bytes_per_interval: Option<u16>,
-    /// True after a data OUT endpoint until the companion is consumed or skipped.
+    ss_max_burst: Option<u8>,
+    ss_mult: Option<u8>,
+    /// True after a data OUT endpoint until its companion is consumed or skipped.
     awaiting_ss_companion: bool,
     invalid_format_descriptor: bool,
 }
@@ -179,6 +185,42 @@ fn scan_uac3_cluster_headers(bytes: &[u8], output: &mut UsbAudioParseResult) {
     }
 }
 
+/// Validate a SuperSpeed isochronous Endpoint Companion descriptor for a data endpoint.
+/// USB 3.2 §9.6.7: Mult is 0..=2, reserved/SSP bits are rejected, and
+/// wBytesPerInterval cannot exceed (bMaxBurst + 1) * (Mult + 1) * wMaxPacketSize.
+fn parse_ss_isochronous_companion(
+    endpoint_max_packet_size: u16,
+    descriptor: &[u8],
+) -> Result<(u8, u8, u16), &'static str> {
+    if descriptor.len() != 6 || descriptor[0] != 6 || descriptor[1] != 0x30 {
+        return Err("SuperSpeed isochronous Endpoint Companion must be exactly 6 bytes");
+    }
+    let max_burst = descriptor[2];
+    let attributes = descriptor[3];
+    let mult = attributes & 0x03;
+    let bytes_per_interval = u16::from_le_bytes([descriptor[4], descriptor[5]]);
+    if max_burst > 15 {
+        return Err("SuperSpeed isochronous bMaxBurst exceeds 15");
+    }
+    if attributes & 0xfc != 0 || mult > 2 {
+        return Err("SuperSpeed isochronous bmAttributes contains reserved or unsupported SSP bits");
+    }
+    if max_burst == 0 && mult != 0 {
+        return Err("SuperSpeed isochronous Mult must be zero when bMaxBurst is zero");
+    }
+    if bytes_per_interval == 0 {
+        return Err("SuperSpeed isochronous wBytesPerInterval must be non-zero");
+    }
+    let maximum = u32::from(endpoint_max_packet_size)
+        .checked_mul(u32::from(max_burst) + 1)
+        .and_then(|value| value.checked_mul(u32::from(mult) + 1))
+        .ok_or("SuperSpeed isochronous companion capacity overflow")?;
+    if u32::from(bytes_per_interval) > maximum {
+        return Err("SuperSpeed isochronous wBytesPerInterval exceeds companion capacity");
+    }
+    Ok((max_burst, mult, bytes_per_interval))
+}
+
 /// Parse a USB configuration descriptor blob returned by UsbDeviceConnection.getRawDescriptors().
 /// Malformed/truncated descriptors stop parsing safely and are reported as warnings.
 pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
@@ -257,6 +299,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     feedback_endpoint_address: associated_feedback.map(|(address, _, _)| *address),
                     feedback_max_packet_size: associated_feedback.map(|(_, packet, _)| *packet),
                     feedback_interval: associated_feedback.map(|(_, _, interval)| *interval),
+                    ss_max_burst: a.ss_max_burst,
+                    ss_mult: a.ss_mult,
                 });
             }
         }
@@ -569,6 +613,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             // immediately follow the endpoint they describe.
                             a.awaiting_ss_companion = true;
                             a.ss_bytes_per_interval = None;
+                            a.ss_max_burst = None;
+                            a.ss_mult = None;
                             }
                         } else {
                             if is_input || (!is_input && usage == 0) {
@@ -584,19 +630,23 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
             // USB_DT_SS_ENDPOINT_COMPANION (0x30): SuperSpeed burst budget.
             0x30 => {
                 if let Some(a) = current.as_mut() {
-                    if a.awaiting_ss_companion && a.subclass == 0x02 && length >= 6 {
-                        let max_burst = d[2];
-                        let bytes_per_interval = u16::from_le_bytes([d[4], d[5]]);
-                        if bytes_per_interval == 0 {
-                            result.warnings.push(format!(
-                                "SuperSpeed endpoint companion at byte {offset} advertises zero bytes per interval"
-                            ));
-                        } else {
-                            a.ss_bytes_per_interval = Some(bytes_per_interval);
-                            result.warnings.push(format!(
-                                "SuperSpeed endpoint companion interface {} alternate {} maxBurst={} bytesPerInterval={}",
-                                a.interface_number, a.alternate_setting, max_burst, bytes_per_interval
-                            ));
+                    if a.awaiting_ss_companion && a.subclass == 0x02 {
+                        match parse_ss_isochronous_companion(a.max_packet_size.unwrap_or(0), d) {
+                            Ok((max_burst, mult, bytes_per_interval)) => {
+                                a.ss_max_burst = Some(max_burst);
+                                a.ss_mult = Some(mult);
+                                a.ss_bytes_per_interval = Some(bytes_per_interval);
+                                result.warnings.push(format!(
+                                    "SuperSpeed endpoint companion interface {} alternate {} maxBurst={} mult={} bytesPerInterval={}",
+                                    a.interface_number, a.alternate_setting, max_burst, mult, bytes_per_interval
+                                ));
+                            }
+                            Err(reason) => {
+                                a.invalid_endpoint_layout = true;
+                                result.warnings.push(format!(
+                                    "Invalid SuperSpeed endpoint companion at byte {offset}: {reason}"
+                                ));
+                            }
                         }
                     }
                     a.awaiting_ss_companion = false;
@@ -1235,13 +1285,52 @@ mod tests {
             16, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, // AS_GENERAL PCM
             6, 0x24, 0x02, 1, 3, 24, // Type I 24-bit in 3-byte subslot
             7, 5, 0x01, 0x05, 0x00, 0x04, 1, // isoc OUT async, wMaxPacketSize=1024
-            6, 0x30, 0x00, 0x00, 0x00, 0x0c, // companion: burst 0, 3072 bytes/interval
+            6, 0x30, 0x02, 0x00, 0x00, 0x0c, // companion: 3 packets/burst, 3072 bytes/interval
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
         assert_eq!(parsed.formats[0].max_packet_size, Some(0x0c00)); // 3072
     }
 
+
+    #[test]
+    fn rejects_invalid_super_speed_isochronous_companion_fields() {
+        let cases: [(&str, Vec<u8>); 6] = [
+            ("bMaxBurst", vec![6, 0x30, 16, 0, 0, 0x0c]),
+            ("reserved Mult", vec![6, 0x30, 2, 3, 0, 0x0c]),
+            ("reserved attributes", vec![6, 0x30, 2, 4, 0, 0x0c]),
+            ("SSP companion", vec![6, 0x30, 2, 0x80, 0, 0x0c]),
+            ("zero interval", vec![6, 0x30, 2, 0, 0, 0]),
+            ("over capacity", vec![6, 0x30, 2, 0, 1, 0x0c]),
+        ];
+        for (field, companion) in cases {
+            let mut descriptors = vec![
+                9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+                16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+                6, 0x24, 2, 1, 3, 24,
+                7, 5, 0x01, 0x05, 0x00, 0x04, 1,
+            ];
+            descriptors.extend_from_slice(&companion);
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty(), "accepted invalid {field}: {:?}", parsed.warnings);
+            assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid SuperSpeed endpoint companion")), "missing {field} warning: {:?}", parsed.warnings);
+        }
+    }
+
+    #[test]
+    fn rejects_non_six_byte_super_speed_isochronous_companion() {
+        for companion in [vec![5, 0x30, 0, 0, 0], vec![7, 0x30, 0, 0, 0, 4, 0]] {
+            let mut descriptors = vec![
+                9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+                16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+                6, 0x24, 2, 1, 3, 24,
+                7, 5, 0x01, 0x05, 0x00, 0x04, 1,
+            ];
+            descriptors.extend_from_slice(&companion);
+            let parsed = parse_configuration_descriptors(&descriptors);
+            assert!(parsed.formats.is_empty(), "accepted malformed companion length: {:?}", parsed.warnings);
+        }
+    }
 
     #[test]
     fn parses_uac3_as_general_with_cluster_channels() {
