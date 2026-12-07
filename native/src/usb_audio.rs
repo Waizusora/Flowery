@@ -1293,8 +1293,23 @@ mod tests {
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
         assert_eq!(parsed.formats[0].max_packet_size, Some(0x0c00)); // 3072
+        assert_eq!(parsed.formats[0].ss_max_burst, Some(2));
+        assert_eq!(parsed.formats[0].ss_mult, Some(0));
     }
 
+    #[test]
+    fn rejects_super_speed_endpoint_packet_size_above_1024_bytes() {
+        let descriptors = [
+            9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 3, 24,
+            7, 5, 0x01, 0x05, 0x00, 0x08, 1, // 2048-byte SS wMaxPacketSize is invalid
+            6, 0x30, 0x02, 0x00, 0x00, 0x0c,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty(), "accepted oversized SuperSpeed endpoint: {:?}", parsed.warnings);
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid SuperSpeed endpoint companion")));
+    }
 
     #[test]
     fn rejects_invalid_super_speed_isochronous_companion_fields() {
