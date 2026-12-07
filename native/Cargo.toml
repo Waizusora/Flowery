@@ -21,3 +21,4 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2"
 yaml_serde = "0.10"
 dsd-pcm = "=0.1.0"
+dsd-file = "=0.1.0"
