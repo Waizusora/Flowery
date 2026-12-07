@@ -21,6 +21,8 @@ mod dsd_file_reader;
 mod dst_decoder;
 #[allow(dead_code)]
 mod dst_crc;
+#[allow(dead_code)]
+mod dst_dff_reader;
 #[cfg(test)]
 mod dsd_engine;
 mod replay_gain;
