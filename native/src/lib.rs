@@ -19,6 +19,8 @@ mod high_quality_resampler;
 mod dsd_file_reader;
 #[allow(dead_code)]
 mod dst_decoder;
+#[allow(dead_code)]
+mod dst_crc;
 #[cfg(test)]
 mod dsd_engine;
 mod replay_gain;
