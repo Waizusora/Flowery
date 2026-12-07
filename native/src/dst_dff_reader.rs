@@ -87,7 +87,7 @@ impl<R: Read> DstDffReader<R> {
         }
         let frame_len = usize::try_from(header.size).map_err(|_| "DSTF frame does not fit address space".to_string())?;
         self.frame.resize(frame_len, 0);
-        self.read_chunk_body(header.size, &mut self.frame)?;
+        Self::read_chunk_body(&mut self.reader, header.size, &mut self.frame)?;
 
         // A CRC, when present, must be the very next chunk after its DSTF.
         if self.remaining > 0 {
@@ -100,7 +100,7 @@ impl<R: Read> DstDffReader<R> {
                     return Err("DSTC appeared after a prior frame without CRC".to_string());
                 }
                 let mut crc = [0u8; 4];
-                self.read_chunk_body(next.size, &mut crc)?;
+                Self::read_chunk_body(&mut self.reader, next.size, &mut crc)?;
                 self.crc = Some(crc);
                 self.crc_mode = Some(true);
             } else if &next.id == b"DSTF" {
@@ -156,19 +156,19 @@ impl<R: Read> DstDffReader<R> {
     }
 
     fn read_chunk_body(
-        &mut self,
+        reader: &mut R,
         size: u64,
         output: &mut [u8],
     ) -> Result<(), String> {
         if usize::try_from(size).ok() != Some(output.len()) {
             return Err("DFF chunk buffer length mismatch".to_string());
         }
-        self.reader
+        reader
             .read_exact(output)
             .map_err(|error| format!("Truncated DFF chunk body: {error}"))?;
         if size % 2 == 1 {
             let mut pad = [0u8; 1];
-            self.reader
+            reader
                 .read_exact(&mut pad)
                 .map_err(|error| format!("Missing DFF chunk padding byte: {error}"))?;
         }
@@ -281,7 +281,7 @@ mod tests {
         chunk(&mut trailing, b"DSTI", &[0]);
         assert!(reader(&trailing, 1).next_frame().is_err());
 
-        let truncated = b"DSTF\0\0\0\0\0\0\0\0\x02\x00";
+        let truncated = b"DSTF\0\0\0\0\0\0\0\0\x03\x00";
         assert!(reader(truncated, 1).next_frame().is_err());
     }
 }
