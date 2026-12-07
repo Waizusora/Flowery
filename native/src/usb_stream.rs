@@ -1506,7 +1506,12 @@ fn run_worker(
         if resume_generation_changed {
             last_handled_pause_generation = pause_generation;
         }
-        if crate::usb_isochronous::should_begin_resume_rebuffering(
+        let recovery_transition_allowed = crate::usb_isochronous::recovery_transition_allowed(
+            cancelling,
+            stop.load(Ordering::Acquire),
+            status.load(Ordering::Acquire) < 0,
+        );
+        if recovery_transition_allowed && crate::usb_isochronous::should_begin_resume_rebuffering(
             active_before_refill,
             completed_transfers,
             eof,
@@ -1521,7 +1526,7 @@ fn run_worker(
                     recovery_prebuffer_frames
                 ));
             }
-        } else if crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+        } else if recovery_transition_allowed && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
             active_before_refill,
             completed_transfers,
             eof,
