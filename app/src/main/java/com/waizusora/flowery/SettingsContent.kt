@@ -593,11 +593,19 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 ) {
                     Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
-                    Text(libraryScanStatus, color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
-                        style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}",
-                        color = muted, style = MaterialTheme.typography.labelSmall
+                        libraryScanStatus,
+                        color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        if (libraryScanActive) {
+                            "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}"
+                        } else {
+                            "Indexed · ${tracks.size} tracks · ${folders.count { it.enabled }} folders"
+                        },
+                        color = muted,
+                        style = MaterialTheme.typography.labelSmall
                     )
                     if (libraryScanActive) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -606,21 +614,32 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             folders.forEach { folder ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp))
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(folder.name, color = color, fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text("Included in library", color = muted, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            folder.name,
+                            color = color,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1
+                        )
+                        Text(
+                            if (folder.enabled) "Included in library" else "Disabled",
+                            color = muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                     IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
-                        Icon(Icons.Default.Close, "Remove folder from Flowery", tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            "Remove folder from Flowery",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(25.dp)
+                        )
                     }
                 }
-                HorizontalDivider(color = muted.copy(alpha = .16f))
             }
             if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
                 color = muted)
