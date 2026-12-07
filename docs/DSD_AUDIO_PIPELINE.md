@@ -56,10 +56,10 @@ channel count by the decoder; unsupported rates and channel counts are rejected.
   `DSTC` value is interpreted big-endian. A mismatch is an integrity failure.
 - `native/src/dst_dff_reader.rs` takes over the stream after the upstream DFF
   header and `FRTE` validation, pairing each `DSTC` only with the immediately
-  preceding `DSTF`. CRC presence must be consistent across the frame sequence:
-  files with no `DSTC` chunks remain valid, while a missing checksum in a
-  checksum-bearing sequence is rejected. Duplicate, out-of-order, malformed,
-  oversized, truncated, and excess chunks are rejected.
+  preceding `DSTF`. A `DSTC` is optional independently for each frame, so
+  files may contain a mixture of checked and unchecked frames. A present CRC
+  must be exactly four bytes and immediately follow its frame. Duplicate,
+  out-of-order, malformed, oversized, truncated, and excess chunks are rejected.
 - `DsdChunk::DstFrame` now carries the compressed frame and its optional
   four-byte CRC together. After decoding, callers verify the CRC against the
   resulting interleaved DSD bytes using `dst_crc::verify`; CRC is never computed
@@ -98,9 +98,9 @@ validated end to end.
       frames, unsupported segmented frames, and invalid stream configuration.
 - [x] Implement DSDIFF 1.5 DSTC CRC calculation and four-byte verification.
 - [x] Test deterministic CRC, frame corruption, CRC corruption, and malformed CRC lengths.
-- [x] Parse and associate optional DSTC chunks with their immediately preceding
-      DSTF frames; accept consistently absent optional CRCs and reject mixed,
-      malformed, duplicate, out-of-order, truncated, and excess chunks.
+- [x] Parse and associate each optional DSTC chunk with its immediately preceding
+      DSTF frame; accept CRCs omitted on any individual frame and reject malformed,
+      duplicate, out-of-order, truncated, and excess chunks.
 - [x] Test valid and corrupted file-level DSTC values after decoding the matching
       frame, plus files with no optional CRC chunks.
 - [ ] Route DSF/DFF source chunks into Native DSD and DoP USB output.
