@@ -195,6 +195,9 @@ fn parse_ss_isochronous_companion(
     if descriptor.len() != 6 || descriptor[0] != 6 || descriptor[1] != 0x30 {
         return Err("SuperSpeed isochronous Endpoint Companion must be exactly 6 bytes");
     }
+    if endpoint_max_packet_size == 0 || endpoint_max_packet_size > 1_024 {
+        return Err("SuperSpeed isochronous wMaxPacketSize must be between 1 and 1024 bytes");
+    }
     let max_burst = descriptor[2];
     let attributes = descriptor[3];
     let mult = attributes & 0x03;
