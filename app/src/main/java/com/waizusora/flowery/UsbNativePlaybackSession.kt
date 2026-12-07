@@ -969,7 +969,23 @@ internal class UsbNativePlaybackSession private constructor(
                     lastError = opened.exceptionOrNull()
                     continue
                 }
-                Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=${native.busSpeed()} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
+                val busSpeed = native.busSpeed()
+                if ((busSpeed == "super" || busSpeed == "super-plus") &&
+                    (plan.isNull("ss_max_burst") || plan.isNull("ss_mult") ||
+                        !UsbAudioDevicePolicy.hasValidSuperSpeedIsochronousCompanion(
+                            packet,
+                            plan.optInt("ss_max_burst", -1),
+                            plan.optInt("ss_mult", -1)
+                        ))
+                ) {
+                    native.close()
+                    lastError = IllegalStateException(
+                        "SuperSpeed USB Audio requires a valid Endpoint Companion descriptor"
+                    )
+                    Log.w("FloweryUsbNative", "USB_SUPERSPEED_COMPANION_REJECTED device=${device.deviceName} bytesPerInterval=$packet maxBurst=${plan.optInt("ss_max_burst", -1)} mult=${plan.optInt("ss_mult", -1)}")
+                    continue
+                }
+                Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=$busSpeed interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
                 val rateAuthority = compatibilityJson.optString("rate_authority").ifBlank {
                     when {
                         isUac2 -> "provisional_uac2_clock"
