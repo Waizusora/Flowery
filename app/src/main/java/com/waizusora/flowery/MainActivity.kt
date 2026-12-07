@@ -748,6 +748,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun displayTitleFor(track: AudioTrackItem, tag: AudioTag? = null): String =
+        tag?.title?.takeIf { it.isNotBlank() }
+            ?: track.title.takeIf { it.isNotBlank() }
+            ?: "Unknown track"
+
+    private fun displayArtistFor(track: AudioTrackItem, tag: AudioTag? = null): String =
+        tag?.artist?.takeIf { it.isNotBlank() }
+            ?: track.artist.takeIf { it.isNotBlank() }
+            ?: "Unknown artist"
+
+    private fun applyNowPlayingIdentity(track: AudioTrackItem, tag: AudioTag? = null) {
+        nowPlayingTitle = displayTitleFor(track, tag)
+        nowPlayingArtist = displayArtistFor(track, tag)
+    }
+
     private fun persistLastPlayedTrack(track: AudioTrackItem) {
         getSharedPreferences("library", MODE_PRIVATE).edit()
             .putString("last_played_uri", track.uri.toString())
@@ -755,6 +770,8 @@ class MainActivity : ComponentActivity() {
             .putString("last_played_cue_playlist", track.cuePlaylist.orEmpty())
             .putString("last_played_playlist_name", track.playlistName.orEmpty())
             .putInt("last_played_playlist_order", track.playlistOrder ?: -1)
+            .putString("last_played_title", track.title)
+            .putString("last_played_artist", track.artist)
             .apply()
     }
 
@@ -777,6 +794,18 @@ class MainActivity : ComponentActivity() {
     private fun restoreLastPlayedTrack() {
         val track = findLastPlayedTrack() ?: return
         selectedTrack = track
+        // Show indexed identity immediately so Now Playing does not flash defaults
+        // while embedded tags load from SAF in the background.
+        val preferences = getSharedPreferences("library", MODE_PRIVATE)
+        val fallbackTitle = preferences.getString("last_played_title", null).orEmpty()
+        val fallbackArtist = preferences.getString("last_played_artist", null).orEmpty()
+        val seeded = track.copy(
+            title = track.title.ifBlank { fallbackTitle },
+            artist = track.artist.ifBlank { fallbackArtist },
+        )
+        applyNowPlayingIdentity(seeded)
+        playbackDurationMs = track.durationMs?.takeIf { it > 0L } ?: 0L
+        if (!hasPlaybackSession) status = "Ready to resume · $nowPlayingTitle"
         val generation = ++playbackMetadataGeneration
         metadataIo.execute {
             val tag = runCatching { readTag(track) }.getOrNull()
@@ -785,9 +814,7 @@ class MainActivity : ComponentActivity() {
                 if (generation == playbackMetadataGeneration && sameTrackSelection(selectedTrack, track)) {
                     currentTag = tag
                     playbackDurationMs = durationMs
-                    nowPlayingTitle = tag?.title?.takeIf { it.isNotBlank() }
-                        ?: track.title.ifBlank { "Unknown track" }
-                    nowPlayingArtist = tag?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
+                    applyNowPlayingIdentity(seeded, tag)
                     if (!hasPlaybackSession) status = "Ready to resume · $nowPlayingTitle"
                 }
             }
@@ -896,7 +923,7 @@ class MainActivity : ComponentActivity() {
         val queueIndex = playbackTracks.indexOfFirst { sameTrackSelection(it, track) }.coerceAtLeast(0)
         val queueUris = ArrayList(playbackTracks.map { it.uri.toString() })
         val queueTitles = ArrayList(playbackTracks.map { it.title })
-        val queueArtists = ArrayList(playbackTracks.map { if (it.uri == track.uri) "Unknown artist" else "Local music" })
+        val queueArtists = ArrayList(playbackTracks.map { displayArtistFor(it) })
         val queueCueStarts = playbackTracks.map { it.cueStartMs ?: 0L }.toLongArray()
         val queueCueEnds = playbackTracks.map { it.cueEndMs ?: 0L }.toLongArray()
 
@@ -905,13 +932,14 @@ class MainActivity : ComponentActivity() {
         invalidateTagEditorLoad()
         selectedTrack = track
         persistLastPlayedTrack(track)
+        applyNowPlayingIdentity(track)
         hasPlaybackSession = false
         currentTag = null
         infoTag = null
         editingTag = null
         lyrics = emptyList()
         playbackPositionMs = 0L
-        playbackDurationMs = 0L
+        playbackDurationMs = track.durationMs?.takeIf { it > 0L } ?: 0L
         status = "Starting playback · loading metadata in background…"
 
         Log.i("FloweryDiagnostics", "TRACK_SELECTION generation=$generation uri=${track.uri} queueSize=${playbackTracks.size} index=$queueIndex")
@@ -956,10 +984,10 @@ class MainActivity : ComponentActivity() {
                 status = if (tag == null) "Tags unavailable · playback continues" else "Playing · metadata loaded"
                 sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
                     val virtualTitle = track.cuePlaylist != null || track.playlistName != null
-                    putExtra(PlaybackService.EXTRA_TITLE,
-                        if (virtualTitle) track.title else tag?.title?.ifBlank { track.title } ?: track.title)
-                    putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                    putExtra(PlaybackService.EXTRA_TITLE, displayTitleFor(track, tag))
+                    putExtra(PlaybackService.EXTRA_ARTIST, displayArtistFor(track, tag))
                 }
+                applyNowPlayingIdentity(track, tag)
             }
             lyricsIo.execute {
                 val lyricsStartedAt = System.nanoTime()
