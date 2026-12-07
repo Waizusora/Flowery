@@ -151,9 +151,9 @@ all legal High-Speed transaction multipliers, and exact/over-capacity payloads.
 SuperSpeed is not treated as High-Speed. Its isochronous payload budget depends
 on the SuperSpeed Endpoint Companion Descriptor, including
 `wBytesPerInterval`; the USB 2.0 `wMaxPacketSize` calculation alone is
-insufficient. SuperSpeed descriptor parsing and runtime scheduling remain
-unsupported until companion-descriptor parsing and validation are implemented.
-These are host-side arithmetic tests, not physical controller or DAC validation.
+insufficient. SuperSpeed companion-descriptor parsing and runtime admission validation are now
+implemented (Stage 37). This does not by itself establish end-to-end SuperSpeed
+isochronous scheduling or physical controller/DAC behavior.
 
 ## USB packet payload path
 
@@ -377,9 +377,10 @@ size: 3 bytes at Full-Speed and 4 bytes at High-Speed. The runtime validates
 this independently of the playback OUT endpoint's packet capacity and rejects
 mismatched sizes, including High-Speed transaction-multiplier encodings. The
 same pure validator is covered by native unit tests so the Android-only stream
-startup path does not contain an untested duplicate rule. SuperSpeed remains
-rejected until its endpoint companion descriptor and service-interval payload
-rules are implemented.
+startup path does not contain an untested duplicate rule. SuperSpeed playback admission now requires validated endpoint companion
+metadata and a service-interval payload within the runtime's supported bound.
+This companion gate is not a claim that SuperSpeed scheduling or physical DAC
+playback has been validated.
 
 
 ## Stage 35 CI verification
@@ -453,3 +454,33 @@ chunk. Misaligned input and writes after the terminal state remain errors. The
 strict `push` wrapper still reports a full queue as an error for callers that
 cannot wait. Native tests cover the full-queue result and a producer that
 completes only after the consumer releases space.
+
+
+## Stage 37 SuperSpeed isochronous companion validation
+
+For SuperSpeed isochronous playback alternates, the parser now requires the
+six-byte USB SuperSpeed Endpoint Companion Descriptor (descriptor type 0x30).
+It validates the burst and Mult fields, rejects reserved bits and the
+SuperSpeedPlus companion extension (not supported), and requires a non-zero
+`wBytesPerInterval`. The endpoint's `wMaxPacketSize` must be in the legal
+SuperSpeed range. The advertised service-interval payload must not exceed
+`wMaxPacketSize * (bMaxBurst + 1) * (Mult + 1)`; malformed or over-capacity
+companions invalidate the alternate rather than being silently ignored.
+
+Runtime admission repeats the relevant metadata checks after the native
+session reports SuperSpeed or SuperSpeedPlus. Missing or invalid companion
+metadata causes the native session to be closed and playback admission to
+fail closed. The runtime currently caps `wBytesPerInterval` at 48,000 bytes;
+this is an application support limit, not the USB specification's theoretical
+maximum. SuperSpeedPlus companion metadata is not supported.
+
+Regression tests cover descriptor length/type, burst and Mult bounds,
+reserved/unsupported fields, zero and over-capacity interval payloads,
+oversized endpoint packet values, valid companion metadata, and runtime
+admission boundaries.
+
+CI run 47836068090 on branch `try` completed successfully, including native
+tests, Kotlin/JNI validation, Android native compilation, and the Android
+build/test workflow. This verifies the software parser and admission policy.
+No physical SuperSpeed DAC/controller test or USB bus capture has yet been
+performed, so SuperSpeed playback remains hardware-unverified.
