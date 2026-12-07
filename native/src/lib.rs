@@ -6,6 +6,7 @@ mod catalog;
 mod queue;
 mod playback_controller;
 mod playback_session;
+#[cfg(test)]
 mod gapless;
 mod playlists;
 mod pcm_format;
