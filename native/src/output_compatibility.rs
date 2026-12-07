@@ -361,6 +361,8 @@ mod tests {
             feedback_endpoint_address: None,
             feedback_max_packet_size: None,
             feedback_interval: None,
+            ss_max_burst: None,
+            ss_mult: None,
         }
     }
 
