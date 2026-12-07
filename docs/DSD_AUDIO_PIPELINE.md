@@ -51,9 +51,12 @@ channel count by the decoder; unsupported rates and channel counts are rejected.
   specified by the upstream decoder; this behavior is covered by a regression test.
 - Unsupported segmented frames are rejected. Flowery does not silently fall
   back to treating their compressed payload as raw DSD.
-- The current reader/decoder pair does not validate optional DSDIFF DSTC CRC
-  chunks. This remains an explicit integrity limitation; do not report CRC
-  verification as passed or verified.
+- `native/src/dst_crc.rs` implements the DSDIFF 1.5 Appendix A CRC-32
+  bit-serial algorithm over the decoded interleaved DSD frame. The four-byte
+  `DSTC` value is interpreted big-endian. A mismatch is an integrity failure.
+- The CRC verifier is a standalone primitive. The current `dsd-file` streaming
+  reader does not expose the corresponding `DSTC` payload, so automatic
+  per-frame association and verification in the DFF reader remain pending.
 
 The decoder is a tested processing primitive, not yet connected to playback.
 Decoded frames must still be fed into the existing Native DSD, DoP, or
@@ -86,7 +89,11 @@ validated end to end.
 - [x] Add bounded DST frame decoder with exact output sizing and error clearing.
 - [x] Test plain frame decode, short-frame silence padding, malformed/truncated
       frames, unsupported segmented frames, and invalid stream configuration.
-- [ ] Validate optional DSDIFF DSTC CRC chunks (not checked by dsd-dst 0.1.0).
+- [x] Implement DSDIFF 1.5 DSTC CRC calculation and four-byte verification.
+- [x] Test deterministic CRC, frame corruption, CRC corruption, and malformed CRC lengths.
+- [ ] Parse and associate each optional DSTC chunk with its preceding DSTF frame
+      in the streaming DFF reader; reject missing/extra/out-of-order CRC chunks
+      when a file declares CRC usage.
 - [ ] Route DSF/DFF source chunks into Native DSD and DoP USB output.
 - [ ] Route DSD-to-PCM output into USB PCM and AAudio.
 - [ ] Integrate seeking, pause/resume, EOF drain, and route-change lifecycle.
