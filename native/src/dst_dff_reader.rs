@@ -85,6 +85,8 @@ impl<R: Read> DstDffReader<R> {
         if header.size > self.max_frame {
             return Err("DSTF frame exceeds the bounded size for its rate and channel count".to_string());
         }
+        let frame_len = usize::try_from(header.size).map_err(|_| "DSTF frame does not fit address space".to_string())?;
+        self.frame.resize(frame_len, 0);
         self.read_chunk_body(header.size, &mut self.frame)?;
 
         // A CRC, when present, must be the very next chunk after its DSTF.
@@ -156,11 +158,11 @@ impl<R: Read> DstDffReader<R> {
     fn read_chunk_body(
         &mut self,
         size: u64,
-        output: &mut Vec<u8>,
+        output: &mut [u8],
     ) -> Result<(), String> {
-        let length = usize::try_from(size)
-            .map_err(|_| "DFF chunk does not fit address space".to_string())?;
-        output.resize(length, 0);
+        if usize::try_from(size).ok() != Some(output.len()) {
+            return Err("DFF chunk buffer length mismatch".to_string());
+        }
         self.reader
             .read_exact(output)
             .map_err(|error| format!("Truncated DFF chunk body: {error}"))?;
