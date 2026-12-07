@@ -18,56 +18,107 @@ pub(super) enum DsdContainerKind {
 pub(super) enum DsdChunk<'a> {
     /// Uncompressed DSD, interleaved one byte per channel, MSB-first.
     Raw(&'a [u8]),
-    /// A compressed DST frame. This is not valid input to dsd-pcm.
-    DstFrame(&'a [u8]),
+    /// A compressed DST frame and the optional CRC from its immediately following DSTC chunk.
+    DstFrame { frame: &'a [u8], crc: Option<[u8; 4]> },
+}
+
+enum ReaderBackend<R: Read> {
+    Standard(DsdReader<R>),
+    Dst(crate::dst_dff_reader::DstDffReader<R>),
 }
 
 pub(super) struct DsdFileReader<R: Read> {
-    inner: DsdReader<R>,
+    backend: ReaderBackend<R>,
+    kind: DsdContainerKind,
+    channels: usize,
+    sample_rate: u32,
+    sample_count: u64,
+    is_dst: bool,
 }
 
 impl<R: Read> DsdFileReader<R> {
-    pub(super) fn new(reader: R) -> Result<Self, dsd_file::Error> {
+    pub(super) fn new(reader: R) -> Result<Self, String> {
+        let inner = DsdReader::new(reader).map_err(|error| error.to_string())?;
+        let kind = match inner.container() {
+            Container::Dsf(_) => DsdContainerKind::Dsf,
+            Container::Dff(_) => DsdContainerKind::Dff,
+        };
+        let channels = inner.channels();
+        let sample_rate = inner.sample_rate();
+        let sample_count = inner.sample_count();
+        let is_dst = inner.is_dst();
+
+        let backend = if is_dst {
+            let header = match inner.container() {
+                Container::Dff(header) => *header,
+                Container::Dsf(_) => return Err("DST compression is only valid in DFF".to_string()),
+            };
+            let frame_count = header.dst_frames
+                .ok_or_else(|| "DST DFF header is missing its frame count".to_string())?;
+            let raw_reader = inner.into_inner();
+            ReaderBackend::Dst(crate::dst_dff_reader::DstDffReader::new(
+                raw_reader,
+                header.data_size,
+                frame_count,
+                sample_rate,
+                channels,
+            )?)
+        } else {
+            ReaderBackend::Standard(inner)
+        };
+
         Ok(Self {
-            inner: DsdReader::new(reader)?,
+            backend,
+            kind,
+            channels,
+            sample_rate,
+            sample_count,
+            is_dst,
         })
     }
 
     pub(super) fn container_kind(&self) -> DsdContainerKind {
-        match self.inner.container() {
-            Container::Dsf(_) => DsdContainerKind::Dsf,
-            Container::Dff(_) => DsdContainerKind::Dff,
-        }
+        self.kind
     }
 
     pub(super) fn channels(&self) -> usize {
-        self.inner.channels()
+        self.channels
     }
 
     /// The 1-bit DSD sampling rate, not the PCM output rate.
     pub(super) fn sample_rate(&self) -> u32 {
-        self.inner.sample_rate()
+        self.sample_rate
     }
 
     pub(super) fn sample_count(&self) -> u64 {
-        self.inner.sample_count()
+        self.sample_count
     }
 
     pub(super) fn is_dst(&self) -> bool {
-        self.inner.is_dst()
+        self.is_dst
     }
 
     /// Returns one borrowed chunk. The borrow is valid until the next call.
-    /// No whole-file allocation or implicit DST decoding occurs here.
-    pub(super) fn next_chunk(&mut self) -> Result<Option<DsdChunk<'_>>, dsd_file::Error> {
-        match self.inner.next_sound()? {
-            Some(Sound::Dsd(bytes)) => Ok(Some(DsdChunk::Raw(bytes))),
-            Some(Sound::Dst(frame)) => Ok(Some(DsdChunk::DstFrame(frame))),
-            None => Ok(None),
+    /// DSTC, when present, is returned with the DSTF frame it checks.
+    pub(super) fn next_chunk(&mut self) -> Result<Option<DsdChunk<'_>>, String> {
+        match &mut self.backend {
+            ReaderBackend::Standard(inner) => match inner.next_sound().map_err(|error| error.to_string())? {
+                Some(Sound::Dsd(bytes)) => Ok(Some(DsdChunk::Raw(bytes))),
+                Some(Sound::Dst(_)) => Err("DST frame escaped the CRC-aware DFF reader".to_string()),
+                None => Ok(None),
+            },
+            ReaderBackend::Dst(inner) => {
+                if !inner.next_frame()? {
+                    return Ok(None);
+                }
+                Ok(Some(DsdChunk::DstFrame {
+                    frame: inner.frame(),
+                    crc: inner.crc(),
+                }))
+            }
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::{DsdChunk, DsdContainerKind, DsdFileReader};
@@ -116,13 +167,13 @@ mod tests {
         file
     }
 
-    fn build_dst_data(frame: &[u8]) -> Vec<u8> {
+    fn build_dst_data(frame: &[u8], crc: Option<[u8; 4]>) -> Vec<u8> {
         let mut data = Vec::new();
         let mut frte = 1u32.to_be_bytes().to_vec();
         frte.extend_from_slice(&75u16.to_be_bytes());
         put_dff_chunk(&mut data, b"FRTE", &frte);
         put_dff_chunk(&mut data, b"DSTF", frame);
-        put_dff_chunk(&mut data, b"DSTC", &[0; 4]);
+        if let Some(crc) = crc { put_dff_chunk(&mut data, b"DSTC", &crc); }
         data
     }
 
@@ -196,7 +247,7 @@ mod tests {
 
     #[test]
     fn dst_compressed_dff_is_identified_and_frames_are_not_mislabeled_as_raw_dsd() {
-        let dst_data = build_dst_data(&[0x00, 0x11, 0x22, 0x33]);
+        let dst_data = build_dst_data(&[0x00, 0x11, 0x22, 0x33], Some([0; 4]));
         let file = build_dff(b"DST ", &dst_data, 2);
         let mut reader = DsdFileReader::new(file.as_slice()).unwrap();
 
@@ -206,7 +257,7 @@ mod tests {
         assert_eq!(reader.sample_count(), 37_632);
 
         match reader.next_chunk().unwrap().unwrap() {
-            DsdChunk::DstFrame(frame) => assert_eq!(frame, &[0x00, 0x11, 0x22, 0x33]),
+            DsdChunk::DstFrame { frame, crc } => { assert_eq!(frame, &[0x00, 0x11, 0x22, 0x33]); assert_eq!(crc, Some([0; 4])); },
             DsdChunk::Raw(_) => panic!("DST frame must not be exposed as raw DSD"),
         }
         assert!(reader.next_chunk().unwrap().is_none());
