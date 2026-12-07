@@ -25,12 +25,22 @@ data class AudioTrackItem(
     val cuePlaylist: String? = null,
     val playlistName: String? = null,
     val playlistOrder: Int? = null,
-    val artist: String = ""
+    val artist: String = "",
+    val album: String = "",
+    val durationMs: Long? = null,
+    val sizeBytes: Long? = null,
+    val lastModifiedMs: Long? = null,
+    val coverCachePath: String? = null,
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
 class LibraryScanner(private val context: Context) {
-    fun scan(roots: List<LibraryFolder>): List<AudioTrackItem> {
+    fun scan(
+        roots: List<LibraryFolder>,
+        previousIndex: List<AudioTrackItem> = emptyList(),
+    ): List<AudioTrackItem> {
+        val previousByKey = previousIndex.associateBy { LibraryIndexStore.stableKey(it) }
+        val documentStats = HashMap<String, Pair<Long?, Long?>>()
         val snapshot = JSONArray()
         roots.filter { it.enabled }.forEach { root ->
             val rootUri = Uri.parse(root.uri)
@@ -46,7 +56,7 @@ class LibraryScanner(private val context: Context) {
                 throw SecurityException("Selected folder is no longer readable: ${root.name}")
             }
             val entries = JSONArray()
-            collect(document, "", entries)
+            collect(document, "", entries, documentStats)
             snapshot.put(JSONObject().put("name", root.name).put("entries", entries))
         }
         val tracks = JSONObject(
@@ -58,26 +68,54 @@ class LibraryScanner(private val context: Context) {
                 val uri = Uri.parse(item.getString("uri"))
                 val catalogTitle = item.getString("title")
                 val isVirtual = !item.isNull("cuePlaylist") || !item.isNull("playlistName")
-                val (title, artist) = if (isVirtual) {
-                    catalogTitle to ""
-                } else {
-                    readDisplayMetadata(uri, catalogTitle)
-                }
-                add(
-                    AudioTrackItem(
-                        uri = uri,
-                        title = title,
-                        folder = item.getString("folder"),
-                        mimeType = if (item.isNull("mimeType")) null else item.optString("mimeType"),
-                        sidecarLyricsUri = if (item.isNull("sidecarLyricsUri")) null else Uri.parse(item.getString("sidecarLyricsUri")),
-                        cueStartMs = item.nullableLong("cueStartMs"),
-                        cueEndMs = item.nullableLong("cueEndMs"),
-                        cuePlaylist = if (item.isNull("cuePlaylist")) null else item.getString("cuePlaylist"),
-                        playlistName = if (item.isNull("playlistName")) null else item.getString("playlistName"),
-                        playlistOrder = item.nullableInt("playlistOrder"),
-                        artist = artist
-                    )
+                val sizeBytes = documentStats[uri.toString()]?.first
+                val lastModifiedMs = documentStats[uri.toString()]?.second
+                val candidate = AudioTrackItem(
+                    uri = uri,
+                    title = catalogTitle,
+                    folder = item.getString("folder"),
+                    mimeType = if (item.isNull("mimeType")) null else item.optString("mimeType"),
+                    sidecarLyricsUri = if (item.isNull("sidecarLyricsUri")) null else Uri.parse(item.getString("sidecarLyricsUri")),
+                    cueStartMs = item.nullableLong("cueStartMs"),
+                    cueEndMs = item.nullableLong("cueEndMs"),
+                    cuePlaylist = if (item.isNull("cuePlaylist")) null else item.getString("cuePlaylist"),
+                    playlistName = if (item.isNull("playlistName")) null else item.getString("playlistName"),
+                    playlistOrder = item.nullableInt("playlistOrder"),
+                    sizeBytes = sizeBytes,
+                    lastModifiedMs = lastModifiedMs,
                 )
+                val previous = previousByKey[LibraryIndexStore.stableKey(candidate)]
+                val unchanged = previous != null &&
+                    previous.sizeBytes == sizeBytes &&
+                    previous.lastModifiedMs == lastModifiedMs &&
+                    previous.title.isNotBlank()
+                val track = if (isVirtual) {
+                    candidate.copy(
+                        title = catalogTitle,
+                        artist = previous?.artist.orEmpty(),
+                        album = previous?.album.orEmpty(),
+                        durationMs = previous?.durationMs,
+                        coverCachePath = previous?.coverCachePath,
+                    )
+                } else if (unchanged && previous != null) {
+                    previous.copy(
+                        folder = candidate.folder,
+                        mimeType = candidate.mimeType,
+                        sidecarLyricsUri = candidate.sidecarLyricsUri,
+                        sizeBytes = sizeBytes,
+                        lastModifiedMs = lastModifiedMs,
+                    )
+                } else {
+                    val metadata = readDisplayMetadata(uri, catalogTitle)
+                    candidate.copy(
+                        title = metadata.title,
+                        artist = metadata.artist,
+                        album = metadata.album,
+                        durationMs = metadata.durationMs,
+                        coverCachePath = previous?.coverCachePath,
+                    )
+                }
+                add(track)
             }
         }
     }
@@ -88,7 +126,14 @@ class LibraryScanner(private val context: Context) {
      * covered without staging a full Lofty temp file. Falls back to the
      * catalog file-stem title when tags are absent.
      */
-    private fun readDisplayMetadata(uri: Uri, fallbackTitle: String): Pair<String, String> {
+    private data class DisplayMetadata(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long?,
+    )
+
+    private fun readDisplayMetadata(uri: Uri, fallbackTitle: String): DisplayMetadata {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
@@ -98,20 +143,40 @@ class LibraryScanner(private val context: Context) {
             val taggedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                 ?.trim()
                 .orEmpty()
-            val title = taggedTitle.ifBlank { fallbackTitle }
-            title to taggedArtist
+            val taggedAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.trim()
+                .orEmpty()
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+            DisplayMetadata(
+                title = taggedTitle.ifBlank { fallbackTitle },
+                artist = taggedArtist,
+                album = taggedAlbum,
+                durationMs = durationMs,
+            )
         } catch (_: Exception) {
-            fallbackTitle to ""
+            DisplayMetadata(fallbackTitle, "", "", null)
         } finally {
             runCatching { retriever.release() }
         }
     }
 
-    private fun collect(directory: DocumentFile, parentPath: String, output: JSONArray) {
+    private fun collect(
+        directory: DocumentFile,
+        parentPath: String,
+        output: JSONArray,
+        documentStats: MutableMap<String, Pair<Long?, Long?>>,
+    ) {
         val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
         children.forEach { child ->
             val name = child.name ?: return@forEach
             val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
+            if (child.isFile) {
+                val size = child.length().takeIf { it >= 0L }
+                val modified = child.lastModified().takeIf { it > 0L }
+                documentStats[child.uri.toString()] = size to modified
+            }
             val entry = JSONObject()
                 .put("path", path)
                 .put("name", name)
@@ -130,7 +195,7 @@ class LibraryScanner(private val context: Context) {
                 }.getOrNull()?.let { entry.put("text", it) }
             }
             output.put(entry)
-            if (child.isDirectory) collect(child, path, output)
+            if (child.isDirectory) collect(child, path, output, documentStats)
         }
     }
 
