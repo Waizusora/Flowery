@@ -1254,6 +1254,22 @@ class MainActivity : ComponentActivity() {
                     tagSaveInProgress = false
                     if (selectedTrack?.uri == updated.uri) currentTag = updated
                     if (infoTag?.uri == updated.uri) infoTag = updated
+                    // Keep the virtual library index aligned with tag writes so
+                    // folder lists show the new title/artist/album without SAF.
+                    val index = tracks.indexOfFirst { it.uri == updated.uri && it.cueStartMs == null && it.playlistName == null }
+                    if (index >= 0) {
+                        val previous = tracks[index]
+                        tracks[index] = previous.copy(
+                            title = updated.title.ifBlank { previous.title },
+                            artist = updated.artist,
+                            album = updated.album,
+                            durationMs = updated.durationMs.takeIf { it > 0L } ?: previous.durationMs,
+                        )
+                        if (selectedTrack?.let { it.uri == previous.uri && it.cueStartMs == null && it.playlistName == null } == true) {
+                            selectedTrack = tracks[index]
+                        }
+                        persistScannedTracks()
+                    }
                     editingTag = null
                     albumArtBytes = null
                     status = "Tags saved and verified in original audio file"
