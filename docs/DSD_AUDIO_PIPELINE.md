@@ -54,9 +54,16 @@ channel count by the decoder; unsupported rates and channel counts are rejected.
 - `native/src/dst_crc.rs` implements the DSDIFF 1.5 Appendix A CRC-32
   bit-serial algorithm over the decoded interleaved DSD frame. The four-byte
   `DSTC` value is interpreted big-endian. A mismatch is an integrity failure.
-- The CRC verifier is a standalone primitive. The current `dsd-file` streaming
-  reader does not expose the corresponding `DSTC` payload, so automatic
-  per-frame association and verification in the DFF reader remain pending.
+- `native/src/dst_dff_reader.rs` takes over the stream after the upstream DFF
+  header and `FRTE` validation, pairing each `DSTC` only with the immediately
+  preceding `DSTF`. CRC presence must be consistent across the frame sequence:
+  files with no `DSTC` chunks remain valid, while a missing checksum in a
+  checksum-bearing sequence is rejected. Duplicate, out-of-order, malformed,
+  oversized, truncated, and excess chunks are rejected.
+- `DsdChunk::DstFrame` now carries the compressed frame and its optional
+  four-byte CRC together. After decoding, callers verify the CRC against the
+  resulting interleaved DSD bytes using `dst_crc::verify`; CRC is never computed
+  over compressed `DSTF` bytes.
 
 The decoder is a tested processing primitive, not yet connected to playback.
 Decoded frames must still be fed into the existing Native DSD, DoP, or
@@ -91,9 +98,11 @@ validated end to end.
       frames, unsupported segmented frames, and invalid stream configuration.
 - [x] Implement DSDIFF 1.5 DSTC CRC calculation and four-byte verification.
 - [x] Test deterministic CRC, frame corruption, CRC corruption, and malformed CRC lengths.
-- [ ] Parse and associate each optional DSTC chunk with its preceding DSTF frame
-      in the streaming DFF reader; reject missing/extra/out-of-order CRC chunks
-      when a file declares CRC usage.
+- [x] Parse and associate optional DSTC chunks with their immediately preceding
+      DSTF frames; accept consistently absent optional CRCs and reject mixed,
+      malformed, duplicate, out-of-order, truncated, and excess chunks.
+- [x] Test valid and corrupted file-level DSTC values after decoding the matching
+      frame, plus files with no optional CRC chunks.
 - [ ] Route DSF/DFF source chunks into Native DSD and DoP USB output.
 - [ ] Route DSD-to-PCM output into USB PCM and AAudio.
 - [ ] Integrate seeking, pause/resume, EOF drain, and route-change lifecycle.
