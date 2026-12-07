@@ -67,6 +67,18 @@ mod tests {
     }
 
     #[test]
+    fn matches_dsdiff_15_reference_vectors_and_zero_remainder_check() {
+        assert_eq!(calculate(&[0x69]), 0x0000_04ae);
+        let silence = [0x69; 9_408];
+        let crc = calculate(&silence);
+        assert_eq!(crc, 0x2b3a_b9f8);
+
+        let mut checked = silence.to_vec();
+        checked.extend_from_slice(&crc.to_be_bytes());
+        assert_eq!(calculate(&checked), 0);
+    }
+
+    #[test]
     fn verifies_big_endian_crc_for_interleaved_dsd_frame() {
         let frame: Vec<u8> = (0usize..9_408)
             .map(|i| (i.wrapping_mul(19) + 0x35) as u8)
