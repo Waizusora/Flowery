@@ -15,6 +15,7 @@ mod playback_policy;
 mod usb_audio;
 mod output_compatibility;
 mod high_quality_resampler;
+mod dsd_file_reader;
 #[cfg(test)]
 mod dsd_engine;
 mod replay_gain;
