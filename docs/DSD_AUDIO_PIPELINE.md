@@ -10,6 +10,7 @@ into the Android playback session or USB/AAudio output backends.
 | Crate | Pinned version | Purpose | License |
 | --- | --- | --- | --- |
 | `dsd-file` | 0.1.0 | Streaming DSF and DSDIFF/DFF reader | MIT OR Apache-2.0 |
+| `dsd-dst` | 0.1.0 | Lossless DST frame decoding to raw DSD | MIT OR Apache-2.0 |
 | `dsd-pcm` | 0.1.0 | DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking | MIT OR Apache-2.0 |
 
 `dsd2pcm` is not a production dependency. It may be consulted as an independent
@@ -37,13 +38,26 @@ allocations. Its documented compatibility limits still apply: one to six
 channels, raw 1-bit DSF/DFF or DST DFF, and no DSF multibit formats or DSDIFF
 edit-master markers.
 
-## DST limitation
+## DST decoder contract
 
-The reader identifies DST-compressed DFF and yields compressed DST frames, but
-this stage does not decode them. A later DST stage must integrate a decoder and
-explicitly handle its known compatibility limits, including segmented DST frames
-and optional DSDIFF DSTC checksum verification. Until that work is complete,
-DST files must not enter a playback path that expects raw DSD.
+`native/src/dst_decoder.rs` wraps `dsd-dst` 0.1.0. It accepts one DSDIFF DSTF
+payload and produces exactly one 1/75-second frame of channel-interleaved,
+MSB-first raw DSD bytes. Frame size is derived from the validated DSD rate and
+channel count by the decoder; unsupported rates and channel counts are rejected.
+
+- The output buffer is cleared after any decode error because the upstream
+  decoder documents its contents as unspecified on failure.
+- Short plainly stored frames are padded with the DSD silence byte (0x69), as
+  specified by the upstream decoder; this behavior is covered by a regression test.
+- Unsupported segmented frames are rejected. Flowery does not silently fall
+  back to treating their compressed payload as raw DSD.
+- The current reader/decoder pair does not validate optional DSDIFF DSTC CRC
+  chunks. This remains an explicit integrity limitation; do not report CRC
+  verification as passed or verified.
+
+The decoder is a tested processing primitive, not yet connected to playback.
+Decoded frames must still be fed into the existing Native DSD, DoP, or
+DSD-to-PCM path with the same interleaved MSB-first contract.
 
 ## Output routing contract
 
@@ -69,7 +83,10 @@ validated end to end.
 - [x] Keep DST frames explicitly typed and separate from raw DSD.
 - [x] Add regression fixtures for DSF bit-order normalization, DFF byte ordering,
       DST frame identification, and malformed/truncated headers.
-- [ ] Integrate DST frame decoding.
+- [x] Add bounded DST frame decoder with exact output sizing and error clearing.
+- [x] Test plain frame decode, short-frame silence padding, malformed/truncated
+      frames, unsupported segmented frames, and invalid stream configuration.
+- [ ] Validate optional DSDIFF DSTC CRC chunks (not checked by dsd-dst 0.1.0).
 - [ ] Route DSF/DFF source chunks into Native DSD and DoP USB output.
 - [ ] Route DSD-to-PCM output into USB PCM and AAudio.
 - [ ] Integrate seeking, pause/resume, EOF drain, and route-change lifecycle.
