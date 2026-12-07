@@ -27,4 +27,15 @@ internal object UsbAudioDevicePolicy {
                     endpoint.direction == USB_DIR_OUT
             }
     }
+
+    fun hasValidSuperSpeedIsochronousCompanion(
+        bytesPerInterval: Int,
+        maxBurst: Int,
+        mult: Int
+    ): Boolean {
+        if (bytesPerInterval !in 1..48_000 || maxBurst !in 0..15 || mult !in 0..2) return false
+        if (maxBurst == 0 && mult != 0) return false
+        val maximum = 1_024L * (maxBurst + 1) * (mult + 1)
+        return bytesPerInterval.toLong() <= maximum
+    }
 }
