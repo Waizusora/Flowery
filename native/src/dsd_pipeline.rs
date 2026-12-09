@@ -320,12 +320,14 @@ impl<R: Read> DsdPcmByteProducer<R> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DsdUsbOutputPlan {
     NativeUac3(crate::dsd_usb_transport::NativeDsdUac3Plan),
+    NativeUac2(crate::dsd_uac2_profiles::Uac2NativeDsdPlan),
     Dop(crate::dsd_usb_transport::DopUsbPlan),
 }
 
 pub(super) struct DsdUsbByteProducer<R: Read> {
     pipeline: DsdPlaybackPipeline<R>,
     native_serializer: Option<crate::dsd_usb_transport::NativeDsdUac3Serializer>,
+    native_uac2_serializer: Option<crate::dsd_usb_transport::NativeDsdUac2Serializer>,
     dop_serializer: Option<crate::dsd_usb_transport::DopUsbSerializer>,
     output_rate: u32,
     channels: usize,
@@ -342,7 +344,7 @@ impl<R: Read> DsdUsbByteProducer<R> {
         reader: DsdFileReader<R>,
         plan: DsdUsbOutputPlan,
     ) -> Result<Self, String> {
-        let (mode, output_rate, channels, subslot_bytes, native, dop) = match plan {
+        let (mode, output_rate, channels, subslot_bytes, native, native_uac2, dop) = match plan {
             DsdUsbOutputPlan::NativeUac3(plan) => (
                 DsdOutputMode::NativeDsd,
                 plan.transport_rate,
@@ -350,12 +352,23 @@ impl<R: Read> DsdUsbByteProducer<R> {
                 8,
                 Some(crate::dsd_usb_transport::NativeDsdUac3Serializer::new(plan.channels)?),
                 None,
+                None,
+            ),
+            DsdUsbOutputPlan::NativeUac2(plan) => (
+                DsdOutputMode::NativeDsd,
+                plan.transport_rate,
+                usize::from(plan.profile.channels),
+                usize::from(plan.profile.subslot_bytes),
+                None,
+                Some(crate::dsd_usb_transport::NativeDsdUac2Serializer::new(plan.profile)?),
+                None,
             ),
             DsdUsbOutputPlan::Dop(plan) => (
                 DsdOutputMode::Dop,
                 plan.carrier_rate,
                 plan.channels,
                 plan.subslot_bytes,
+                None,
                 None,
                 Some(crate::dsd_usb_transport::DopUsbSerializer::new(
                     plan.channels, plan.subslot_bytes,
@@ -368,6 +381,7 @@ impl<R: Read> DsdUsbByteProducer<R> {
         }
         let expected_dsd_rate = match plan {
             DsdUsbOutputPlan::NativeUac3(plan) => plan.dsd_rate,
+            DsdUsbOutputPlan::NativeUac2(plan) => plan.dsd_rate,
             DsdUsbOutputPlan::Dop(plan) => plan.dsd_rate,
         };
         if pipeline.sample_rate() != expected_dsd_rate {
@@ -376,6 +390,7 @@ impl<R: Read> DsdUsbByteProducer<R> {
         Ok(Self {
             pipeline,
             native_serializer: native,
+            native_uac2_serializer: native_uac2,
             dop_serializer: dop,
             output_rate,
             channels,
@@ -392,9 +407,13 @@ impl<R: Read> DsdUsbByteProducer<R> {
             let mut output = Vec::new();
             match self.pipeline.next_chunk()? {
                 Some(DsdOutputChunk::NativeDsd { bytes, .. }) => {
-                    let serializer = self.native_serializer.as_mut()
-                        .ok_or("Native DSD bytes reached a non-Native USB serializer")?;
-                    serializer.serialize(&bytes, &mut output)?;
+                    if let Some(serializer) = self.native_serializer.as_mut() {
+                        serializer.serialize(&bytes, &mut output)?;
+                    } else if let Some(serializer) = self.native_uac2_serializer.as_mut() {
+                        serializer.serialize(&bytes, &mut output)?;
+                    } else {
+                        return Err("Native DSD bytes reached a non-Native USB serializer".into());
+                    }
                 }
                 Some(DsdOutputChunk::Dop { words, .. }) => {
                     let serializer = self.dop_serializer.as_mut()
@@ -406,6 +425,9 @@ impl<R: Read> DsdUsbByteProducer<R> {
                 }
                 None => {
                     if let Some(serializer) = self.native_serializer.as_ref() {
+                        serializer.finish()?;
+                    }
+                    if let Some(serializer) = self.native_uac2_serializer.as_ref() {
                         serializer.finish()?;
                     }
                     return Ok(None);
@@ -461,6 +483,34 @@ mod tests {
         put_chunk(&mut sound, b"DSTF", frame);
         if let Some(crc) = crc { put_chunk(&mut sound, b"DSTC", &crc); }
         sound
+    }
+
+    #[test]
+    fn direct_usb_native_uac2_producer_uses_profile_serializer() {
+        let raw: Vec<u8> = (0usize..9_408)
+            .map(|index| (index.wrapping_mul(17).wrapping_add(3) & 0xff) as u8)
+            .collect();
+        let file = build_dff(b"DSD ", &raw, 2);
+        let profile = crate::dsd_uac2_profiles::Uac2NativeDsdProfile {
+            vendor_id: 0x1234, product_id: 0x5678,
+            interface_number: 2, alternate_setting: 3,
+            channels: 2, subslot_bytes: 4, bit_resolution: 32,
+            packing: crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Le,
+            bit_order: crate::dsd_uac2_profiles::Uac2DsdBitOrder::MostSignificantBitFirst,
+            clock_divisor: 32,
+        };
+        let plan = crate::dsd_uac2_profiles::Uac2NativeDsdPlan {
+            profile, dsd_rate: 2_822_400, transport_rate: 88_200, endpoint_address: 0x01,
+        };
+        let mut producer = super::DsdUsbByteProducer::new(
+            file.as_slice(), super::DsdUsbOutputPlan::NativeUac2(plan),
+        ).unwrap();
+        assert_eq!(producer.output_rate(), 88_200);
+        assert_eq!(producer.channels(), 2);
+        assert_eq!(producer.subslot_bytes(), 4);
+        let bytes = producer.next_bytes().unwrap().unwrap();
+        assert_eq!(bytes.len(), raw.len());
+        assert!(producer.next_bytes().unwrap().is_none());
     }
 
     #[test]
