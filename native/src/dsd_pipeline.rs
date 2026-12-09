@@ -456,6 +456,80 @@ mod tests {
     }
 
     #[test]
+    fn direct_usb_native_uac3_producer_serializes_decoded_dsd_into_64_bit_slots() {
+        let raw: Vec<u8> = (0usize..9_408)
+            .map(|index| (index.wrapping_mul(31).wrapping_add(7) & 0xff) as u8)
+            .collect();
+        let file = build_dff(b"DSD ", &raw, 2);
+        let plan = crate::dsd_usb_transport::NativeDsdUac3Plan {
+            interface_number: 2,
+            alternate_setting: 3,
+            endpoint_address: 0x01,
+            channels: 2,
+            dsd_rate: 2_822_400,
+            transport_rate: 44_100,
+        };
+        let mut producer = super::DsdUsbByteProducer::new(
+            file.as_slice(), super::DsdUsbOutputPlan::NativeUac3(plan),
+        ).unwrap();
+        assert_eq!(producer.output_rate(), 44_100);
+        assert_eq!(producer.subslot_bytes(), 8);
+        let bytes = producer.next_bytes().unwrap().unwrap();
+        assert_eq!(bytes.len(), raw.len());
+        assert_eq!(&bytes[..8], &[raw[14], raw[12], raw[10], raw[8], raw[6], raw[4], raw[2], raw[0]]);
+        assert_eq!(producer.next_bytes().unwrap(), None);
+    }
+
+    #[test]
+    fn direct_usb_dop_producer_serializes_marked_pcm_subslots() {
+        let raw: Vec<u8> = (0usize..9_408)
+            .map(|index| (index.wrapping_mul(17).wrapping_add(3) & 0xff) as u8)
+            .collect();
+        let file = build_dff(b"DSD ", &raw, 2);
+        let plan = crate::dsd_usb_transport::DopUsbPlan {
+            interface_number: 2,
+            alternate_setting: 3,
+            endpoint_address: 0x01,
+            channels: 2,
+            dsd_rate: 2_822_400,
+            carrier_rate: 176_400,
+            subslot_bytes: 3,
+        };
+        let mut producer = super::DsdUsbByteProducer::new(
+            file.as_slice(), super::DsdUsbOutputPlan::Dop(plan),
+        ).unwrap();
+        let bytes = producer.next_bytes().unwrap().unwrap();
+        assert_eq!(producer.output_rate(), 176_400);
+        assert_eq!(bytes.len(), 9_408 / 2 * 3);
+        assert_eq!(bytes[2], 0x05);
+        assert_eq!(bytes[8], 0xfa);
+        assert_eq!(producer.next_bytes().unwrap(), None);
+    }
+
+    #[test]
+    fn direct_usb_dop_producer_rejects_corrupt_dstc_before_returning_frame_bytes() {
+        let raw = vec![0x69; 9_408];
+        let mut crc = crate::dst_crc::calculate(&raw).to_be_bytes();
+        crc[3] ^= 0x01;
+        let mut frame = vec![0x00];
+        frame.extend_from_slice(&raw);
+        let file = build_dff(b"DST ", &dst_sound_data(&frame, Some(crc)), 2);
+        let plan = crate::dsd_usb_transport::DopUsbPlan {
+            interface_number: 2,
+            alternate_setting: 3,
+            endpoint_address: 0x01,
+            channels: 2,
+            dsd_rate: 2_822_400,
+            carrier_rate: 176_400,
+            subslot_bytes: 3,
+        };
+        let mut producer = super::DsdUsbByteProducer::new(
+            file.as_slice(), super::DsdUsbOutputPlan::Dop(plan),
+        ).unwrap();
+        assert!(producer.next_bytes().unwrap_err().contains("DSTC integrity verification failed"));
+    }
+
+    #[test]
     fn routes_raw_dff_to_native_dsd_without_reordering_bytes() {
         let raw = vec![0x96, 0x3c, 0x69, 0xc3, 0x55, 0xaa, 0x12, 0x34];
         let file = build_dff(b"DSD ", &raw, 2);
