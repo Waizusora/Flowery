@@ -315,6 +315,100 @@ impl<R: Read> DsdPcmByteProducer<R> {
     }
 }
 
+/// Direct-USB byte adapter for DoP and standardized UAC3 Native DSD.
+/// Capability/clock negotiation must be completed before constructing it.
+pub(super) enum DsdUsbOutputPlan {
+    NativeUac3(crate::dsd_usb_transport::NativeDsdUac3Plan),
+    Dop(crate::dsd_usb_transport::DopUsbPlan),
+}
+
+pub(super) struct DsdUsbByteProducer<R: Read> {
+    pipeline: DsdPlaybackPipeline<R>,
+    native_serializer: Option<crate::dsd_usb_transport::NativeDsdUac3Serializer>,
+    dop_serializer: Option<crate::dsd_usb_transport::DopUsbSerializer>,
+    output_rate: u32,
+    channels: usize,
+    subslot_bytes: usize,
+}
+
+impl<R: Read> DsdUsbByteProducer<R> {
+    pub(super) fn new(reader: R, plan: DsdUsbOutputPlan) -> Result<Self, String> {
+        let (mode, output_rate, channels, subslot_bytes, native, dop) = match plan {
+            DsdUsbOutputPlan::NativeUac3(plan) => (
+                DsdOutputMode::NativeDsd,
+                plan.transport_rate,
+                plan.channels,
+                8,
+                Some(crate::dsd_usb_transport::NativeDsdUac3Serializer::new(plan.channels)?),
+                None,
+            ),
+            DsdUsbOutputPlan::Dop(plan) => (
+                DsdOutputMode::Dop,
+                plan.carrier_rate,
+                plan.channels,
+                plan.subslot_bytes,
+                None,
+                Some(crate::dsd_usb_transport::DopUsbSerializer::new(
+                    plan.channels, plan.subslot_bytes,
+                )?),
+            ),
+        };
+        let pipeline = DsdPlaybackPipeline::new(reader, mode)?;
+        if pipeline.channels() != channels {
+            return Err("DSD source channel count does not match the negotiated USB DSD alternate".into());
+        }
+        let expected_dsd_rate = match plan {
+            DsdUsbOutputPlan::NativeUac3(plan) => plan.dsd_rate,
+            DsdUsbOutputPlan::Dop(plan) => plan.dsd_rate,
+        };
+        if pipeline.sample_rate() != expected_dsd_rate {
+            return Err("DSD source rate does not match the negotiated USB transport plan".into());
+        }
+        Ok(Self {
+            pipeline,
+            native_serializer: native,
+            dop_serializer: dop,
+            output_rate,
+            channels,
+            subslot_bytes,
+        })
+    }
+
+    pub(super) fn output_rate(&self) -> u32 { self.output_rate }
+    pub(super) fn channels(&self) -> usize { self.channels }
+    pub(super) fn subslot_bytes(&self) -> usize { self.subslot_bytes }
+
+    pub(super) fn next_bytes(&mut self) -> Result<Option<Vec<u8>>, String> {
+        loop {
+            let mut output = Vec::new();
+            match self.pipeline.next_chunk()? {
+                Some(DsdOutputChunk::NativeDsd { bytes, .. }) => {
+                    let serializer = self.native_serializer.as_mut()
+                        .ok_or("Native DSD bytes reached a non-Native USB serializer")?;
+                    serializer.serialize(&bytes, &mut output)?;
+                }
+                Some(DsdOutputChunk::Dop { words, .. }) => {
+                    let serializer = self.dop_serializer.as_mut()
+                        .ok_or("DoP words reached a non-DoP USB serializer")?;
+                    serializer.serialize(&words, &mut output)?;
+                }
+                Some(DsdOutputChunk::Pcm { .. }) => {
+                    return Err("Direct USB DSD producer received an unexpected PCM chunk".into());
+                }
+                None => {
+                    if let Some(serializer) = self.native_serializer.as_ref() {
+                        serializer.finish()?;
+                    }
+                    return Ok(None);
+                }
+            }
+            if !output.is_empty() {
+                return Ok(Some(output));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DsdOutputChunk, DsdOutputMode, DsdPlaybackPipeline};
