@@ -105,11 +105,14 @@ do not disturb the caller's Android document descriptor offset.
       existing bounded isochronous USB queue. They use the negotiated transport
       clock, endpoint packet size, channel count, and subslot width.
 - [x] Native DSD auto-selection requires the distinct UAC3 Type I DSD bit D5,
-      8-byte/64-bit slots, and a complete Clock Source path. The session performs
-      Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation at DSD/64 before start.
+      8-byte/64-bit slots, a complete Clock Source path, and either an explicit
+      feedback endpoint or a synchronous/adaptive alternate. Unsupported
+      implicit-feedback alternates are rejected. The session performs Clock
+      Source GET_RANGE/SET_CUR/GET_CUR negotiation at DSD/64 before start.
 - [x] DoP uses a PCM Type I alternate at exactly DSD/16, with 24 valid bits and
-      3- or 4-byte subslots. It requires explicit caller authorization
-      (allowDop=true) and is never selected by Auto mode.
+      3- or 4-byte subslots, supported feedback, and no conversion. It requires
+      explicit caller authorization (allowDop=true) and is never selected by
+      Auto mode.
 - [ ] Complete device-specific UAC2 Native DSD quirk profiles. UAC2 RAW_DATA is
       generic uninterpreted data and cannot identify the device's DSD word
       packing by itself.
