@@ -446,6 +446,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                             "requires_bit_depth_conversion": false,
                             "requires_sample_format_conversion": false,
                             "bit_perfect_candidate": true,
+                            "bit_perfect": "candidate",
                             "bit_perfect_reason": "Native UAC3 DSD with validated 64-bit transport slots"
                         })
                     }
