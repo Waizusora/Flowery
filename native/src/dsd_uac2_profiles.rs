@@ -68,11 +68,16 @@ pub(crate) fn find_profile(
 /// Resolve a profile only when the complete descriptor and clock tuple match.
 /// RAW_DATA without an exact validated profile is never promoted to Native DSD.
 pub(crate) fn resolve(
+    vendor_id: u16,
+    product_id: u16,
     profile: &Uac2NativeDsdProfile,
     format: &UsbAudioFormat,
     dsd_rate: u32,
     negotiated_clock_rate: u32,
 ) -> Result<Uac2NativeDsdPlan, String> {
+    if vendor_id != profile.vendor_id || product_id != profile.product_id {
+        return Err("Connected USB VID/PID does not match the Native DSD profile".into());
+    }
     if format.protocol != 0x20 || !format.raw_data || format.dsd_format {
         return Err("UAC2 Native DSD profile requires a UAC2 RAW_DATA alternate".into());
     }
@@ -166,7 +171,7 @@ mod tests {
 
     #[test]
     fn exact_profile_descriptor_and_clock_tuple_is_accepted() {
-        let plan = resolve(&test_profile(), &raw_format(), 2_822_400, 88_200).unwrap();
+        let plan = resolve(0x1234, 0x5678, &test_profile(), &raw_format(), 2_822_400, 88_200).unwrap();
         assert_eq!(plan.transport_rate, 88_200);
         assert_eq!(plan.endpoint_address, 0x01);
         assert_eq!(plan.profile.packing, Uac2DsdPacking::Word32Le);
@@ -177,11 +182,11 @@ mod tests {
         let profile = test_profile();
         let mut format = raw_format();
         format.interface_number = 1;
-        assert!(resolve(&profile, &format, 2_822_400, 88_200).is_err());
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
 
         let format = raw_format();
-        assert!(resolve(&profile, &format, 2_822_400, 44_100).is_err());
-        assert!(resolve(&profile, &format, 2_822_401, 88_200).is_err());
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 44_100).is_err());
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_401, 88_200).is_err());
     }
 
     #[test]
@@ -190,7 +195,7 @@ mod tests {
         let mut format = raw_format();
         format.raw_data = false;
         format.data_format = Some(UsbAudioDataFormat::Pcm);
-        assert!(resolve(&profile, &format, 2_822_400, 88_200).is_err());
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
 
         format.raw_data = true;
         format.protocol = 0x30;
