@@ -767,6 +767,9 @@ pub fn plan_uac3_native_dsd(
     let format = candidates.next().ok_or_else(|| {
         "No UAC3 Type I DSD alternate with matching channels and 8-byte/64-bit slots was found".to_string()
     })?;
+    if format.synchronization_type == Some(1) && format.feedback_endpoint_address.is_none() {
+        return Err("Native DSD alternate requires implicit feedback, which is not supported by this USB transport".into());
+    }
     Ok(UsbNativeDsdStreamPlan {
         interface_number: format.interface_number,
         alternate_setting: format.alternate_setting,
