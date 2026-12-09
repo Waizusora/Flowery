@@ -1512,7 +1512,7 @@ mod tests {
             9, 4, 1, 1, 1, 1, 2, 0x30, 0,
             23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
             0x20, 0, 0, 0, 0, 0, 0, 0, 8, 64, 0, 0, 0,
-            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 5, 0x01, 0x09, 0x00, 0x02, 1,
             7, 0, 0x24, 0x47, 1, 0, 2,
         ];
         let plan = plan_uac3_native_dsd(&dsd_descriptors, 2_822_400, 2).unwrap();
@@ -1521,6 +1521,10 @@ mod tests {
         assert_eq!(plan.bit_resolution, 64);
         assert_eq!(plan.output_data_format, "native_dsd");
         assert!(plan.requires_uac2_clock_negotiation);
+
+        let mut implicit_feedback_descriptors = dsd_descriptors;
+        implicit_feedback_descriptors[31] = 0x05;
+        assert!(plan_uac3_native_dsd(&implicit_feedback_descriptors, 2_822_400, 2).is_err());
 
         let mut raw_data_descriptors = dsd_descriptors;
         raw_data_descriptors[19] = 0x40;
