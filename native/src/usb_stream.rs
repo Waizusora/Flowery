@@ -2259,19 +2259,22 @@ pub(super) fn start(
     if endpoint & 0x80 != 0 || endpoint & 0x0f == 0 {
         return Err("USB playback endpoint must be a non-zero OUT endpoint".into());
     }
-    if !(1..=16).contains(&interval) || !(1_000..=768_000).contains(&sample_rate) || channels == 0 {
+    if !(1..=16).contains(&interval) || !(1_000..=3_072_000).contains(&sample_rate)
+        || channels == 0 || channels > 8
+    {
         return Err("Invalid USB stream parameters".into());
     }
-    if !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || u16::from(subslot_bytes) * 8 < u16::from(valid_bits)
-        || !matches!(
-            (data_format, valid_bits, subslot_bytes),
-            (1, 16 | 20 | 24 | 32, 2..=4)
-                | (2, 8, 1)
-                | (3, 32, 4)
-        )
-    {
-        return Err("Invalid USB PCM subslot, precision, or data format combination".into());
+    let valid_transport_format = match data_format {
+        1 => matches!(valid_bits, 16 | 20 | 24 | 32) && (2..=4).contains(&subslot_bytes)
+            && u16::from(subslot_bytes) * 8 >= u16::from(valid_bits),
+        2 => valid_bits == 8 && subslot_bytes == 1,
+        3 => valid_bits == 32 && subslot_bytes == 4,
+        4 => valid_bits == 64 && subslot_bytes == 8,
+        5 => valid_bits == 24 && matches!(subslot_bytes, 3 | 4),
+        _ => false,
+    };
+    if !valid_transport_format {
+        return Err("Invalid USB PCM/DSD subslot, precision, or transport mode combination".into());
     }
 
     // Serialize session lookup with close: once close acquires this gate,
