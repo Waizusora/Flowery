@@ -444,7 +444,7 @@ impl StreamDecoder {
         let requested_ms = if self.duration_ms > 0 { position_ms.min(self.duration_ms) } else { position_ms };
         if self.dsd_source.is_some() {
             self.seek_dsd_to(requested_ms)?;
-            return Ok(requested_ms);
+            return Ok(self.dsd_position_ms);
         }
         let format = self.format.as_mut().ok_or("No container reader is configured for this stream")?;
         let seeked = format.seek(
