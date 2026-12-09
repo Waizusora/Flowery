@@ -349,6 +349,35 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdPcmOutputRate(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jni::sys::jlong,
+    max_output_rate: jint,
+    output_bits: jint,
+) -> jint {
+    if max_output_rate <= 0 || !(16..=32).contains(&output_bits) {
+        return -1;
+    }
+    let Some(decoder) = crate::streaming::decoder_ref(handle) else {
+        return -1;
+    };
+    let info = {
+        let guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
+        guard.dsd_source_info()
+    };
+    let Some((dsd_rate, channels, _)) = info else {
+        return -1;
+    };
+    match crate::dsd_engine::DsdPcmConverter::new(
+        dsd_rate, channels, max_output_rate as u32, output_bits as u32, 0,
+    ) {
+        Ok(converter) => converter.output_rate().min(i32::MAX as u32) as jint,
+        Err(_) => -1,
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativeDsd(
     mut env: JNIEnv,
     _class: JClass,
