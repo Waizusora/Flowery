@@ -291,6 +291,12 @@ mod tests {
         assert_eq!(plan.carrier_rate, 176_400);
         assert_eq!(plan.subslot_bytes, 3);
         assert!(resolve_dop_usb(&descriptor, 2_822_400, 192_000, true).is_err());
+        assert!(resolve_dop_usb(
+            &format(0x30, 2, 8, 64, false), 2_822_400, 176_400, true
+        ).is_err());
+        let mut implicit_feedback = descriptor.clone();
+        implicit_feedback.synchronization_type = Some(1);
+        assert!(resolve_dop_usb(&implicit_feedback, 2_822_400, 176_400, true).is_err());
     }
 
     #[test]
