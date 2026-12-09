@@ -99,8 +99,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
         || !(1..=16).contains(&interval)
         || sample_rate <= 0 || !(1..=8).contains(&channels)
-        || !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || !(1..=3).contains(&data_format)
+        || !matches!(
+            (data_format, valid_bits, subslot_bytes),
+            (1, 16 | 20 | 24 | 32, 2..=4)
+                | (2, 8, 1)
+                | (3, 32, 4)
+                | (4, 64, 8)
+                | (5, 24, 3 | 4)
+        )
         || !((feedback_endpoint == 0 && feedback_max_packet_size == 0 && feedback_interval == 0 && feedback_interval_mode == 0)
             || ((0x81..=0x8f).contains(&feedback_endpoint)
                 && (3..=4).contains(&feedback_max_packet_size)
