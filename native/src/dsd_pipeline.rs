@@ -255,24 +255,8 @@ impl<R: Read> DsdPcmByteProducer<R> {
         format: crate::pcm_format::PcmFormat,
         dither_seed: u64,
     ) -> Result<Self, String> {
-        let format = format.validate().map_err(str::to_string)?;
-        let pipeline = DsdPlaybackPipeline::from_dsd_reader(reader, DsdOutputMode::Pcm {
-            max_output_rate: format.sample_rate,
-            output_bits: u32::from(format.valid_bits),
-            dither_seed,
-        })?;
-        let actual_rate = pipeline.pcm_converter.as_ref()
-            .ok_or("DSD PCM converter was not initialized")?.output_rate();
-        if actual_rate != format.sample_rate {
-            return Err(format!(
-                "DSD-to-PCM converter selected {actual_rate} Hz but output route negotiated {} Hz",
-                format.sample_rate
-            ));
-        }
-        if pipeline.channels() != usize::from(format.channels) {
-            return Err("DSD source channel count does not match negotiated output route".into());
-        }
-        Ok(Self { pipeline, format, pending: Vec::new() })
+        let reader = DsdFileReader::new(reader)?;
+        Self::from_dsd_reader(reader, format, dither_seed)
     }
 
     pub(super) fn from_dsd_reader(
