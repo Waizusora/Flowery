@@ -1523,7 +1523,7 @@ mod tests {
         assert!(plan.requires_uac2_clock_negotiation);
 
         let mut implicit_feedback_descriptors = dsd_descriptors;
-        implicit_feedback_descriptors[31] = 0x05;
+        implicit_feedback_descriptors[35] = 0x05;
         assert!(plan_uac3_native_dsd(&implicit_feedback_descriptors, 2_822_400, 2).is_err());
 
         let mut raw_data_descriptors = dsd_descriptors;
