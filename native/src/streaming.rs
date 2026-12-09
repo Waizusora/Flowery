@@ -629,6 +629,11 @@ impl StreamDecoder {
         let (channels, subslot_bytes, slot_bits) = match plan {
             crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(plan) =>
                 (plan.channels, 8usize, 64u64),
+            crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac2(plan) => (
+                usize::from(plan.profile.channels),
+                usize::from(plan.profile.subslot_bytes),
+                u64::from(plan.profile.clock_divisor),
+            ),
             crate::dsd_pipeline::DsdUsbOutputPlan::Dop(plan) =>
                 (plan.channels, plan.subslot_bytes, 16u64),
         };
@@ -682,6 +687,11 @@ impl StreamDecoder {
         let (channels, subslot_bytes, slot_bits) = match plan {
             crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(plan) =>
                 (plan.channels, 8usize, 64u64),
+            crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac2(plan) => (
+                usize::from(plan.profile.channels),
+                usize::from(plan.profile.subslot_bytes),
+                u64::from(plan.profile.clock_divisor),
+            ),
             crate::dsd_pipeline::DsdUsbOutputPlan::Dop(plan) =>
                 (plan.channels, plan.subslot_bytes, 16u64),
         };
