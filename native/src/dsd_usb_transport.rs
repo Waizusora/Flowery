@@ -379,7 +379,7 @@ mod tests {
             Uac2DsdPacking::ByteInterleaved, Uac2DsdBitOrder::MostSignificantBitFirst,
         )).unwrap();
         byte.serialize(&input, &mut output).unwrap();
-        assert_eq!(output, [1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14]);
+        assert_eq!(output, [1, 0x11, 2, 0x12, 3, 0x13, 4, 0x14]);
 
         let mut word16 = NativeDsdUac2Serializer::new(uac2_profile(
             Uac2DsdPacking::Word16Le, Uac2DsdBitOrder::MostSignificantBitFirst,
@@ -397,7 +397,7 @@ mod tests {
             Uac2DsdPacking::Word32Be, Uac2DsdBitOrder::MostSignificantBitFirst,
         )).unwrap();
         big_endian.serialize(&input, &mut output).unwrap();
-        assert_eq!(output, [1, 0x11, 2, 0x12, 3, 0x13, 4, 0x14]);
+        assert_eq!(output, [1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14]);
     }
 
     #[test]
