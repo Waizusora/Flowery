@@ -233,6 +233,72 @@ impl<R: Read> DsdPlaybackPipeline<R> {
 }
 
 
+/// Byte-producing DSD-to-PCM adapter shared by the USB PCM producer and
+/// the AAudio SPSC output producer. It preserves decoder/FIR state between
+/// calls and only returns bytes in the exact negotiated PCM subslot layout.
+pub(super) struct DsdPcmByteProducer<R: Read> {
+    pipeline: DsdPlaybackPipeline<R>,
+    format: crate::pcm_format::PcmFormat,
+    pending: Vec<u8>,
+}
+
+impl<R: Read> DsdPcmByteProducer<R> {
+    pub(super) fn new(
+        reader: R,
+        format: crate::pcm_format::PcmFormat,
+        dither_seed: u64,
+    ) -> Result<Self, String> {
+        let format = format.validate().map_err(str::to_string)?;
+        let pipeline = DsdPlaybackPipeline::new(reader, DsdOutputMode::Pcm {
+            max_output_rate: format.sample_rate,
+            output_bits: u32::from(format.valid_bits),
+            dither_seed,
+        })?;
+        let actual_rate = pipeline.pcm_converter.as_ref()
+            .ok_or("DSD PCM converter was not initialized")?.output_rate();
+        if actual_rate != format.sample_rate {
+            return Err(format!(
+                "DSD-to-PCM converter selected {actual_rate} Hz but output route negotiated {} Hz",
+                format.sample_rate
+            ));
+        }
+        if pipeline.channels() != usize::from(format.channels) {
+            return Err("DSD source channel count does not match negotiated output route".into());
+        }
+        Ok(Self { pipeline, format, pending: Vec::new() })
+    }
+
+    /// Returns one packed PCM chunk. The caller writes it to its existing
+    /// bounded USB/AAudio producer queue and pauses by simply not requesting
+    /// another chunk; the FIR and source-reader state remain intact.
+    pub(super) fn next_bytes(&mut self) -> Result<Option<Vec<u8>>, String> {
+        loop {
+            match self.pipeline.next_chunk()? {
+                Some(DsdOutputChunk::Pcm { sample_rate, channels, bits, samples }) => {
+                    if sample_rate != self.format.sample_rate
+                        || channels != usize::from(self.format.channels)
+                        || bits != u32::from(self.format.valid_bits)
+                    {
+                        return Err("DSD-to-PCM output changed its negotiated format mid-stream".into());
+                    }
+                    crate::pcm_format::encode_dsd_pcm_codes(
+                        &samples,
+                        bits as u8,
+                        self.format,
+                        1,
+                        &mut self.pending,
+                    ).map_err(str::to_string)?;
+                    if !self.pending.is_empty() {
+                        return Ok(Some(std::mem::take(&mut self.pending)));
+                    }
+                }
+                Some(_) => return Err("DSD-to-PCM byte producer received a non-PCM output chunk".into()),
+                None => return Ok(None),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DsdOutputChunk, DsdOutputMode, DsdPlaybackPipeline};
