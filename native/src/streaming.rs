@@ -1678,6 +1678,55 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+
+    #[test]
+    fn direct_dsd_usb_mode_supports_pause_seek_route_change_and_eof() {
+        use std::os::fd::AsRawFd;
+
+        let raw: Vec<u8> = (0usize..2 * 65_536)
+            .map(|index| (index.wrapping_mul(29).wrapping_add(11) & 0xff) as u8)
+            .collect();
+        let path = std::env::temp_dir().join(format!("flowery-dsd-usb-stream-{}.dff", std::process::id()));
+        std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
+        let file = File::open(&path).unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+
+        decoder.configure_dsd_usb_output(4, 44_100, 2, 64, 8).unwrap();
+        let first = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
+        assert_eq!(first.len(), 64 * 2 * 8);
+        let paused_source_position = decoder.dsd_position_source_samples;
+        // Pause is represented by not requesting another producer chunk.
+        assert_eq!(decoder.dsd_position_source_samples, paused_source_position);
+        let resumed = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
+        assert_eq!(resumed.len(), 64 * 2 * 8);
+        assert_eq!(decoder.dsd_position_source_samples, paused_source_position + 64 * 64);
+
+        assert_eq!(decoder.seek_to(10).unwrap(), 10);
+        assert_eq!(decoder.dsd_position_ms, 10);
+        let after_seek = decoder.read_dsd_usb_bytes(32).unwrap().unwrap();
+        assert_eq!(after_seek.len(), 32 * 2 * 8);
+
+        // Switch Native DSD to DoP at the same source bit position. The
+        // producer is rebuilt from the file and the DoP marker phase is
+        // advanced while seeking to that position.
+        let position_before_route_change = decoder.dsd_position_source_samples;
+        decoder.configure_dsd_usb_output(5, 176_400, 2, 24, 3).unwrap();
+        assert_eq!(decoder.dsd_position_source_samples, position_before_route_change);
+        let dop = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
+        assert_eq!(dop.len(), 64 * 2 * 3);
+        assert!(dop.chunks_exact(3).all(|word| matches!(word[2], 0x05 | 0xfa)));
+
+        while let Some(bytes) = decoder.read_dsd_usb_bytes(16_384).unwrap() {
+            assert!(!bytes.is_empty());
+            assert_eq!(bytes.len() % 6, 0);
+        }
+        assert!(decoder.dsd_eof);
+        assert_eq!(decoder.read_dsd_usb_bytes(16).unwrap(), None);
+
+        drop(decoder);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn album_decoder_path_applies_album_gain_instead_of_track_gain() {
         let metadata = ReplayGainMetadata::from_values(
