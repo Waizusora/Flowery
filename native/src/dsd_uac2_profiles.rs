@@ -72,6 +72,49 @@ pub(crate) fn find_profile(
     })
 }
 
+
+/// Resolve a connected device against the production registry. The requested
+/// transport rate is derived from the profile ratio; the USB session must still
+/// verify the actual Clock Source rate with GET_CUR after SET_CUR at start.
+pub(crate) fn resolve_device_profile(
+    vendor_id: u16,
+    product_id: u16,
+    formats: &[UsbAudioFormat],
+    dsd_rate: u32,
+    channels: u8,
+) -> Result<Uac2NativeDsdPlan, String> {
+    let mut matched_identity = false;
+    let mut last_error = None;
+    for format in formats.iter().filter(|format| {
+        format.protocol == 0x20 && format.raw_data && !format.dsd_format
+            && format.channels == Some(channels)
+    }) {
+        let Some(profile) = find_profile(
+            vendor_id, product_id, format.interface_number, format.alternate_setting,
+        ) else {
+            continue;
+        };
+        matched_identity = true;
+        let divisor = u32::from(profile.clock_divisor);
+        if divisor == 0 || dsd_rate == 0 || !dsd_rate.is_multiple_of(divisor) {
+            last_error = Some("DSD rate is incompatible with the matched UAC2 profile clock ratio".to_string());
+            continue;
+        }
+        let requested_transport_rate = dsd_rate / divisor;
+        match resolve(
+            vendor_id, product_id, profile, format, dsd_rate, requested_transport_rate,
+        ) {
+            Ok(plan) => return Ok(plan),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if matched_identity {
+        Err(last_error.unwrap_or_else(|| "Matched UAC2 profile did not resolve".into()))
+    } else {
+        Err("No validated UAC2 Native DSD profile matches this VID/PID and RAW_DATA alternate".into())
+    }
+}
+
 /// Resolve a profile only when the complete descriptor and clock tuple match.
 /// RAW_DATA without an exact validated profile is never promoted to Native DSD.
 pub(crate) fn resolve(
@@ -138,7 +181,7 @@ pub(crate) fn resolve(
 
 #[cfg(test)]
 mod tests {
-    use super::{find_profile, resolve, Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile};
+    use super::{find_profile, resolve, resolve_device_profile, Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile};
     use crate::usb_audio::{UsbAudioDataFormat, UsbAudioFormat};
 
     fn test_profile() -> Uac2NativeDsdProfile {
@@ -225,5 +268,7 @@ mod tests {
     fn production_registry_has_no_unverified_device_entries() {
         assert!(find_profile(0x1234, 0x5678, 2, 3).is_none());
         assert!(find_profile(0, 0, 0, 0).is_none());
+        assert!(resolve_device_profile(0x1234, 0x5678, &[raw_format()], 2_822_400, 2)
+            .unwrap_err().contains("No validated UAC2 Native DSD profile"));
     }
 }
