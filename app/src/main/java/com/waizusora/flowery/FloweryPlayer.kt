@@ -262,6 +262,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         check(resetPositionMs >= 0L) {
                             "Unable to restore the DSD source position before PCM fallback"
                         }
+                        actualStartPositionMs = resetPositionMs
                         directUsb = UsbNativePlaybackSession.open(
                             context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
                             dsdTransportMode = DsdUsbTransportMode.Pcm
