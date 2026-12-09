@@ -200,7 +200,7 @@ mod tests {
         format.interface_number = 1;
         assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
 
-        let format = raw_format();
+        let mut format = raw_format();
         assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 44_100).is_err());
         assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_401, 88_200).is_err());
         assert!(resolve(0xffff, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
