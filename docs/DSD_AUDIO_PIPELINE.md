@@ -101,22 +101,28 @@ do not disturb the caller's Android document descriptor offset.
       source DSD sample position rather than reusing output-rate frame counts.
 - [x] Pause/resume leaves the decoder and decimator state resident; EOF drains
       the decimator's FIR tail before reporting end-of-stream.
-- [x] Added direct-USB DoP and UAC3 Native DSD byte producers, including marker
-      checks, 24-bit/32-bit DoP packing, 64-bit Native DSD slot packing, and
-      CRC-before-output behavior for DST frames.
-- [ ] Connect the direct-USB DoP and Native DSD byte producers to the isochronous
-      USB queue and route-negotiation lifecycle. The existing USB PCM queue
-      integration is complete, but direct DSD transport is not yet enabled.
+- [x] Direct-USB DoP and UAC3 Native DSD byte producers are connected to the
+      existing bounded isochronous USB queue. They use the negotiated transport
+      clock, endpoint packet size, channel count, and subslot width.
+- [x] Native DSD auto-selection requires the distinct UAC3 Type I DSD bit D5,
+      8-byte/64-bit slots, and a complete Clock Source path. The session performs
+      Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation at DSD/64 before start.
+- [x] DoP uses a PCM Type I alternate at exactly DSD/16, with 24 valid bits and
+      3- or 4-byte subslots. It requires explicit caller authorization
+      (allowDop=true) and is never selected by Auto mode.
 - [ ] Complete device-specific UAC2 Native DSD quirk profiles. UAC2 RAW_DATA is
       generic uninterpreted data and cannot identify the device's DSD word
       packing by itself.
 - [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
       DoP DACs. No physical DAC test is claimed by host CI.
 
-UAC3 Native DSD is selected only from the distinct Type I DSD format bit, with
-8-byte/64-bit subslots and a negotiated clock at DSD rate / 64. UAC3 RAW_DATA is
-a different format bit. DoP remains PCM Type I on the wire and is selected only
-when explicitly authorized and when the negotiated clock equals DSD rate / 16.
+UAC3 Native DSD is selected only from the distinct Type I DSD format bit D5,
+with 8-byte/64-bit subslots and a verified Clock Source rate at DSD rate / 64.
+UAC3 RAW_DATA bit D6 is a different format and is not treated as DSD. DoP
+remains PCM Type I on the wire and is selected only when explicitly authorized
+and when the negotiated clock equals DSD rate / 16. The application Auto mode
+prefers validated UAC3 Native DSD and otherwise falls back to DSD-to-PCM; DoP
+is available through the explicit session mode but is not automatically enabled.
 
 ## Current implementation status
 
