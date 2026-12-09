@@ -495,6 +495,7 @@ impl StreamDecoder {
         if self.dsd_pcm_producer.is_some() && self.dsd_output_format == Some(format) {
             return Ok(());
         }
+        self.dsd_pending_bytes.clear();
         let reader = match self.dsd_reader.take() {
             Some(reader) => reader,
             None => self.make_dsd_reader()?,
@@ -618,6 +619,8 @@ impl StreamDecoder {
         if self.dsd_usb_producer.is_some() && self.dsd_usb_plan == Some(plan) {
             return Ok(());
         }
+        self.dsd_pending_bytes.clear();
+        self.dsd_usb_pending_bytes.clear();
         let reader = match self.dsd_reader.take() {
             Some(reader) => reader,
             None => self.make_dsd_reader()?,
