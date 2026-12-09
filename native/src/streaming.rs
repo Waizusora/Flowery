@@ -1724,12 +1724,23 @@ mod tests {
         assert_eq!(dop[8], 0xfa);
         assert!(dop.chunks_exact(3).all(|word| matches!(word[2], 0x05 | 0xfa)));
 
-        while let Some(bytes) = decoder.read_dsd_usb_bytes(16_384).unwrap() {
+        let pcm_format = crate::pcm_format::PcmFormat {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        decoder.configure_dsd_pcm_output(pcm_format, 0x5678).unwrap();
+        assert_eq!(decoder.dsd_output_format, Some(pcm_format));
+        let pcm_after_route_change = decoder.read_dsd_pcm_bytes(32).unwrap().unwrap();
+        assert_eq!(pcm_after_route_change.len(), 32 * 2 * 3);
+        while let Some(bytes) = decoder.read_dsd_pcm_bytes(16_384).unwrap() {
             assert!(!bytes.is_empty());
             assert_eq!(bytes.len() % 6, 0);
         }
         assert!(decoder.dsd_eof);
-        assert_eq!(decoder.read_dsd_usb_bytes(16).unwrap(), None);
+        assert_eq!(decoder.read_dsd_pcm_bytes(16).unwrap(), None);
 
         drop(decoder);
         drop(file);
