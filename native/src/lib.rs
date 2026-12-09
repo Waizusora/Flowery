@@ -313,6 +313,114 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSourceInfo(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jni::sys::jlong,
+) -> jni::sys::jlongArray {
+    let Some(decoder) = crate::streaming::decoder_ref(handle) else {
+        return std::ptr::null_mut();
+    };
+    let info = {
+        let guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
+        guard.dsd_source_info()
+    };
+    let Some((dsd_rate, channels, duration_ms)) = info else {
+        return std::ptr::null_mut();
+    };
+    let values = [
+        jni::sys::jlong::from(dsd_rate),
+        jni::sys::jlong::try_from(channels).unwrap_or(-1),
+        jni::sys::jlong::try_from(duration_ms).unwrap_or(jni::sys::jlong::MAX),
+    ];
+    match env.new_long_array(values.len() as i32) {
+        Ok(array) => {
+            if let Err(error) = env.set_long_array_region(&array, 0, &values) {
+                let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+                return std::ptr::null_mut();
+            }
+            array.into_raw()
+        }
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativeDsd(
+    mut env: JNIEnv,
+    _class: JClass,
+    descriptors: JByteArray,
+    dsd_rate: jint,
+    channels: jint,
+) -> jstring {
+    let bytes = match jbytes(&mut env, &descriptors) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if dsd_rate <= 0 || !(1..=8).contains(&channels) {
+        serde_json::json!({"ok": false, "error": "Invalid Native DSD source rate or channel count"})
+    } else {
+        match crate::usb_audio::plan_uac3_native_dsd(&bytes, dsd_rate as u32, channels as u8) {
+            Err(error) => serde_json::json!({"ok": false, "error": error}),
+            Ok(plan) => {
+                match crate::usb_uac2::parse_playback_clock_info_for_interface(
+                    &bytes, Some(plan.interface_number),
+                ) {
+                    Err(error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("UAC3 Native DSD clock topology could not be resolved: {error}")
+                    }),
+                    Ok(clock) if clock.streaming_interface_number != plan.interface_number
+                        || clock.clock_paths.is_empty() =>
+                    {
+                        serde_json::json!({
+                            "ok": false,
+                            "error": "UAC3 Native DSD alternate has no complete playback Clock Source path"
+                        })
+                    }
+                    Ok(clock) => {
+                        let mut value = match serde_json::to_value(&plan) {
+                            Ok(value) => value,
+                            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({
+                                "ok": false, "error": format!("Unable to serialize Native DSD plan: {error}")
+                            }).to_string()),
+                        };
+                        value["ok"] = serde_json::json!(true);
+                        value["output_sample_rate"] = serde_json::json!(plan.sample_rate);
+                        value["output_valid_bits"] = serde_json::json!(64);
+                        value["output_subslot_bytes"] = serde_json::json!(8);
+                        value["requires_resampling"] = serde_json::json!(false);
+                        value["requires_bit_depth_conversion"] = serde_json::json!(false);
+                        value["requires_sample_format_conversion"] = serde_json::json!(false);
+                        value["bit_perfect_candidate"] = serde_json::json!(true);
+                        value["bit_perfect_reason"] = serde_json::json!("Native UAC3 DSD with validated 64-bit transport slots");
+                        value["uac2_control_interface_number"] = serde_json::json!(clock.control_interface_number);
+                        value["uac2_clock_source_entity_id"] = serde_json::json!(clock.clock_source_entity_id);
+                        value["uac2_clock_controls"] = serde_json::json!(clock.clock_controls);
+                        value["uac2_clock_selector_entity_id"] = serde_json::json!(clock.clock_selector_entity_id);
+                        value["uac2_clock_selector_controls"] = serde_json::json!(clock.clock_selector_controls);
+                        value["uac2_selector_clock_sources"] = serde_json::json!(clock.selector_clock_sources);
+                        value["uac2_selector_source_controls"] = serde_json::json!(clock.selector_source_controls);
+                        value["uac2_clock_multiplier_entity_id"] = serde_json::json!(clock.clock_multiplier_entity_id);
+                        value["uac2_clock_multiplier_controls"] = serde_json::json!(clock.clock_multiplier_controls);
+                        value["uac2_clock_paths"] = serde_json::json!(clock.clock_paths);
+                        value["uac2_terminal_link"] = serde_json::json!(clock.terminal_link);
+                        serde_json::Value::Object(value.as_object().cloned().unwrap_or_default())
+                    }
+                }
+            }
+        }
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibility(
     mut env: JNIEnv,
     _class: JClass,
