@@ -725,12 +725,37 @@ internal class UsbNativePlaybackSession private constructor(
                     fun pcmPlan(
                         rate: Int = sampleRate,
                         bits: Int = sourceBits,
-                        format: Int = sourceDataFormat
-                    ) = JSONObject(
-                        NativeAudio.nativePlanUsbOutputCompatibility(
-                            rawDescriptors, rate, channels, bits, format
+                        format: Int = sourceDataFormat,
+                        validateDsdPcm: Boolean = true
+                    ): JSONObject {
+                        val plan = JSONObject(
+                            NativeAudio.nativePlanUsbOutputCompatibility(
+                                rawDescriptors, rate, channels, bits, format
+                            )
                         )
-                    )
+                        if (validateDsdPcm && dsdSourceInfo != null && plan.optBoolean("ok")) {
+                            val outputRate = plan.optInt("output_sample_rate", -1)
+                            val outputBits = plan.optInt("output_valid_bits", -1)
+                            val integerPcm = plan.optString("output_data_format") == "pcm" &&
+                                outputBits in setOf(16, 20, 24, 32) &&
+                                plan.optInt("output_subslot_bytes", -1) in 2..4
+                            val decimatorRate = if (integerPcm && outputRate > 0) {
+                                NativeAudio.nativeGetDsdPcmOutputRate(decoderHandle, outputRate, outputBits)
+                            } else -1
+                            if (decimatorRate != outputRate) {
+                                plan.put("ok", false)
+                                plan.put("error", "No exact DSD decimator rate matches the negotiated USB PCM alternate")
+                            } else {
+                                plan.put("requires_resampling", false)
+                                plan.put("requires_bit_depth_conversion", false)
+                                plan.put("requires_sample_format_conversion", false)
+                                plan.put("bit_perfect_candidate", false)
+                                plan.put("bit_perfect_reason", "DSD-to-PCM decimation")
+                                plan.put("rate_authority", "dsd_pcm_decimator")
+                            }
+                        }
+                        return plan
+                    }
                     val dsdRate = dsdSourceInfo?.getOrNull(0)?.toInt()
                     when (dsdTransportMode) {
                         DsdUsbTransportMode.Pcm -> pcmPlan()
@@ -749,7 +774,7 @@ internal class UsbNativePlaybackSession private constructor(
                             val rate = dsdRate ?: throw IllegalStateException("DSD source rate is unavailable")
                             if (rate % 16 != 0) throw IllegalArgumentException("DSD rate cannot form an integral DoP carrier clock")
                             val carrierRate = rate / 16
-                            val plan = pcmPlan(carrierRate, 24, 1)
+                            val plan = pcmPlan(carrierRate, 24, 1, validateDsdPcm = false)
                             if (plan.optBoolean("ok")) {
                                 val exactCarrier = plan.optInt("output_sample_rate", -1) == carrierRate
                                 val exactDepth = plan.optInt("output_valid_bits", -1) == 24
