@@ -745,6 +745,42 @@ pub(super) fn encode_normalized_usb_pcm(
 }
 
 
+/// Packs already-quantized DSD-to-PCM codes into a negotiated USB Type I
+/// integer PCM subslot. The DSD quantizer has already applied its dither, so
+/// this boundary only performs the descriptor-required left alignment.
+pub(super) fn encode_dsd_pcm_codes(
+    samples: &[i32],
+    source_bits: u8,
+    format: PcmFormat,
+    data_format: u8,
+    output: &mut Vec<u8>,
+) -> Result<(), &'static str> {
+    let format = format.validate()?;
+    if data_format != 1
+        || !matches!(source_bits, 16 | 20 | 24 | 32)
+        || source_bits != format.valid_bits
+        || format.valid_bits as u16 > format.subslot_bytes as u16 * 8
+        || !matches!(format.subslot_bytes, 2..=4)
+    {
+        return Err("DSD PCM precision does not match the negotiated USB integer PCM subslot");
+    }
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
+        return Err("DSD PCM sample count is not aligned to complete channel frames");
+    }
+
+    let minimum = -(1_i64 << (source_bits - 1));
+    let maximum = (1_i64 << (source_bits - 1)) - 1;
+    let left_shift = u32::from(format.subslot_bytes) * 8 - u32::from(source_bits);
+    output.clear();
+    output.reserve(samples.len().saturating_mul(usize::from(format.subslot_bytes)));
+    for &sample in samples {
+        let quantized = i64::from(sample).clamp(minimum, maximum);
+        let aligned = quantized << left_shift;
+        output.extend_from_slice(&aligned.to_le_bytes()[..usize::from(format.subslot_bytes)]);
+    }
+    Ok(())
+}
+
 /// Stateful conversion boundary for a negotiated USB DAC tuple.
 /// Exact source/output tuple matches retain the typed integer fast path.
 pub(super) struct UsbPcmOutputPipeline {
