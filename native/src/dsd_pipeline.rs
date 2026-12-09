@@ -317,6 +317,7 @@ impl<R: Read> DsdPcmByteProducer<R> {
 
 /// Direct-USB byte adapter for DoP and standardized UAC3 Native DSD.
 /// Capability/clock negotiation must be completed before constructing it.
+#[derive(Clone, Copy)]
 pub(super) enum DsdUsbOutputPlan {
     NativeUac3(crate::dsd_usb_transport::NativeDsdUac3Plan),
     Dop(crate::dsd_usb_transport::DopUsbPlan),
