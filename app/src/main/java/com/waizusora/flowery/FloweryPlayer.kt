@@ -238,12 +238,38 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                             "Unable to seek the decoder to the requested USB playback start position"
                         }
                     }
-                    val directUsb = UsbNativePlaybackSession.open(
+                    var directUsb = UsbNativePlaybackSession.open(
                         context, handle, sourceRate, channels, sourceBits, sourceDataFormat
                     ).getOrThrow()
                     usbPlaybackSession = directUsb
                     val applySafeStartupVolume = !safeUsbVolumeInitialized
-                    directUsb.start(actualStartPositionMs, applySafeStartupVolume = applySafeStartupVolume).getOrThrow()
+                    val initialUsbStart = directUsb.start(
+                        actualStartPositionMs,
+                        applySafeStartupVolume = applySafeStartupVolume
+                    )
+                    if (initialUsbStart.isFailure && directUsb.shouldFallbackToPcmOnStartFailure) {
+                        val nativeDsdFailure = initialUsbStart.exceptionOrNull()
+                        directUsb.close()
+                        directUsb = UsbNativePlaybackSession.open(
+                            context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
+                            dsdTransportMode = DsdUsbTransportMode.Pcm
+                        ).getOrThrow()
+                        usbPlaybackSession = directUsb
+                        directUsb.start(
+                            actualStartPositionMs,
+                            applySafeStartupVolume = applySafeStartupVolume
+                        ).getOrElse { fallbackError ->
+                            throw IllegalStateException(
+                                "Native DSD clock negotiation failed and DSD-to-PCM USB fallback also failed",
+                                fallbackError
+                            )
+                        }
+                        if (nativeDsdFailure != null) {
+                            Log.w("FloweryPlayer", "Native DSD negotiation failed; using DSD-to-PCM USB output", nativeDsdFailure)
+                        }
+                    } else {
+                        initialUsbStart.getOrThrow()
+                    }
                     if (applySafeStartupVolume) safeUsbVolumeInitialized = true
                     pendingSeekMs.getAndSet(-1L).takeIf { it >= 0L }?.let { queued ->
                         directUsb.seek(segmentStartMs + queued.coerceAtLeast(0L)).getOrThrow()
