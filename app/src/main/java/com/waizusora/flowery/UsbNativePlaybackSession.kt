@@ -755,11 +755,16 @@ internal class UsbNativePlaybackSession private constructor(
                                 val noConversion = !plan.optBoolean("requires_resampling") &&
                                     !plan.optBoolean("requires_bit_depth_conversion") &&
                                     !plan.optBoolean("requires_sample_format_conversion")
-                                if (exactCarrier && exactDepth && exactSubslot && exactPcm && noConversion) {
+                                val syncType = plan.optInt("synchronization_type", -1)
+                                val feedbackEndpoint = plan.optInt("feedback_endpoint_address", 0)
+                                val supportedFeedback = !plan.optBoolean("uses_implicit_feedback") &&
+                                    !(syncType == 1 && feedbackEndpoint == 0)
+                                if (exactCarrier && exactDepth && exactSubslot && exactPcm &&
+                                    noConversion && supportedFeedback) {
                                     plan.put("output_data_format", "dop")
                                 } else {
                                     plan.put("ok", false)
-                                    plan.put("error", "DoP requires an exact 24-bit PCM alternate at DSD/16 with no conversion")
+                                    plan.put("error", "DoP requires an exact 24-bit PCM alternate at DSD/16, no conversion, and supported feedback")
                                 }
                             }
                             plan
