@@ -1488,6 +1488,22 @@ mod tests {
     }
 
     #[test]
+    fn detects_uac3_generic_raw_data_bit_without_claiming_native_dsd() {
+        let descriptors = [
+            9, 4, 1, 1, 1, 1, 2, 0x30, 0,
+            23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
+            0x40, 0, 0, 0, 0, 0, 0, 0, 8, 64, 0, 0, 0,
+            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 0, 0x24, 0x47, 1, 0, 2,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        assert!(parsed.formats[0].raw_data);
+        assert!(!parsed.formats[0].dsd_format);
+        assert!(plan_uac3_native_dsd(&descriptors, 2_822_400, 2).is_err());
+    }
+
+    #[test]
     fn plans_native_dsd_only_from_uac3_dsd_format_bit_not_raw_data() {
         let dsd_descriptors = [
             9, 4, 1, 1, 1, 1, 2, 0x30, 0,
@@ -1606,7 +1622,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_uac3_raw_data_with_standard_64_bit_dsd_subslots() {
+    fn detects_uac3_dsd_format_bit_separately_from_raw_data() {
         let descriptors = [
             9, 4, 1, 1, 1, 1, 2, 0x30, 0,
             23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
