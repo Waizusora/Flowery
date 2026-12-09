@@ -155,8 +155,11 @@ internal class UsbNativePlaybackSession private constructor(
     private val requiresBitDepthConversion: Boolean,
     private val requiresSampleFormatConversion: Boolean,
     private val bitPerfectCandidate: Boolean,
-    private val rateAuthority: String
+    private val rateAuthority: String,
+    private val autoDsdFallbackAllowed: Boolean
 ) : Closeable {
+    internal val shouldFallbackToPcmOnStartFailure: Boolean
+        get() = autoDsdFallbackAllowed && dataFormat == 4
     internal val outputSampleRateHz: Int get() = sampleRate
     internal val outputBitDepth: Int get() = validBits
     internal val outputFormatLabel: String
@@ -1128,7 +1131,8 @@ internal class UsbNativePlaybackSession private constructor(
                         compatibilityJson.optBoolean("requires_bit_depth_conversion"),
                         compatibilityJson.optBoolean("requires_sample_format_conversion"),
                         compatibilityJson.optString("bit_perfect") == "candidate",
-                        rateAuthority
+                        rateAuthority,
+                        dsdTransportMode == DsdUsbTransportMode.Auto
                     )
                 )
             }
