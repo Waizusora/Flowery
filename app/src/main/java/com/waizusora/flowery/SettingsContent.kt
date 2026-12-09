@@ -74,6 +74,11 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
     var replayGainAlbumPreamp by remember(context) { mutableStateOf(replayGainInitial.albumPreampDb) }
     var replayGainPreventClipping by remember(context) { mutableStateOf(replayGainInitial.preventClipping) }
+    val dsdUsbInitial = remember(context) { DsdUsbPreferences.read(context) }
+    var dsdUsbMode by remember(context) { mutableStateOf(dsdUsbInitial) }
+    LaunchedEffect(page, dsdUsbMode) {
+        if (page == SettingsPage.AUDIO) DsdUsbPreferences.save(context, dsdUsbMode)
+    }
     LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping) {
         if (page == SettingsPage.AUDIO) {
             ReplayGainPreferences.saveAndApply(
@@ -154,6 +159,49 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 style = MaterialTheme.typography.titleSmall)
             Text(detectedOutput.displayName, color = color,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DSD USB OUTPUT", color = color,
+                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        when (dsdUsbMode) {
+                            DsdUsbOutputMode.Auto ->
+                                "Prefer standard UAC3 Native DSD when its format and clock are verified; otherwise use DSD-to-PCM. DoP is not selected automatically."
+                            DsdUsbOutputMode.Dop ->
+                                "Use DoP 1.1 over an exact 24-bit PCM alternate at DSD/16. This is an explicit opt-in and requires a compatible DAC."
+                            DsdUsbOutputMode.Pcm ->
+                                "Convert DSD to integer PCM and send it through the normal USB PCM output path."
+                        },
+                        color = muted, style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Auto,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Auto },
+                            label = { Text("Auto") }
+                        )
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Dop,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Dop },
+                            label = { Text("DoP") }
+                        )
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Pcm,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Pcm },
+                            label = { Text("PCM") }
+                        )
+                    }
+                    Text("Applies to the next USB playback session.", color = muted,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
