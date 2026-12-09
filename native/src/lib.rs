@@ -406,11 +406,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                         "error": format!("UAC3 Native DSD clock topology could not be resolved: {error}")
                     }),
                     Ok(clock) if clock.streaming_interface_number != plan.interface_number
-                        || clock.clock_paths.is_empty() =>
+                        || clock.clock_paths.is_empty()
+                        || clock.clock_source_entity_id == 0
+                        || (clock.clock_controls & 0x03) != 0x03
+                        || clock.clock_paths.iter().any(|path| (path.source_controls & 0x03) != 0x03) =>
                     {
                         serde_json::json!({
                             "ok": false,
-                            "error": "UAC3 Native DSD alternate has no complete playback Clock Source path"
+                            "error": "UAC3 Native DSD requires a complete playback Clock Source path with readable and writable frequency controls"
                         })
                     }
                     Ok(clock) => {
