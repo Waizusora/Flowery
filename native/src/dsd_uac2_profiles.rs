@@ -15,6 +15,12 @@ pub(crate) enum Uac2DsdPacking {
     Word32Be,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Uac2DsdBitOrder {
+    MostSignificantBitFirst,
+    LeastSignificantBitFirst,
+}
+
 impl Uac2DsdPacking {
     fn word_bytes(self) -> usize {
         match self {
@@ -35,6 +41,7 @@ pub(crate) struct Uac2NativeDsdProfile {
     pub subslot_bytes: u8,
     pub bit_resolution: u8,
     pub packing: Uac2DsdPacking,
+    pub bit_order: Uac2DsdBitOrder,
     /// Number of DSD bits represented by one USB transport clock tick.
     pub clock_divisor: u8,
 }
@@ -114,6 +121,13 @@ pub(crate) fn resolve(
         return Err("DSD rate is not divisible by the profile transport clock ratio".into());
     }
     let transport_rate = dsd_rate / u32::from(profile.clock_divisor);
+    let rate_advertised = format.sample_rates.contains(&transport_rate)
+        || format.continuous_rate_range.is_some_and(|(min, max)| {
+            transport_rate >= min && transport_rate <= max
+        });
+    if !rate_advertised {
+        return Err("Profile transport clock is outside the alternate's advertised rate range".into());
+    }
     if negotiated_clock_rate != transport_rate {
         return Err(format!(
             "Negotiated UAC2 clock {negotiated_clock_rate} Hz does not match profile transport rate {transport_rate} Hz"
@@ -124,7 +138,7 @@ pub(crate) fn resolve(
 
 #[cfg(test)]
 mod tests {
-    use super::{find_profile, resolve, Uac2DsdPacking, Uac2NativeDsdProfile};
+    use super::{find_profile, resolve, Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile};
     use crate::usb_audio::{UsbAudioDataFormat, UsbAudioFormat};
 
     fn test_profile() -> Uac2NativeDsdProfile {
@@ -137,6 +151,7 @@ mod tests {
             subslot_bytes: 4,
             bit_resolution: 32,
             packing: Uac2DsdPacking::Word32Le,
+            bit_order: Uac2DsdBitOrder::MostSignificantBitFirst,
             clock_divisor: 32,
         }
     }
@@ -175,6 +190,7 @@ mod tests {
         assert_eq!(plan.transport_rate, 88_200);
         assert_eq!(plan.endpoint_address, 0x01);
         assert_eq!(plan.profile.packing, Uac2DsdPacking::Word32Le);
+        assert_eq!(plan.profile.bit_order, Uac2DsdBitOrder::MostSignificantBitFirst);
     }
 
     #[test]
@@ -187,6 +203,9 @@ mod tests {
         let format = raw_format();
         assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 44_100).is_err());
         assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_401, 88_200).is_err());
+        assert!(resolve(0xffff, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
+        format.sample_rates.clear();
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
     }
 
     #[test]
