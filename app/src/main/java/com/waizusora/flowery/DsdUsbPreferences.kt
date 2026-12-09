@@ -8,6 +8,14 @@ internal enum class DsdUsbOutputMode {
     Pcm
 }
 
+/** Runtime transport selected by the USB playback planner. */
+internal enum class DsdUsbTransportMode {
+    Auto,
+    NativeDsd,
+    Dop,
+    Pcm
+}
+
 internal object DsdUsbPreferences {
     private const val FILE = "flowery_dsd_usb"
     private const val MODE = "output_mode"
