@@ -617,11 +617,11 @@ impl StreamDecoder {
             None => self.make_dsd_reader()?,
         };
         let mut producer = crate::dsd_pipeline::DsdUsbByteProducer::from_dsd_reader(reader, plan)?;
-        let (output_rate, channels, subslot_bytes, slot_bits) = match plan {
+        let (channels, subslot_bytes, slot_bits) = match plan {
             crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(plan) =>
-                (plan.transport_rate, plan.channels, 8usize, 64u64),
+                (plan.channels, 8usize, 64u64),
             crate::dsd_pipeline::DsdUsbOutputPlan::Dop(plan) =>
-                (plan.carrier_rate, plan.channels, plan.subslot_bytes, 16u64),
+                (plan.channels, plan.subslot_bytes, 16u64),
         };
         let seek_source_samples = if self.dsd_pending_seek_ms > 0 {
             (u128::from(self.dsd_pending_seek_ms) * u128::from(self.dsd_rate) / 1_000)
@@ -662,7 +662,6 @@ impl StreamDecoder {
                 .min(u128::from(u64::MAX)) as u64
         };
         self.dsd_pending_seek_ms = 0;
-        let _ = output_rate;
         Ok(())
     }
 
