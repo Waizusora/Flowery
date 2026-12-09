@@ -1520,7 +1520,7 @@ mod tests {
         assert!(plan.requires_uac2_clock_negotiation);
 
         let mut raw_data_descriptors = dsd_descriptors;
-        raw_data_descriptors[10] = 0x40;
+        raw_data_descriptors[19] = 0x40;
         assert!(plan_uac3_native_dsd(&raw_data_descriptors, 2_822_400, 2).is_err());
     }
 
