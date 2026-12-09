@@ -712,6 +712,87 @@ pub struct UsbAudioStreamPlan {
     pub uses_implicit_feedback: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct UsbNativeDsdStreamPlan {
+    pub interface_number: u8,
+    pub alternate_setting: u8,
+    pub endpoint_address: u8,
+    pub max_packet_size: u16,
+    pub interval: u8,
+    pub synchronization_type: Option<u8>,
+    pub sample_rate: u32,
+    pub dsd_rate: u32,
+    pub channels: u8,
+    pub subslot_bytes: u8,
+    pub bit_resolution: u8,
+    pub output_data_format: &'static str,
+    pub requires_uac2_clock_negotiation: bool,
+    pub requires_uac1_sample_rate_control: bool,
+    pub feedback_endpoint_address: Option<u8>,
+    pub feedback_max_packet_size: Option<u16>,
+    pub feedback_interval: Option<u8>,
+    pub uses_implicit_feedback: bool,
+    pub rate_authority: &'static str,
+    pub parsed_format_count: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Select the standard UAC3 Type I DSD alternate. UAC3 DSD (bmFormats D5) is
+/// distinct from generic RAW_DATA (D6); clock support must still be verified
+/// by the UAC3 Clock Source GET_RANGE/SET_CUR/GET_CUR transaction.
+pub fn plan_uac3_native_dsd(
+    descriptors: &[u8],
+    dsd_rate: u32,
+    channels: u8,
+) -> Result<UsbNativeDsdStreamPlan, String> {
+    if dsd_rate == 0 || !dsd_rate.is_multiple_of(64) || channels == 0 || channels > 8 {
+        return Err("Invalid Native DSD source rate or channel count".into());
+    }
+    let parsed = parse_configuration_descriptors(descriptors);
+    let parsed_format_count = parsed.formats.len();
+    let transport_rate = dsd_rate / 64;
+    let mut candidates = parsed.formats.into_iter().filter(|format| {
+        format.protocol == 0x30
+            && format.dsd_format
+            && !format.raw_data
+            && format.format_type == Some(1)
+            && format.channels == Some(channels)
+            && format.subslot_bytes == Some(8)
+            && format.bit_resolution == Some(64)
+            && format.endpoint_address.is_some()
+            && format.max_packet_size.is_some_and(|size| size > 0)
+            && format.interval.is_some_and(|interval| interval > 0)
+            && (format.sample_rates.is_empty() || format.sample_rates.contains(&transport_rate))
+    });
+    let format = candidates.next().ok_or_else(|| {
+        "No UAC3 Type I DSD alternate with matching channels and 8-byte/64-bit slots was found".to_string()
+    })?;
+    Ok(UsbNativeDsdStreamPlan {
+        interface_number: format.interface_number,
+        alternate_setting: format.alternate_setting,
+        endpoint_address: format.endpoint_address.unwrap(),
+        max_packet_size: format.max_packet_size.unwrap(),
+        interval: format.interval.unwrap(),
+        synchronization_type: format.synchronization_type,
+        sample_rate: transport_rate,
+        dsd_rate,
+        channels,
+        subslot_bytes: 8,
+        bit_resolution: 64,
+        output_data_format: "native_dsd",
+        requires_uac2_clock_negotiation: true,
+        requires_uac1_sample_rate_control: false,
+        feedback_endpoint_address: format.feedback_endpoint_address,
+        feedback_max_packet_size: format.feedback_max_packet_size,
+        feedback_interval: format.feedback_interval,
+        uses_implicit_feedback: format.synchronization_type == Some(1)
+            && format.feedback_endpoint_address.is_none(),
+        rate_authority: "uac3_clock_source",
+        parsed_format_count,
+        warnings: parsed.warnings,
+    })
+}
+
 #[cfg(test)]
 pub fn plan_pcm_playback(
     descriptors: &[u8],
