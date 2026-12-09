@@ -1488,6 +1488,27 @@ mod tests {
     }
 
     #[test]
+    fn plans_native_dsd_only_from_uac3_dsd_format_bit_not_raw_data() {
+        let dsd_descriptors = [
+            9, 4, 1, 1, 1, 1, 2, 0x30, 0,
+            23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
+            0x20, 0, 0, 0, 0, 0, 0, 0, 8, 64, 0, 0, 0,
+            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 0, 0x24, 0x47, 1, 0, 2,
+        ];
+        let plan = plan_uac3_native_dsd(&dsd_descriptors, 2_822_400, 2).unwrap();
+        assert_eq!(plan.sample_rate, 44_100);
+        assert_eq!(plan.subslot_bytes, 8);
+        assert_eq!(plan.bit_resolution, 64);
+        assert_eq!(plan.output_data_format, "native_dsd");
+        assert!(plan.requires_uac2_clock_negotiation);
+
+        let mut raw_data_descriptors = dsd_descriptors;
+        raw_data_descriptors[10] = 0x40;
+        assert!(plan_uac3_native_dsd(&raw_data_descriptors, 2_822_400, 2).is_err());
+    }
+
+    #[test]
     fn plans_uac2_pcm_and_defers_rate_validation_to_clock_source() {
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0, // UAC2 AudioControl
