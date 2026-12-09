@@ -27,6 +27,8 @@ pub struct UsbAudioFormat {
     /// Every Type I data format advertised by the UAC alternate.
     /// UAC1 has one format tag; UAC2 bmFormats is a bitmask and may advertise several.
     pub supported_data_formats: Vec<UsbAudioDataFormat>,
+    /// UAC2/UAC3 RAW_DATA format bit. This marks a raw-data alternate, not by itself a complete DSD transport contract.
+    pub raw_data: bool,
     pub sample_rates: Vec<u32>,
     pub continuous_rate_range: Option<(u32, u32)>,
     /// UAC1 class-specific endpoint bmAttributes bit 0. None means the
@@ -71,6 +73,7 @@ struct Alternate {
     format_type: Option<u8>,
     data_format: Option<UsbAudioDataFormat>,
     supported_data_formats: Vec<UsbAudioDataFormat>,
+    raw_data: bool,
     sample_rates: Vec<u32>,
     continuous_rate_range: Option<(u32, u32)>,
     uac1_sampling_frequency_control: Option<bool>,
@@ -290,6 +293,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                     format_type: a.format_type,
                     data_format: a.data_format,
                     supported_data_formats: a.supported_data_formats,
+                    raw_data: a.raw_data,
                     sample_rates: a.sample_rates,
                     continuous_rate_range: a.continuous_rate_range,
                     uac1_sampling_frequency_control: a.uac1_sampling_frequency_control,
@@ -440,6 +444,9 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             0x01 if a.protocol == 0x20 && length == 16 => {
                                 a.channels = Some(d[10]);
                                 let formats = u32::from_le_bytes([d[6], d[7], d[8], d[9]]);
+                                // UAC2 bit 31 is RAW_DATA. It is only a raw-stream capability marker;
+                                // legacy Native DSD still requires a device-specific transport quirk.
+                                a.raw_data = formats & (1u32 << 31) != 0;
                                 a.supported_data_formats = [
                                     (0x0000_0001, UsbAudioDataFormat::Pcm),
                                     (0x0000_0002, UsbAudioDataFormat::Pcm8),
@@ -477,6 +484,8 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             0x01 if a.protocol == 0x30 && length == 23 => {
                                 a.uac3_cluster_descriptor_id = Some(u16::from_le_bytes([d[8], d[9]]));
                                 let formats = u64::from_le_bytes(d[10..18].try_into().unwrap());
+                                // UAC3 Type I RAW_DATA is bmFormats bit 6 (USB Audio 3.0).
+                                a.raw_data = formats & (1u64 << 6) != 0;
                                 a.subslot_bytes = Some(d[18]);
                                 a.bit_resolution = Some(d[19]);
                                 a.supported_data_formats = [
@@ -1470,6 +1479,42 @@ mod tests {
         assert!(plan_pcm_playback_with_format(
             &float_wrong_width, 48_000, 2, 24, UsbAudioDataFormat::IeeeFloat
         ).is_err());
+    }
+
+    #[test]
+    fn detects_uac2_raw_data_without_misclassifying_it_as_pcm() {
+        let descriptors = [
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 1, 0, 1, 0, 0, 0, 0x80, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 4, 32,
+            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        assert!(parsed.formats[0].raw_data);
+        assert!(parsed.formats[0].supported_data_formats.is_empty());
+        assert_eq!(parsed.formats[0].format_type, Some(1));
+    }
+
+    #[test]
+    fn detects_uac3_raw_data_with_standard_64_bit_dsd_subslots() {
+        let descriptors = [
+            9, 4, 1, 1, 1, 1, 2, 0x30, 0,
+            23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
+            0x40, 0, 0, 0, 0, 0, 0, 0, 8, 64, 0, 0, 0,
+            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 0, 0x24, 0x47, 1, 0, 2,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1);
+        let format = &parsed.formats[0];
+        assert_eq!(format.protocol, 0x30);
+        assert!(format.raw_data);
+        assert_eq!(format.channels, Some(2));
+        assert_eq!(format.format_type, Some(1));
+        assert_eq!(format.subslot_bytes, Some(8));
+        assert_eq!(format.bit_resolution, Some(64));
     }
 
     #[test]
