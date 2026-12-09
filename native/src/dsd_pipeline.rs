@@ -482,10 +482,13 @@ mod tests {
         ).unwrap();
         assert_eq!(producer.output_rate(), 44_100);
         assert_eq!(producer.subslot_bytes(), 8);
-        let bytes = producer.next_bytes().unwrap().unwrap();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = producer.next_bytes().unwrap() {
+            assert!(!chunk.is_empty());
+            bytes.extend_from_slice(&chunk);
+        }
         assert_eq!(bytes.len(), raw.len());
         assert_eq!(&bytes[..8], &[raw[14], raw[12], raw[10], raw[8], raw[6], raw[4], raw[2], raw[0]]);
-        assert_eq!(producer.next_bytes().unwrap(), None);
     }
 
     #[test]
@@ -506,12 +509,15 @@ mod tests {
         let mut producer = super::DsdUsbByteProducer::new(
             file.as_slice(), super::DsdUsbOutputPlan::Dop(plan),
         ).unwrap();
-        let bytes = producer.next_bytes().unwrap().unwrap();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = producer.next_bytes().unwrap() {
+            assert!(!chunk.is_empty());
+            bytes.extend_from_slice(&chunk);
+        }
         assert_eq!(producer.output_rate(), 176_400);
         assert_eq!(bytes.len(), 9_408 / 2 * 3);
         assert_eq!(bytes[2], 0x05);
         assert_eq!(bytes[8], 0xfa);
-        assert_eq!(producer.next_bytes().unwrap(), None);
     }
 
     #[test]
