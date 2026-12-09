@@ -218,6 +218,7 @@ pub(super) struct StreamDecoder {
     dsd_pending_bytes: Vec<u8>,
     dsd_eof: bool,
     dsd_rate: u32,
+    dsd_default_pcm_rate: usize,
     dsd_position_frames: u64,
     dsd_position_source_samples: u64,
     dsd_position_ms: u64,
@@ -322,6 +323,7 @@ impl StreamDecoder {
                 dsd_pending_bytes: Vec::new(),
                 dsd_eof: false,
                 dsd_rate,
+                dsd_default_pcm_rate: output_rate,
                 dsd_position_frames: 0,
                 dsd_position_source_samples: 0,
                 dsd_position_ms: 0,
@@ -427,7 +429,7 @@ impl StreamDecoder {
             dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
             dsd_output_format: None, dsd_usb_producer: None, dsd_usb_plan: None,
             dsd_usb_pending_bytes: Vec::new(), dsd_dither_seed: 0,
-            dsd_pending_bytes: Vec::new(), dsd_eof: false, dsd_rate: 0,
+            dsd_pending_bytes: Vec::new(), dsd_eof: false, dsd_rate: 0, dsd_default_pcm_rate: 0,
             dsd_position_frames: 0, dsd_position_source_samples: 0, dsd_position_ms: 0, dsd_pending_seek_ms: 0,
             track_id, source_rate, source_bits, source_data_format, channels,
             usb_pending: None, eof: false,
@@ -480,6 +482,11 @@ impl StreamDecoder {
         self.dsd_usb_producer = None;
         self.dsd_usb_plan = None;
         self.dsd_usb_pending_bytes.clear();
+        self.source_rate = self.dsd_default_pcm_rate;
+        if self.dsd_source.is_some() {
+            self.source_bits = 24;
+            self.source_data_format = 1;
+        }
         if self.dsd_pcm_producer.is_some() && self.dsd_output_format == Some(format) {
             return Ok(());
         }
