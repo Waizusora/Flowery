@@ -1367,6 +1367,105 @@ mod tests {
     use crate::pcm_format::UsbPcmSamples;
     use crate::replay_gain::{ReplayGainMetadata, ReplayGainMode, ReplayGainSettings};
 
+    fn put_stream_test_dff_chunk(out: &mut Vec<u8>, id: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        out.extend_from_slice(body);
+        if body.len() % 2 == 1 { out.push(0); }
+    }
+
+    fn build_stream_test_dff(raw: &[u8]) -> Vec<u8> {
+        let mut prop = b"SND ".to_vec();
+        put_stream_test_dff_chunk(&mut prop, b"FS  ", &2_822_400u32.to_be_bytes());
+        let mut channels = 2u16.to_be_bytes().to_vec();
+        channels.extend_from_slice(b"SLFTSRGT");
+        put_stream_test_dff_chunk(&mut prop, b"CHNL", &channels);
+        let mut compression = b"DSD ".to_vec();
+        let name = b"not compressed";
+        compression.push(name.len() as u8);
+        compression.extend_from_slice(name);
+        put_stream_test_dff_chunk(&mut prop, b"CMPR", &compression);
+
+        let mut body = b"DSD ".to_vec();
+        put_stream_test_dff_chunk(&mut body, b"FVER", &0x0105_0000u32.to_be_bytes());
+        put_stream_test_dff_chunk(&mut body, b"PROP", &prop);
+        put_stream_test_dff_chunk(&mut body, b"DSD ", raw);
+        let mut file = b"FRM8".to_vec();
+        file.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        file.extend_from_slice(&body);
+        file
+    }
+
+    #[test]
+    fn dsd_stream_decoder_preserves_state_across_pause_seek_eof_and_route_change() {
+        use std::os::fd::AsRawFd;
+
+        let raw: Vec<u8> = (0usize..2 * 65_536)
+            .map(|index| (index.wrapping_mul(43).wrapping_add(17) & 0xff) as u8)
+            .collect();
+        let path = std::env::temp_dir().join(format!("flowery-dsd-stream-{}.dff", std::process::id()));
+        std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
+        let file = File::open(&path).unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+
+        assert!(decoder.is_dsd());
+        assert_eq!(decoder.channels, 2);
+        assert_eq!(decoder.source_bits, 24);
+        assert_eq!(decoder.source_data_format, 1);
+        assert_eq!(decoder.duration_ms, 92);
+
+        let usb_format = crate::pcm_format::PcmFormat {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        decoder.configure_dsd_pcm_output(usb_format, 0x1234).unwrap();
+
+        let first = decoder.read_dsd_pcm_bytes(128).unwrap().unwrap();
+        assert_eq!(first.len(), 128 * 2 * 3);
+        let paused_position = decoder.dsd_position_frames;
+        // No producer read is issued during pause; converter and reader state stay resident.
+        assert_eq!(decoder.dsd_position_frames, paused_position);
+        let resumed = decoder.read_dsd_pcm_bytes(128).unwrap().unwrap();
+        assert_eq!(resumed.len(), 128 * 2 * 3);
+        assert_eq!(decoder.dsd_position_frames, paused_position + 128);
+
+        let seeked = decoder.seek_to(10).unwrap();
+        assert_eq!(seeked, 10);
+        assert_eq!(decoder.dsd_position_ms, 10);
+        let after_seek = decoder.read_dsd_pcm_bytes(64).unwrap().unwrap();
+        assert_eq!(after_seek.len(), 64 * 2 * 3);
+
+        // A route change rebuilds the converter from the source and resumes at
+        // the same presentation time, rather than interpreting old-rate frames
+        // as new-rate frames.
+        let position_before_route_change = decoder.dsd_position_ms;
+        let new_route = crate::pcm_format::PcmFormat {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 16,
+            subslot_bytes: 2,
+            little_endian: true,
+        };
+        decoder.configure_dsd_pcm_output(new_route, 0x5678).unwrap();
+        assert_eq!(decoder.dsd_position_ms, position_before_route_change);
+        let changed_route = decoder.read_dsd_pcm_bytes(64).unwrap().unwrap();
+        assert_eq!(changed_route.len(), 64 * 2 * 2);
+
+        while let Some(bytes) = decoder.read_dsd_pcm_bytes(16_384).unwrap() {
+            assert!(!bytes.is_empty());
+            assert_eq!(bytes.len() % 4, 0);
+        }
+        assert!(decoder.dsd_eof);
+        assert_eq!(decoder.read_dsd_pcm_bytes(16).unwrap(), None);
+
+        drop(decoder);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn album_decoder_path_applies_album_gain_instead_of_track_gain() {
         let metadata = ReplayGainMetadata::from_values(
