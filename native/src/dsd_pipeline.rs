@@ -508,9 +508,12 @@ mod tests {
         assert_eq!(producer.output_rate(), 88_200);
         assert_eq!(producer.channels(), 2);
         assert_eq!(producer.subslot_bytes(), 4);
-        let bytes = producer.next_bytes().unwrap().unwrap();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = producer.next_bytes().unwrap() {
+            assert!(!chunk.is_empty());
+            bytes.extend_from_slice(&chunk);
+        }
         assert_eq!(bytes.len(), raw.len());
-        assert!(producer.next_bytes().unwrap().is_none());
     }
 
     #[test]
