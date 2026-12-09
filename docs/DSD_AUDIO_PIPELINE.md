@@ -2,8 +2,9 @@
 
 ## Scope
 
-This document tracks the native Rust DSD pipeline. DSD playback is not yet wired
-into the Android playback session or USB/AAudio output backends.
+This document tracks the native Rust DSD pipeline and its Android USB/AAudio
+output integration. Host CI validates software behavior; physical DAC validation
+remains outstanding.
 
 ## Production dependencies
 
@@ -116,9 +117,13 @@ do not disturb the caller's Android document descriptor offset.
       3- or 4-byte subslots, supported feedback, and no conversion. The user can
       explicitly select it in Settings > Audio > DSD USB Output; it is never
       selected by Auto mode.
-- [ ] Complete device-specific UAC2 Native DSD quirk profiles. UAC2 RAW_DATA is
-      generic uninterpreted data and cannot identify the device's DSD word
-      packing by itself.
+- [x] Add a deny-by-default UAC2 Native DSD profile resolver keyed by VID/PID,
+      interface, and alternate setting. It validates the exact RAW_DATA descriptor
+      tuple, channel/subslot/bit geometry, packing metadata, endpoint, and negotiated
+      transport clock. The production registry intentionally contains no device
+      entries until a physical DAC has been identified and independently validated.
+- [ ] Populate and validate a real device-specific UAC2 Native DSD profile. UAC2
+      RAW_DATA alone does not define DSD word packing, bit order, or clock ratio.
 - [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
       DoP DACs. No physical DAC test is claimed by host CI.
 
@@ -155,6 +160,9 @@ closed rather than adding an unverified resampling stage.
       frame, plus files with no optional CRC chunks.
 - [x] Route DSF/DFF source chunks into Native DSD and DoP USB output.
 - [x] Route DSD-to-PCM output into USB PCM and AAudio.
+- [x] Add UAC2 Native DSD profile infrastructure with exact USB identity and
+      descriptor/clock matching; leave the production profile registry empty until
+      real hardware evidence establishes a safe packing contract.
 - [x] Integrate and test seeking, pause/resume state retention, EOF drain, and
       route changes across Native DSD, DoP, and PCM output.
 - [ ] Run physical DAC verification for Native DSD and DoP.
