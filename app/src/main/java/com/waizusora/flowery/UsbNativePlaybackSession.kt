@@ -891,10 +891,12 @@ internal class UsbNativePlaybackSession private constructor(
                         "bitDepthConversion=${compatibilityJson.optBoolean("requires_bit_depth_conversion")} " +
                         "bitPerfect=${compatibilityJson.optString("bit_perfect")}"
                 )
-                val planJson = try {
+                val planJson = if (selectedDsdMode == DsdUsbTransportMode.NativeDsd) {
+                    compatibilityJson
+                } else try {
                     JSONObject(
                         NativeAudio.nativePlanUsbAudioPlayback(
-                            rawDescriptors, outputRate, channels, outputBits, outputDataFormat
+                            rawDescriptors, outputRate, channels, outputBits, wireDataFormat
                         )
                     )
                 } catch (error: Throwable) {
@@ -925,7 +927,7 @@ internal class UsbNativePlaybackSession private constructor(
                 val subslot = plan.optInt("subslot_bytes", -1)
                 val bits = plan.optInt("bit_resolution", -1)
                 val planDataFormat = plan.optString("data_format", "")
-                val expectedDataFormat = when (outputDataFormat) {
+                val expectedDataFormat = when (wireDataFormat) {
                     1 -> "pcm"
                     2 -> "pcm8"
                     3 -> "ieee_float"
@@ -1015,10 +1017,18 @@ internal class UsbNativePlaybackSession private constructor(
                         invalidClockPaths
                     )
                 Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
+                val transportTupleMatches = when (selectedDsdMode) {
+                    DsdUsbTransportMode.NativeDsd ->
+                        subslot == 8 && bits == 64 && planDataFormat == "native_dsd"
+                    DsdUsbTransportMode.Dop ->
+                        subslot in 3..4 && bits == 24 && planDataFormat == "pcm"
+                    else ->
+                        subslot in 1..4 && bits == outputBits && subslot == outputSubslot &&
+                            planDataFormat == expectedDataFormat
+                }
                 if (interfaceNumber !in 0..255 || alternate !in 1..255 ||
                     endpoint !in 1..127 || packet <= 0 || interval !in 1..16 ||
-                    subslot !in 1..4 || bits != outputBits || subslot != outputSubslot ||
-                    planDataFormat != expectedDataFormat ||
+                    !transportTupleMatches ||
                     (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4 || (if (isUac2) feedbackInterval !in 1..16 else feedbackInterval !in 1..9))) ||
                     (feedbackEndpoint == 0 && (feedbackPacket != 0 || feedbackInterval != 0)) ||
                     invalidUac2ClockPlan
