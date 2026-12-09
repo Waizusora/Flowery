@@ -124,8 +124,11 @@ with 8-byte/64-bit subslots and a verified Clock Source rate at DSD rate / 64.
 UAC3 RAW_DATA bit D6 is a different format and is not treated as DSD. DoP
 remains PCM Type I on the wire and is selected only when explicitly authorized
 and when the negotiated clock equals DSD rate / 16. The application Auto mode
-prefers validated UAC3 Native DSD and otherwise falls back to DSD-to-PCM; DoP
-is available through the explicit session mode but is not automatically enabled.
+prefers validated UAC3 Native DSD and otherwise falls back to DSD-to-PCM. If the Native DSD descriptor plan is
+valid but the device's actual Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation
+fails at start, Auto mode closes that session and retries the same source through
+the USB PCM producer. DoP is available through the explicit session mode but is
+not automatically enabled.
 
 ## Current implementation status
 
