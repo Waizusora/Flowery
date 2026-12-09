@@ -351,6 +351,8 @@ mod tests {
             format_type: Some(1),
             data_format: Some(UsbAudioDataFormat::Pcm),
             supported_data_formats: vec![UsbAudioDataFormat::Pcm],
+            raw_data: false,
+            dsd_format: false,
             sample_rates: vec![rate],
             continuous_rate_range: None,
             uac1_sampling_frequency_control: None,
