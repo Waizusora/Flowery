@@ -662,9 +662,7 @@ impl StreamDecoder {
                 .min(u128::from(u64::MAX)) as u64
         };
         self.dsd_pending_seek_ms = 0;
-        self.source_rate = output_rate as usize;
-        self.source_bits = if slot_bits == 64 { 64 } else { 24 };
-        self.source_data_format = if slot_bits == 64 { 4 } else { 5 };
+        let _ = output_rate;
         Ok(())
     }
 
