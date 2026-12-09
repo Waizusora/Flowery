@@ -739,7 +739,9 @@ internal class UsbNativePlaybackSession private constructor(
                             val outputBits = plan.optInt("output_valid_bits", -1)
                             val integerPcm = plan.optString("output_data_format") == "pcm" &&
                                 outputBits in setOf(16, 20, 24, 32) &&
-                                plan.optInt("output_subslot_bytes", -1) in 2..4
+                                plan.optInt("output_subslot_bytes", -1) in 2..4 &&
+                                plan.optInt("output_channels", -1) == channels &&
+                                !plan.optBoolean("requires_channel_mapping")
                             val decimatorRate = if (integerPcm && outputRate > 0) {
                                 NativeAudio.nativeGetDsdPcmOutputRate(decoderHandle, outputRate, outputBits)
                             } else -1
@@ -782,6 +784,8 @@ internal class UsbNativePlaybackSession private constructor(
                                 val exactDepth = plan.optInt("output_valid_bits", -1) == 24
                                 val exactSubslot = plan.optInt("output_subslot_bytes", -1) in 3..4
                                 val exactPcm = plan.optString("output_data_format") == "pcm"
+                                val exactChannels = plan.optInt("output_channels", -1) == channels
+                                val noChannelMapping = !plan.optBoolean("requires_channel_mapping")
                                 val noConversion = !plan.optBoolean("requires_resampling") &&
                                     !plan.optBoolean("requires_bit_depth_conversion") &&
                                     !plan.optBoolean("requires_sample_format_conversion")
@@ -790,7 +794,7 @@ internal class UsbNativePlaybackSession private constructor(
                                 val supportedFeedback = !plan.optBoolean("uses_implicit_feedback") &&
                                     !(syncType == 1 && feedbackEndpoint == 0)
                                 if (exactCarrier && exactDepth && exactSubslot && exactPcm &&
-                                    noConversion && supportedFeedback) {
+                                    exactChannels && noChannelMapping && noConversion && supportedFeedback) {
                                     plan.put("output_data_format", "dop")
                                 } else {
                                     plan.put("ok", false)
