@@ -15,6 +15,8 @@ mod playback_policy;
 mod usb_audio;
 mod output_compatibility;
 mod high_quality_resampler;
+mod dsd_engine;
+mod dsd_pipeline;
 #[allow(dead_code)]
 mod dsd_file_reader;
 #[allow(dead_code)]
@@ -23,8 +25,6 @@ mod dst_decoder;
 mod dst_crc;
 #[allow(dead_code)]
 mod dst_dff_reader;
-#[cfg(test)]
-mod dsd_engine;
 mod replay_gain;
 mod usb_uac2;
 mod usb_isochronous;
