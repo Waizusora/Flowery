@@ -238,8 +238,16 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                             "Unable to seek the decoder to the requested USB playback start position"
                         }
                     }
+                    val dsdUsbMode = DsdUsbPreferences.read(context)
+                    val transportMode = when (dsdUsbMode) {
+                        DsdUsbOutputMode.Auto -> DsdUsbTransportMode.Auto
+                        DsdUsbOutputMode.Dop -> DsdUsbTransportMode.Dop
+                        DsdUsbOutputMode.Pcm -> DsdUsbTransportMode.Pcm
+                    }
                     var directUsb = UsbNativePlaybackSession.open(
-                        context, handle, sourceRate, channels, sourceBits, sourceDataFormat
+                        context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
+                        dsdTransportMode = transportMode,
+                        allowDop = dsdUsbMode == DsdUsbOutputMode.Dop
                     ).getOrThrow()
                     usbPlaybackSession = directUsb
                     val applySafeStartupVolume = !safeUsbVolumeInitialized
