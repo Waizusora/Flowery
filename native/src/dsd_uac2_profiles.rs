@@ -199,7 +199,7 @@ mod tests {
 
         format.raw_data = true;
         format.protocol = 0x30;
-        assert!(resolve(&profile, &format, 2_822_400, 88_200).is_err());
+        assert!(resolve(0x1234, 0x5678, &profile, &format, 2_822_400, 88_200).is_err());
     }
 
     #[test]
