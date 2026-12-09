@@ -768,6 +768,8 @@ internal class UsbNativePlaybackSession private constructor(
                             JSONObject(
                                 NativeAudio.nativePlanUsbNativeDsd(
                                     rawDescriptors,
+                                    device.vendorId,
+                                    device.productId,
                                     dsdRate ?: throw IllegalStateException("DSD source rate is unavailable"),
                                     channels
                                 )
@@ -806,7 +808,7 @@ internal class UsbNativePlaybackSession private constructor(
                         DsdUsbTransportMode.Auto -> {
                             if (dsdRate != null && dsdRate % 64 == 0) {
                                 val nativePlan = JSONObject(
-                                    NativeAudio.nativePlanUsbNativeDsd(rawDescriptors, dsdRate, channels)
+                                    NativeAudio.nativePlanUsbNativeDsd(rawDescriptors, device.vendorId, device.productId, dsdRate, channels)
                                 )
                                 if (nativePlan.optBoolean("ok")) {
                                     selectedDsdMode = DsdUsbTransportMode.NativeDsd
