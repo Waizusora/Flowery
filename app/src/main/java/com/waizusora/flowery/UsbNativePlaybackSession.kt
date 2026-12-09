@@ -588,9 +588,10 @@ internal class UsbNativePlaybackSession private constructor(
                 ))
             }
             val dsdSourceInfo = NativeAudio.nativeGetDsdSourceInfo(decoderHandle)
-            if (dsdTransportMode in setOf(DsdUsbTransportMode.Dop, DsdUsbTransportMode.NativeDsd) &&
-                (dsdSourceInfo == null || dsdSourceInfo.size < 3)) {
-                return Result.failure(IllegalArgumentException("The selected DSD USB mode requires a DSF or DFF source"))
+            val requestedDsdMode = if (dsdSourceInfo == null) {
+                DsdUsbTransportMode.Pcm
+            } else {
+                dsdTransportMode
             }
             val manager = context.applicationContext.getSystemService(Context.USB_SERVICE) as UsbManager
             val candidates = manager.deviceList.values.filter { device ->
@@ -758,7 +759,7 @@ internal class UsbNativePlaybackSession private constructor(
                         return plan
                     }
                     val dsdRate = dsdSourceInfo?.getOrNull(0)?.toInt()
-                    when (dsdTransportMode) {
+                    when (requestedDsdMode) {
                         DsdUsbTransportMode.Pcm -> pcmPlan()
                         DsdUsbTransportMode.NativeDsd -> {
                             selectedDsdMode = DsdUsbTransportMode.NativeDsd
