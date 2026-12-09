@@ -711,12 +711,71 @@ internal class UsbNativePlaybackSession private constructor(
                         "readable=${volumeControl?.readableChannels?.joinToString(separator = ",") ?: "none"} " +
                         "writable=${volumeControl?.writableChannels?.joinToString(separator = ",") ?: "none"}"
                 )
+                var selectedDsdMode = DsdUsbTransportMode.Pcm
                 val compatibilityJson = try {
-                    JSONObject(
+                    fun pcmPlan(
+                        rate: Int = sampleRate,
+                        bits: Int = sourceBits,
+                        format: Int = sourceDataFormat
+                    ) = JSONObject(
                         NativeAudio.nativePlanUsbOutputCompatibility(
-                            rawDescriptors, sampleRate, channels, sourceBits, sourceDataFormat
+                            rawDescriptors, rate, channels, bits, format
                         )
                     )
+                    val dsdRate = dsdSourceInfo?.getOrNull(0)?.toInt()
+                    when (dsdTransportMode) {
+                        DsdUsbTransportMode.Pcm -> pcmPlan()
+                        DsdUsbTransportMode.NativeDsd -> {
+                            selectedDsdMode = DsdUsbTransportMode.NativeDsd
+                            JSONObject(
+                                NativeAudio.nativePlanUsbNativeDsd(
+                                    rawDescriptors,
+                                    dsdRate ?: throw IllegalStateException("DSD source rate is unavailable"),
+                                    channels
+                                )
+                            )
+                        }
+                        DsdUsbTransportMode.Dop -> {
+                            selectedDsdMode = DsdUsbTransportMode.Dop
+                            val rate = dsdRate ?: throw IllegalStateException("DSD source rate is unavailable")
+                            if (rate % 16 != 0) throw IllegalArgumentException("DSD rate cannot form an integral DoP carrier clock")
+                            val carrierRate = rate / 16
+                            val plan = pcmPlan(carrierRate, 24, 1)
+                            if (plan.optBoolean("ok")) {
+                                val exactCarrier = plan.optInt("output_sample_rate", -1) == carrierRate
+                                val exactDepth = plan.optInt("output_valid_bits", -1) == 24
+                                val exactSubslot = plan.optInt("output_subslot_bytes", -1) in 3..4
+                                val exactPcm = plan.optString("output_data_format") == "pcm"
+                                val noConversion = !plan.optBoolean("requires_resampling") &&
+                                    !plan.optBoolean("requires_bit_depth_conversion") &&
+                                    !plan.optBoolean("requires_sample_format_conversion")
+                                if (exactCarrier && exactDepth && exactSubslot && exactPcm && noConversion) {
+                                    plan.put("output_data_format", "dop")
+                                } else {
+                                    plan.put("ok", false)
+                                    plan.put("error", "DoP requires an exact 24-bit PCM alternate at DSD/16 with no conversion")
+                                }
+                            }
+                            plan
+                        }
+                        DsdUsbTransportMode.Auto -> {
+                            if (dsdRate != null && dsdRate % 64 == 0) {
+                                val nativePlan = JSONObject(
+                                    NativeAudio.nativePlanUsbNativeDsd(rawDescriptors, dsdRate, channels)
+                                )
+                                if (nativePlan.optBoolean("ok")) {
+                                    selectedDsdMode = DsdUsbTransportMode.NativeDsd
+                                    nativePlan
+                                } else {
+                                    selectedDsdMode = DsdUsbTransportMode.Pcm
+                                    pcmPlan()
+                                }
+                            } else {
+                                selectedDsdMode = DsdUsbTransportMode.Pcm
+                                pcmPlan()
+                            }
+                        }
+                    }
                 } catch (error: Throwable) {
                     Log.e("FloweryUsbNative", "USB_COMPATIBILITY_PLAN_EXCEPTION device=${device.deviceName}", error)
                     probe.close()
