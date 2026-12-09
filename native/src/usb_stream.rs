@@ -412,6 +412,13 @@ fn start_pcm_producer(
             config.channels
         ));
     }
+    let output_format = crate::pcm_format::PcmFormat {
+        sample_rate: config.sample_rate,
+        channels: u16::from(config.channels),
+        valid_bits: config.valid_bits,
+        subslot_bytes: config.subslot_bytes,
+        little_endian: true,
+    };
     if is_dsd {
         if config.data_format != 1 {
             return Err("DSD-to-PCM USB output requires an integer PCM Type I alternate".into());
@@ -496,13 +503,6 @@ fn start_pcm_producer(
         ).map_err(|error| error.to_string())?;
         return Ok(Some((queue, worker)));
     }
-    let output_format = crate::pcm_format::PcmFormat {
-        sample_rate: config.sample_rate,
-        channels: u16::from(config.channels),
-        valid_bits: config.valid_bits,
-        subslot_bytes: config.subslot_bytes,
-        little_endian: true,
-    };
     let pipeline = crate::pcm_format::UsbPcmOutputPipeline::new(
         u32::try_from(source_rate).map_err(|_| "Source sample rate exceeds USB conversion range")?,
         source_bits,
