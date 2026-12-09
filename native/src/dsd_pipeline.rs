@@ -631,7 +631,7 @@ mod tests {
         let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::NativeDsd).unwrap();
         assert!(pipeline.is_dst());
         assert_eq!(pipeline.next_chunk().unwrap(), Some(DsdOutputChunk::NativeDsd {
-            sample_rate: 2_822_400, channels: 2, bytes: raw,
+            dsd_rate: 2_822_400, transport_rate: 44_100, channels: 2, bytes: raw,
         }));
         assert_eq!(pipeline.next_chunk().unwrap(), None);
     }
