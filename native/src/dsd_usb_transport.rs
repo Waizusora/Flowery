@@ -51,8 +51,8 @@ pub(super) fn resolve_uac3_native_dsd(
     dsd_rate: u32,
     negotiated_clock_rate: u32,
 ) -> Result<NativeDsdUac3Plan, String> {
-    if format.protocol != 0x30 || !format.raw_data {
-        return Err("Native DSD requires a UAC3 RAW_DATA playback alternate".into());
+    if format.protocol != 0x30 || !format.dsd_format || format.raw_data {
+        return Err("Native DSD requires the distinct UAC3 Type I DSD format bit, not generic RAW_DATA".into());
     }
     if format.format_type != Some(1)
         || format.subslot_bytes != Some(8)
@@ -245,9 +245,10 @@ mod tests {
             subslot_bytes: Some(subslot),
             bit_resolution: Some(bits),
             format_type: Some(1),
-            data_format: if raw_data { None } else { Some(UsbAudioDataFormat::Pcm) },
-            supported_data_formats: if raw_data { Vec::new() } else { vec![UsbAudioDataFormat::Pcm] },
+            data_format: if raw_data || (protocol == 0x30 && subslot == 8 && bits == 64) { None } else { Some(UsbAudioDataFormat::Pcm) },
+            supported_data_formats: if raw_data || (protocol == 0x30 && subslot == 8 && bits == 64) { Vec::new() } else { vec![UsbAudioDataFormat::Pcm] },
             raw_data,
+            dsd_format: protocol == 0x30 && subslot == 8 && bits == 64 && !raw_data,
             sample_rates: Vec::new(),
             continuous_rate_range: None,
             uac1_sampling_frequency_control: None,
@@ -265,12 +266,13 @@ mod tests {
 
     #[test]
     fn accepts_only_negotiated_standard_uac3_native_dsd_tuple() {
-        let descriptor = format(0x30, 2, 8, 64, true);
+        let descriptor = format(0x30, 2, 8, 64, false);
         let plan = resolve_uac3_native_dsd(&descriptor, 2_822_400, 44_100).unwrap();
         assert_eq!(plan.transport_rate, 44_100);
         assert_eq!(plan.channels, 2);
         assert_eq!(plan.endpoint_address, 0x01);
         assert!(resolve_uac3_native_dsd(&descriptor, 2_822_400, 48_000).is_err());
+        assert!(resolve_uac3_native_dsd(&format(0x30, 2, 8, 64, true), 2_822_400, 44_100).is_err());
         assert!(resolve_uac3_native_dsd(&format(0x20, 2, 4, 32, true), 2_822_400, 44_100).is_err());
     }
 
