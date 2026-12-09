@@ -100,8 +100,9 @@ pub(super) fn resolve_dop_usb(
     if !matches!(format.protocol, 0x00 | 0x20 | 0x30)
         || format.format_type != Some(1)
         || format.raw_data
+        || format.dsd_format
     {
-        return Err("DoP requires a PCM Type I playback alternate, not RAW_DATA".into());
+        return Err("DoP requires a PCM Type I playback alternate, not DSD or RAW_DATA".into());
     }
     let pcm_advertised = format.data_format == Some(crate::usb_audio::UsbAudioDataFormat::Pcm)
         || format.supported_data_formats.contains(&crate::usb_audio::UsbAudioDataFormat::Pcm);
