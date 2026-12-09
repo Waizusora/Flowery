@@ -214,7 +214,9 @@ pub(super) struct StreamDecoder {
     dsd_dither_seed: u64,
     dsd_pending_bytes: Vec<u8>,
     dsd_eof: bool,
+    dsd_rate: u32,
     dsd_position_frames: u64,
+    dsd_position_source_samples: u64,
     dsd_position_ms: u64,
     dsd_pending_seek_ms: u64,
     track_id: u32,
@@ -313,7 +315,9 @@ impl StreamDecoder {
                 dsd_dither_seed: 0,
                 dsd_pending_bytes: Vec::new(),
                 dsd_eof: false,
+                dsd_rate,
                 dsd_position_frames: 0,
+                dsd_position_source_samples: 0,
                 dsd_position_ms: 0,
                 dsd_pending_seek_ms: 0,
                 track_id: 0,
@@ -416,8 +420,8 @@ impl StreamDecoder {
             format: Some(format), decoder,
             dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
             dsd_output_format: None, dsd_dither_seed: 0,
-            dsd_pending_bytes: Vec::new(), dsd_eof: false,
-            dsd_position_frames: 0, dsd_position_ms: 0, dsd_pending_seek_ms: 0,
+            dsd_pending_bytes: Vec::new(), dsd_eof: false, dsd_rate: 0,
+            dsd_position_frames: 0, dsd_position_source_samples: 0, dsd_position_ms: 0, dsd_pending_seek_ms: 0,
             track_id, source_rate, source_bits, source_data_format, channels,
             usb_pending: None, eof: false,
             duration_ms, time_base, discard_source_frames: 0,
@@ -476,13 +480,18 @@ impl StreamDecoder {
         let mut producer = crate::dsd_pipeline::DsdPcmByteProducer::from_dsd_reader(
             reader, format, dither_seed,
         )?;
-        let format_changed = self.dsd_output_format.is_some_and(|previous| previous != format);
-        let seek_frames = if self.dsd_pending_seek_ms > 0 {
-            milliseconds_to_frames(self.dsd_pending_seek_ms, format.sample_rate as usize)
-        } else if format_changed {
-            milliseconds_to_frames(self.dsd_position_ms, format.sample_rate as usize)
+        let seek_source_samples = if self.dsd_pending_seek_ms > 0 {
+            (u128::from(self.dsd_pending_seek_ms) * u128::from(self.dsd_rate) / 1_000)
+                .min(u128::from(u64::MAX)) as u64
         } else {
-            self.dsd_position_frames
+            self.dsd_position_source_samples
+        };
+        let seek_frames = if self.dsd_rate == 0 {
+            0
+        } else {
+            (u128::from(seek_source_samples) * u128::from(format.sample_rate)
+                / u128::from(self.dsd_rate))
+                .min(u128::from(u64::MAX)) as u64
         };
         let frame_bytes = usize::from(format.channels) * usize::from(format.subslot_bytes);
         if frame_bytes == 0 { return Err("DSD PCM output frame size is zero".into()); }
@@ -508,8 +517,15 @@ impl StreamDecoder {
         self.dsd_pending_bytes = pending;
         self.dsd_eof = false;
         self.dsd_position_frames = seek_frames.saturating_sub(frames_to_skip);
-        self.dsd_position_ms = if format.sample_rate == 0 { 0 } else {
-            (u128::from(self.dsd_position_frames) * 1_000 / u128::from(format.sample_rate))
+        self.dsd_position_source_samples = if format.sample_rate == 0 {
+            0
+        } else {
+            (u128::from(self.dsd_position_frames) * u128::from(self.dsd_rate)
+                / u128::from(format.sample_rate))
+                .min(u128::from(u64::MAX)) as u64
+        };
+        self.dsd_position_ms = if self.dsd_rate == 0 { 0 } else {
+            (u128::from(self.dsd_position_source_samples) * 1_000 / u128::from(self.dsd_rate))
                 .min(u128::from(u64::MAX)) as u64
         };
         self.dsd_pending_seek_ms = 0;
@@ -537,9 +553,16 @@ impl StreamDecoder {
             return Ok(None);
         }
         let output: Vec<u8> = self.dsd_pending_bytes.drain(..take).collect();
-        self.dsd_position_frames = self.dsd_position_frames.saturating_add((take / frame_bytes) as u64);
-        self.dsd_position_ms = if format.sample_rate == 0 { 0 } else {
-            (u128::from(self.dsd_position_frames) * 1_000 / u128::from(format.sample_rate))
+        let frames_read = (take / frame_bytes) as u64;
+        self.dsd_position_frames = self.dsd_position_frames.saturating_add(frames_read);
+        if format.sample_rate != 0 {
+            let source_samples = u128::from(frames_read) * u128::from(self.dsd_rate)
+                / u128::from(format.sample_rate);
+            self.dsd_position_source_samples = self.dsd_position_source_samples
+                .saturating_add(source_samples.min(u128::from(u64::MAX)) as u64);
+        }
+        self.dsd_position_ms = if self.dsd_rate == 0 { 0 } else {
+            (u128::from(self.dsd_position_source_samples) * 1_000 / u128::from(self.dsd_rate))
                 .min(u128::from(u64::MAX)) as u64
         };
         Ok(Some(output))
@@ -550,6 +573,10 @@ impl StreamDecoder {
         self.dsd_pending_bytes.clear();
         self.dsd_eof = false;
         self.dsd_position_frames = 0;
+        self.dsd_position_source_samples = if self.dsd_rate == 0 { 0 } else {
+            (u128::from(requested_ms) * u128::from(self.dsd_rate) / 1_000)
+                .min(u128::from(u64::MAX)) as u64
+        };
         self.dsd_position_ms = requested_ms;
         self.dsd_pending_seek_ms = requested_ms;
         self.usb_pending = None;
@@ -1412,7 +1439,7 @@ mod tests {
         assert_eq!(decoder.channels, 2);
         assert_eq!(decoder.source_bits, 24);
         assert_eq!(decoder.source_data_format, 1);
-        assert_eq!(decoder.duration_ms, 92);
+        assert_eq!(decoder.duration_ms, 185);
 
         let usb_format = crate::pcm_format::PcmFormat {
             sample_rate: 88_200,
@@ -1442,6 +1469,7 @@ mod tests {
         // the same presentation time, rather than interpreting old-rate frames
         // as new-rate frames.
         let position_before_route_change = decoder.dsd_position_ms;
+        let source_samples_before_route_change = decoder.dsd_position_source_samples;
         let new_route = crate::pcm_format::PcmFormat {
             sample_rate: 44_100,
             channels: 2,
@@ -1451,6 +1479,7 @@ mod tests {
         };
         decoder.configure_dsd_pcm_output(new_route, 0x5678).unwrap();
         assert_eq!(decoder.dsd_position_ms, position_before_route_change);
+        assert_eq!(decoder.dsd_position_source_samples, source_samples_before_route_change);
         let changed_route = decoder.read_dsd_pcm_bytes(64).unwrap().unwrap();
         assert_eq!(changed_route.len(), 64 * 2 * 2);
 
