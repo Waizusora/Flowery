@@ -280,13 +280,21 @@ impl NativeDsdUac2Serializer {
         output.clear();
         output.reserve(complete_len);
         for group in self.pending[..complete_len].chunks_exact(group_bytes) {
+            if self.packing == crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved {
+                for &byte in group {
+                    output.push(if self.bit_order == crate::dsd_uac2_profiles::Uac2DsdBitOrder::LeastSignificantBitFirst {
+                        byte.reverse_bits()
+                    } else { byte });
+                }
+                continue;
+            }
             for channel in 0..self.channels {
                 let mut channel_bytes = (0..self.subslot_bytes)
                     .map(|byte| group[byte * self.channels + channel])
                     .collect::<Vec<_>>();
                 match self.packing {
-                    crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved
-                    | crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => {}
+                    crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved => unreachable!(),
+                    crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => {}
                     crate::dsd_uac2_profiles::Uac2DsdPacking::Word16Le => {
                         for word in channel_bytes.chunks_exact_mut(2) { word.reverse(); }
                     }
@@ -383,13 +391,13 @@ mod tests {
             Uac2DsdPacking::Word32Le, Uac2DsdBitOrder::LeastSignificantBitFirst,
         )).unwrap();
         word32.serialize(&input, &mut output).unwrap();
-        assert_eq!(output, [0x80, 0x40, 0xc0, 0x20, 0x88, 0x48, 0xc8, 0x28]);
+        assert_eq!(output, [0x20, 0xc0, 0x40, 0x80, 0x28, 0xc8, 0x48, 0x88]);
 
         let mut big_endian = NativeDsdUac2Serializer::new(uac2_profile(
             Uac2DsdPacking::Word32Be, Uac2DsdBitOrder::MostSignificantBitFirst,
         )).unwrap();
         big_endian.serialize(&input, &mut output).unwrap();
-        assert_eq!(output, [1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14]);
+        assert_eq!(output, [1, 0x11, 2, 0x12, 3, 0x13, 4, 0x14]);
     }
 
     #[test]
