@@ -65,19 +65,20 @@ channel count by the decoder; unsupported rates and channel counts are rejected.
   resulting interleaved DSD bytes using `dst_crc::verify`; CRC is never computed
   over compressed `DSTF` bytes.
 
-The decoder is a tested processing primitive, not yet connected to playback.
-Decoded frames must still be fed into the existing Native DSD, DoP, or
-DSD-to-PCM path with the same interleaved MSB-first contract.
+The decoder is connected to the streaming `DsdPlaybackPipeline`, which
+routes validated decoded frames to Native DSD, DoP, or DSD-to-PCM output. CRC
+verification occurs before the frame enters any output encoder.
 
 ## Output routing contract
 
 The planned resolver order is:
 
-1. Native DSD when the connected USB DAC and negotiated interface support the
-   exact DSD rate, channel layout, and transport.
-2. DoP 1.1 when Native DSD is unavailable and the DAC supports the matching
-   carrier PCM rate and sample container.
-3. DSD-to-PCM through Flowery when neither direct DSD path is available.
+1. In Auto mode, Native DSD only when a standard UAC3 DSD alternate, complete
+   writable Clock Source path, and compatible feedback mode are verified.
+2. If Native DSD is unavailable or its runtime clock negotiation fails, convert
+   DSD to PCM and use the negotiated USB PCM output.
+3. DoP 1.1 is available only after the user explicitly selects DoP in Settings
+   > Audio > DSD USB Output. It requires an exact DSD/16 PCM Type I alternate.
 4. AAudio receives only Flowery-converted PCM; Android's normal PCM mixer is
    never treated as a DSD or DoP transport.
 
@@ -93,7 +94,9 @@ do not disturb the caller's Android document descriptor offset.
 
 - [x] DSD-to-PCM byte producer is connected to the existing bounded USB PCM
       producer queue. It uses the negotiated sample rate, channel count, valid
-      bit depth, and subslot width; the decimator must produce that exact rate.
+      bit depth, and subslot width. A native decimator-rate query rejects USB
+      alternates whose rate cannot be produced exactly; no hidden PCM resampling
+      is inserted into this DSD path.
 - [x] The AAudio stream-pump path consumes the same DSD-to-PCM byte producer.
       AAudio is fed ordinary integer PCM, never raw DSD or DoP.
 - [x] Seek rebuilds the DSD reader and decimator from the file start, then
@@ -110,9 +113,9 @@ do not disturb the caller's Android document descriptor offset.
       implicit-feedback alternates are rejected. The session performs Clock
       Source GET_RANGE/SET_CUR/GET_CUR negotiation at DSD/64 before start.
 - [x] DoP uses a PCM Type I alternate at exactly DSD/16, with 24 valid bits and
-      3- or 4-byte subslots, supported feedback, and no conversion. It requires
-      explicit caller authorization (allowDop=true) and is never selected by
-      Auto mode.
+      3- or 4-byte subslots, supported feedback, and no conversion. The user can
+      explicitly select it in Settings > Audio > DSD USB Output; it is never
+      selected by Auto mode.
 - [ ] Complete device-specific UAC2 Native DSD quirk profiles. UAC2 RAW_DATA is
       generic uninterpreted data and cannot identify the device's DSD word
       packing by itself.
@@ -123,12 +126,14 @@ UAC3 Native DSD is selected only from the distinct Type I DSD format bit D5,
 with 8-byte/64-bit subslots and a verified Clock Source rate at DSD rate / 64.
 UAC3 RAW_DATA bit D6 is a different format and is not treated as DSD. DoP
 remains PCM Type I on the wire and is selected only when explicitly authorized
-and when the negotiated clock equals DSD rate / 16. The application Auto mode
-prefers validated UAC3 Native DSD and otherwise falls back to DSD-to-PCM. If the Native DSD descriptor plan is
-valid but the device's actual Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation
-fails at start, Auto mode closes that session and retries the same source through
-the USB PCM producer. DoP is available through the explicit session mode but is
-not automatically enabled.
+and when the negotiated clock equals DSD rate / 16. Settings exposes Auto,
+DoP, and PCM modes. Auto prefers validated UAC3 Native DSD and otherwise falls
+back to DSD-to-PCM. If the Native DSD descriptor plan is valid but the device's
+actual Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation fails at start, Auto
+mode closes that session, restores the source position, and retries through the
+USB PCM producer. DSD-to-PCM USB fallback is accepted only when the decimator
+can generate the negotiated output rate exactly; otherwise the route fails
+closed rather than adding an unverified resampling stage.
 
 ## Current implementation status
 
@@ -148,7 +153,8 @@ not automatically enabled.
       duplicate, out-of-order, truncated, and excess chunks.
 - [x] Test valid and corrupted file-level DSTC values after decoding the matching
       frame, plus files with no optional CRC chunks.
-- [ ] Route DSF/DFF source chunks into Native DSD and DoP USB output.
-- [ ] Route DSD-to-PCM output into USB PCM and AAudio.
-- [ ] Integrate seeking, pause/resume, EOF drain, and route-change lifecycle.
+- [x] Route DSF/DFF source chunks into Native DSD and DoP USB output.
+- [x] Route DSD-to-PCM output into USB PCM and AAudio.
+- [x] Integrate and test seeking, pause/resume state retention, EOF drain, and
+      route changes across Native DSD, DoP, and PCM output.
 - [ ] Run physical DAC verification for Native DSD and DoP.
