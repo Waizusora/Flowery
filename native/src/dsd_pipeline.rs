@@ -334,6 +334,14 @@ pub(super) struct DsdUsbByteProducer<R: Read> {
 
 impl<R: Read> DsdUsbByteProducer<R> {
     pub(super) fn new(reader: R, plan: DsdUsbOutputPlan) -> Result<Self, String> {
+        let reader = DsdFileReader::new(reader)?;
+        Self::from_dsd_reader(reader, plan)
+    }
+
+    pub(super) fn from_dsd_reader(
+        reader: DsdFileReader<R>,
+        plan: DsdUsbOutputPlan,
+    ) -> Result<Self, String> {
         let (mode, output_rate, channels, subslot_bytes, native, dop) = match plan {
             DsdUsbOutputPlan::NativeUac3(plan) => (
                 DsdOutputMode::NativeDsd,
@@ -354,7 +362,7 @@ impl<R: Read> DsdUsbByteProducer<R> {
                 )?),
             ),
         };
-        let pipeline = DsdPlaybackPipeline::new(reader, mode)?;
+        let pipeline = DsdPlaybackPipeline::from_dsd_reader(reader, mode)?;
         if pipeline.channels() != channels {
             return Err("DSD source channel count does not match the negotiated USB DSD alternate".into());
         }
