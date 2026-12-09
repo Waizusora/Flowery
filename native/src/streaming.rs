@@ -1718,6 +1718,8 @@ mod tests {
         assert_eq!(decoder.dsd_position_source_samples, position_before_route_change);
         let dop = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
         assert_eq!(dop.len(), 64 * 2 * 3);
+        assert_eq!(dop[2], 0x05);
+        assert_eq!(dop[8], 0xfa);
         assert!(dop.chunks_exact(3).all(|word| matches!(word[2], 0x05 | 0xfa)));
 
         while let Some(bytes) = decoder.read_dsd_usb_bytes(16_384).unwrap() {
