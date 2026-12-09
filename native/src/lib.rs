@@ -18,6 +18,7 @@ mod high_quality_resampler;
 mod dsd_engine;
 mod dsd_pipeline;
 mod dsd_usb_transport;
+mod dsd_uac2_profiles;
 #[allow(dead_code)]
 mod dsd_file_reader;
 #[allow(dead_code)]
