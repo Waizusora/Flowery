@@ -223,7 +223,7 @@ internal class UsbNativePlaybackSession private constructor(
         val result = startUsbPlaybackTransaction(
             negotiateClock = negotiateClock,
             startNativePlayback = {
-                prepareFeatureUnitVolume(applySafeStartupVolume)
+                if (dataFormat !in 4..5) prepareFeatureUnitVolume(applySafeStartupVolume)
                 usb.startPlayback(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
@@ -311,13 +311,16 @@ internal class UsbNativePlaybackSession private constructor(
         }
     }
     /** True only when descriptors expose a readable Feature Unit volume control. */
-    fun hasHardwareVolumeControl(): Boolean = uacVolumeControl?.supportsRead == true
+    fun hasHardwareVolumeControl(): Boolean = dataFormat !in 4..5 && uacVolumeControl?.supportsRead == true
 
     /** True only when at least one Feature Unit channel advertises host-writable volume. */
-    fun hasWritableHardwareVolumeControl(): Boolean = uacVolumeControl?.supportsWrite == true
+    fun hasWritableHardwareVolumeControl(): Boolean = dataFormat !in 4..5 && uacVolumeControl?.supportsWrite == true
 
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
+        if (dataFormat in 4..5) {
+            return Result.failure(IllegalStateException("Hardware volume control is disabled for bit-preserving DSD transport"))
+        }
         val control = uacVolumeControl
             ?: return Result.failure(IllegalStateException("USB DAC does not advertise a Feature Unit volume control"))
         return usb.readUacVolume(control).onSuccess { cachedVolumeSnapshot = it }
@@ -326,6 +329,9 @@ internal class UsbNativePlaybackSession private constructor(
     @Synchronized
     fun setVolumeFraction(fraction: Float): Result<UacVolumeSnapshot> {
         volumeWriteVerified = false
+        if (dataFormat in 4..5) {
+            return Result.failure(IllegalStateException("Volume changes are disabled for bit-preserving DSD transport"))
+        }
         val control = uacVolumeControl
             ?: return Result.failure(IllegalStateException("USB DAC does not advertise a Feature Unit volume control"))
         return usb.setUacVolume(control, fraction)
