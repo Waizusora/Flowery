@@ -855,15 +855,30 @@ internal class UsbNativePlaybackSession private constructor(
                 val outputBits = compatibilityJson.optInt("output_valid_bits", -1)
                 val outputSubslot = compatibilityJson.optInt("output_subslot_bytes", -1)
                 val outputFormatName = compatibilityJson.optString("output_data_format", "")
-                val outputDataFormat = when (outputFormatName) {
-                    "pcm" -> 1
+                val wireDataFormat = when (outputFormatName) {
+                    "pcm", "dop" -> 1
                     "pcm8" -> 2
                     "ieee_float" -> 3
+                    "native_dsd" -> 0
                     else -> 0
                 }
-                if (outputRate <= 0 || outputBits !in 8..32 ||
-                    outputSubslot !in 1..4 || outputDataFormat !in 1..3
-                ) {
+                val outputDataFormat = when (selectedDsdMode) {
+                    DsdUsbTransportMode.NativeDsd -> 4
+                    DsdUsbTransportMode.Dop -> 5
+                    else -> wireDataFormat
+                }
+                val outputTupleValid = when (selectedDsdMode) {
+                    DsdUsbTransportMode.NativeDsd ->
+                        outputRate in 1_000..3_072_000 && outputBits == 64 &&
+                            outputSubslot == 8 && outputFormatName == "native_dsd"
+                    DsdUsbTransportMode.Dop ->
+                        outputRate in 1_000..3_072_000 && outputBits == 24 &&
+                            outputSubslot in 3..4 && outputFormatName == "dop"
+                    else ->
+                        outputRate > 0 && outputBits in 8..32 && outputSubslot in 1..4 &&
+                            wireDataFormat in 1..3
+                }
+                if (!outputTupleValid) {
                     probe.close()
                     lastError = IllegalStateException("Native compatibility planner returned an invalid output tuple")
                     continue
