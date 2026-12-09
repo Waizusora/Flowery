@@ -257,7 +257,11 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     )
                     if (initialUsbStart.isFailure && directUsb.shouldFallbackToPcmOnStartFailure) {
                         val nativeDsdFailure = initialUsbStart.exceptionOrNull()
-                        directUsb.close()
+                        runCatching { directUsb.close() }
+                        val resetPositionMs = NativeAudio.nativeSeekStreamDecoder(handle, actualStartPositionMs)
+                        check(resetPositionMs >= 0L) {
+                            "Unable to restore the DSD source position before PCM fallback"
+                        }
                         directUsb = UsbNativePlaybackSession.open(
                             context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
                             dsdTransportMode = DsdUsbTransportMode.Pcm
@@ -278,7 +282,9 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     } else {
                         initialUsbStart.getOrThrow()
                     }
-                    if (applySafeStartupVolume) safeUsbVolumeInitialized = true
+                    if (applySafeStartupVolume && directUsb.hasHardwareVolumeControl()) {
+                        safeUsbVolumeInitialized = true
+                    }
                     pendingSeekMs.getAndSet(-1L).takeIf { it >= 0L }?.let { queued ->
                         directUsb.seek(segmentStartMs + queued.coerceAtLeast(0L)).getOrThrow()
                     }
