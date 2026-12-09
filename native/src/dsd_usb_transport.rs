@@ -54,11 +54,14 @@ pub(super) fn resolve_uac3_native_dsd(
     if format.protocol != 0x30 || !format.dsd_format || format.raw_data {
         return Err("Native DSD requires the distinct UAC3 Type I DSD format bit, not generic RAW_DATA".into());
     }
+    if format.synchronization_type == Some(1) && format.feedback_endpoint_address.is_none() {
+        return Err("Native DSD alternate requires unsupported implicit feedback".into());
+    }
     if format.format_type != Some(1)
         || format.subslot_bytes != Some(8)
         || format.bit_resolution != Some(64)
     {
-        return Err("UAC3 Native DSD requires Type I RAW_DATA with 8-byte/64-bit subslots".into());
+        return Err("UAC3 Native DSD requires Type I DSD with 8-byte/64-bit subslots".into());
     }
     if dsd_rate == 0 || !dsd_rate.is_multiple_of(64) {
         return Err("DSD bit rate cannot be represented as 64-bit UAC3 transport slots".into());
@@ -90,6 +93,9 @@ pub(super) fn resolve_dop_usb(
 ) -> Result<DopUsbPlan, String> {
     if !dop_authorized {
         return Err("DoP is not descriptor-advertised; explicit device authorization is required".into());
+    }
+    if format.synchronization_type == Some(1) && format.feedback_endpoint_address.is_none() {
+        return Err("DoP alternate requires unsupported implicit feedback".into());
     }
     if !matches!(format.protocol, 0x00 | 0x20 | 0x30)
         || format.format_type != Some(1)
@@ -255,7 +261,7 @@ mod tests {
             endpoint_address: Some(0x01),
             max_packet_size: Some(512),
             interval: Some(1),
-            synchronization_type: Some(1),
+            synchronization_type: Some(2),
             feedback_endpoint_address: None,
             feedback_max_packet_size: None,
             feedback_interval: None,
