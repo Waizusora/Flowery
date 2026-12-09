@@ -122,6 +122,15 @@ do not disturb the caller's Android document descriptor offset.
       tuple, channel/subslot/bit geometry, packing metadata, endpoint, and negotiated
       transport clock. The production registry intentionally contains no device
       entries until a physical DAC has been identified and independently validated.
+- [x] Connect UAC2 profile lookup to the production Native DSD planner and
+      pass the connected Android USB VID/PID through JNI. The planner resolves
+      exact RAW_DATA interface/alternate identity and descriptor geometry; the
+      UAC2 Clock Source is still verified at playback start by the existing
+      GET_RANGE/SET_CUR/GET_CUR transaction.
+- [ ] Implement and test the profile-selected UAC2 byte serializer in the
+      bounded USB DSD producer. Until that serializer exists, a matched UAC2
+      profile is reported as a candidate but transport activation is rejected;
+      it must never reuse the UAC3 64-bit serializer.
 - [ ] Populate and validate a real device-specific UAC2 Native DSD profile. UAC2
       RAW_DATA alone does not define DSD word packing, bit order, or clock ratio.
 - [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
@@ -160,9 +169,7 @@ closed rather than adding an unverified resampling stage.
       frame, plus files with no optional CRC chunks.
 - [x] Route DSF/DFF source chunks into Native DSD and DoP USB output.
 - [x] Route DSD-to-PCM output into USB PCM and AAudio.
-- [x] Add UAC2 Native DSD profile infrastructure with exact USB identity and
-      descriptor/clock matching; leave the production profile registry empty until
-      real hardware evidence establishes a safe packing contract.
+- [x] Add UAC2 Native DSD profile infrastructure and connect exact VID/PID plus descriptor lookup to the production planner; keep the production registry empty until real hardware evidence establishes a safe packing contract.
 - [x] Integrate and test seeking, pause/resume state retention, EOF drain, and
       route changes across Native DSD, DoP, and PCM output.
 - [ ] Run physical DAC verification for Native DSD and DoP.
