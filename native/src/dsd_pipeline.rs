@@ -226,3 +226,137 @@ impl<R: Read> DsdPlaybackPipeline<R> {
     }
 
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::{DsdOutputChunk, DsdOutputMode, DsdPlaybackPipeline};
+
+    fn put_chunk(out: &mut Vec<u8>, id: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        out.extend_from_slice(body);
+        if body.len() % 2 == 1 { out.push(0); }
+    }
+
+    fn build_dff(sound_id: &[u8; 4], sound_data: &[u8], channels: u16) -> Vec<u8> {
+        let mut prop = b"SND ".to_vec();
+        put_chunk(&mut prop, b"FS  ", &2_822_400u32.to_be_bytes());
+        let mut layout = channels.to_be_bytes().to_vec();
+        for index in 0..channels {
+            layout.extend_from_slice(if index == 0 { b"SLFT" } else if index == 1 { b"SRGT" } else { b"C000" });
+        }
+        put_chunk(&mut prop, b"CHNL", &layout);
+        let mut compression = sound_id.to_vec();
+        let name: &[u8] = if sound_id == b"DSD " { b"not compressed" } else { b"DST Encoded" };
+        compression.push(name.len() as u8);
+        compression.extend_from_slice(name);
+        put_chunk(&mut prop, b"CMPR", &compression);
+
+        let mut body = b"DSD ".to_vec();
+        put_chunk(&mut body, b"FVER", &0x0105_0000u32.to_be_bytes());
+        put_chunk(&mut body, b"PROP", &prop);
+        put_chunk(&mut body, sound_id, sound_data);
+        let mut file = b"FRM8".to_vec();
+        file.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        file.extend_from_slice(&body);
+        file
+    }
+
+    fn dst_sound_data(frame: &[u8], crc: Option<[u8; 4]>) -> Vec<u8> {
+        let mut sound = Vec::new();
+        let mut frte = 1u32.to_be_bytes().to_vec();
+        frte.extend_from_slice(&75u16.to_be_bytes());
+        put_chunk(&mut sound, b"FRTE", &frte);
+        put_chunk(&mut sound, b"DSTF", frame);
+        if let Some(crc) = crc { put_chunk(&mut sound, b"DSTC", &crc); }
+        sound
+    }
+
+    #[test]
+    fn routes_raw_dff_to_native_dsd_without_reordering_bytes() {
+        let raw = vec![0x96, 0x3c, 0x69, 0xc3, 0x55, 0xaa, 0x12, 0x34];
+        let file = build_dff(b"DSD ", &raw, 2);
+        let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::NativeDsd).unwrap();
+        assert_eq!(pipeline.sample_rate(), 2_822_400);
+        assert_eq!(pipeline.channels(), 2);
+        assert!(!pipeline.is_dst());
+        assert_eq!(pipeline.next_chunk().unwrap(), Some(DsdOutputChunk::NativeDsd {
+            sample_rate: 2_822_400, channels: 2, bytes: raw,
+        }));
+        assert_eq!(pipeline.next_chunk().unwrap(), None);
+    }
+
+    #[test]
+    fn routes_raw_dff_to_dop_with_the_correct_carrier_rate_and_markers() {
+        let raw = [0x11, 0x21, 0x12, 0x22, 0x13, 0x23, 0x14, 0x24];
+        let file = build_dff(b"DSD ", &raw, 2);
+        let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::Dop).unwrap();
+        match pipeline.next_chunk().unwrap().unwrap() {
+            DsdOutputChunk::Dop { carrier_rate, channels, words } => {
+                assert_eq!(carrier_rate, 176_400);
+                assert_eq!(channels, 2);
+                assert_eq!(words.len(), 4);
+                assert_eq!(words[0] >> 16, 0x05);
+                assert_eq!(words[2] >> 16, 0xfa);
+            }
+            other => panic!("expected DoP output, got {other:?}"),
+        }
+        assert_eq!(pipeline.next_chunk().unwrap(), None);
+    }
+
+    #[test]
+    fn routes_raw_dff_through_dsd_to_pcm_and_flushes_the_fir_tail() {
+        let raw: Vec<u8> = (0usize..2 * 8192)
+            .map(|index| (index.wrapping_mul(37).wrapping_add(13) & 0xff) as u8)
+            .collect();
+        let file = build_dff(b"DSD ", &raw, 2);
+        let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::Pcm {
+            max_output_rate: 96_000, output_bits: 24, dither_seed: 0x1234,
+        }).unwrap();
+        let mut sample_count = 0usize;
+        let mut observed_rate = None;
+        while let Some(chunk) = pipeline.next_chunk().unwrap() {
+            match chunk {
+                DsdOutputChunk::Pcm { sample_rate, channels, bits, samples } => {
+                    observed_rate = Some(sample_rate);
+                    assert_eq!(channels, 2);
+                    assert_eq!(bits, 24);
+                    assert!(samples.len() % 2 == 0);
+                    sample_count += samples.len();
+                }
+                other => panic!("expected PCM output, got {other:?}"),
+            }
+        }
+        assert_eq!(observed_rate, Some(88_200));
+        assert_eq!(sample_count, 4_096);
+    }
+
+    #[test]
+    fn decodes_dst_verifies_crc_then_emits_native_dsd() {
+        let raw = vec![0x69; 9_408];
+        let crc = crate::dst_crc::calculate(&raw).to_be_bytes();
+        let mut frame = vec![0x00];
+        frame.extend_from_slice(&raw);
+        let file = build_dff(b"DST ", &dst_sound_data(&frame, Some(crc)), 2);
+        let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::NativeDsd).unwrap();
+        assert!(pipeline.is_dst());
+        assert_eq!(pipeline.next_chunk().unwrap(), Some(DsdOutputChunk::NativeDsd {
+            sample_rate: 2_822_400, channels: 2, bytes: raw,
+        }));
+        assert_eq!(pipeline.next_chunk().unwrap(), None);
+    }
+
+    #[test]
+    fn corrupted_dstc_stops_the_pipeline_before_any_output_is_returned() {
+        let raw = vec![0x69; 9_408];
+        let mut crc = crate::dst_crc::calculate(&raw).to_be_bytes();
+        crc[0] ^= 0x80;
+        let mut frame = vec![0x00];
+        frame.extend_from_slice(&raw);
+        let file = build_dff(b"DST ", &dst_sound_data(&frame, Some(crc)), 2);
+        let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::Dop).unwrap();
+        let error = pipeline.next_chunk().unwrap_err();
+        assert!(error.contains("DSTC integrity verification failed"));
+    }
+}
