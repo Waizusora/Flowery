@@ -281,6 +281,9 @@ mod tests {
         assert!(resolve_uac3_native_dsd(&descriptor, 2_822_400, 48_000).is_err());
         assert!(resolve_uac3_native_dsd(&format(0x30, 2, 8, 64, true), 2_822_400, 44_100).is_err());
         assert!(resolve_uac3_native_dsd(&format(0x20, 2, 4, 32, true), 2_822_400, 44_100).is_err());
+        let mut implicit_feedback = descriptor.clone();
+        implicit_feedback.synchronization_type = Some(1);
+        assert!(resolve_uac3_native_dsd(&implicit_feedback, 2_822_400, 44_100).is_err());
     }
 
     #[test]
