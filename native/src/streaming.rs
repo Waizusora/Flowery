@@ -211,6 +211,9 @@ pub(super) struct StreamDecoder {
     dsd_reader: Option<crate::dsd_file_reader::DsdFileReader<PositionalFileReader>>,
     dsd_pcm_producer: Option<crate::dsd_pipeline::DsdPcmByteProducer<PositionalFileReader>>,
     dsd_output_format: Option<crate::pcm_format::PcmFormat>,
+    dsd_usb_producer: Option<crate::dsd_pipeline::DsdUsbByteProducer<PositionalFileReader>>,
+    dsd_usb_plan: Option<crate::dsd_pipeline::DsdUsbOutputPlan>,
+    dsd_usb_pending_bytes: Vec<u8>,
     dsd_dither_seed: u64,
     dsd_pending_bytes: Vec<u8>,
     dsd_eof: bool,
@@ -312,6 +315,9 @@ impl StreamDecoder {
                 dsd_reader: Some(reader),
                 dsd_pcm_producer: None,
                 dsd_output_format: None,
+                dsd_usb_producer: None,
+                dsd_usb_plan: None,
+                dsd_usb_pending_bytes: Vec::new(),
                 dsd_dither_seed: 0,
                 dsd_pending_bytes: Vec::new(),
                 dsd_eof: false,
@@ -419,7 +425,8 @@ impl StreamDecoder {
         Ok(Self {
             format: Some(format), decoder,
             dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
-            dsd_output_format: None, dsd_dither_seed: 0,
+            dsd_output_format: None, dsd_usb_producer: None, dsd_usb_plan: None,
+            dsd_usb_pending_bytes: Vec::new(), dsd_dither_seed: 0,
             dsd_pending_bytes: Vec::new(), dsd_eof: false, dsd_rate: 0,
             dsd_position_frames: 0, dsd_position_source_samples: 0, dsd_position_ms: 0, dsd_pending_seek_ms: 0,
             track_id, source_rate, source_bits, source_data_format, channels,
@@ -470,6 +477,9 @@ impl StreamDecoder {
         format: crate::pcm_format::PcmFormat,
         dither_seed: u64,
     ) -> Result<(), String> {
+        self.dsd_usb_producer = None;
+        self.dsd_usb_plan = None;
+        self.dsd_usb_pending_bytes.clear();
         if self.dsd_pcm_producer.is_some() && self.dsd_output_format == Some(format) {
             return Ok(());
         }
@@ -532,7 +542,167 @@ impl StreamDecoder {
         Ok(())
     }
 
+    pub(super) fn configure_dsd_usb_output(
+        &mut self,
+        data_format: u8,
+        output_rate: u32,
+        channels: u8,
+        valid_bits: u8,
+        subslot_bytes: u8,
+    ) -> Result<(), String> {
+        if self.dsd_source.is_none() {
+            return Err("Direct DSD USB transport requires a DSF or DFF source".into());
+        }
+        if usize::from(channels) != self.channels {
+            return Err("DSD source channel count does not match the USB DSD alternate".into());
+        }
+        let plan = match data_format {
+            4 => {
+                if valid_bits != 64 || subslot_bytes != 8 || self.dsd_rate % 64 != 0
+                    || output_rate != self.dsd_rate / 64
+                {
+                    return Err("Native DSD requires the negotiated UAC3 64-bit slot and DSD/64 clock".into());
+                }
+                crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(
+                    crate::dsd_usb_transport::NativeDsdUac3Plan {
+                        interface_number: 0,
+                        alternate_setting: 0,
+                        endpoint_address: 0x01,
+                        channels: self.channels,
+                        dsd_rate: self.dsd_rate,
+                        transport_rate: output_rate,
+                    },
+                )
+            }
+            5 => {
+                if valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
+                    || self.dsd_rate % 16 != 0
+                    || output_rate != self.dsd_rate / 16
+                {
+                    return Err("DoP requires an authorized 24-bit PCM subslot and DSD/16 carrier clock".into());
+                }
+                crate::dsd_pipeline::DsdUsbOutputPlan::Dop(
+                    crate::dsd_usb_transport::DopUsbPlan {
+                        interface_number: 0,
+                        alternate_setting: 0,
+                        endpoint_address: 0x01,
+                        channels: self.channels,
+                        dsd_rate: self.dsd_rate,
+                        carrier_rate: output_rate,
+                        subslot_bytes: usize::from(subslot_bytes),
+                    },
+                )
+            }
+            _ => return Err("Unknown direct DSD USB transport mode".into()),
+        };
+        self.configure_dsd_usb_plan(plan)
+    }
+
+    fn configure_dsd_usb_plan(
+        &mut self,
+        plan: crate::dsd_pipeline::DsdUsbOutputPlan,
+    ) -> Result<(), String> {
+        if self.dsd_usb_producer.is_some() && self.dsd_usb_plan == Some(plan) {
+            return Ok(());
+        }
+        let reader = match self.dsd_reader.take() {
+            Some(reader) => reader,
+            None => self.make_dsd_reader()?,
+        };
+        let mut producer = crate::dsd_pipeline::DsdUsbByteProducer::from_dsd_reader(reader, plan)?;
+        let (output_rate, channels, subslot_bytes, slot_bits) = match plan {
+            crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(plan) =>
+                (plan.transport_rate, plan.channels, 8usize, 64u64),
+            crate::dsd_pipeline::DsdUsbOutputPlan::Dop(plan) =>
+                (plan.carrier_rate, plan.channels, plan.subslot_bytes, 16u64),
+        };
+        let seek_source_samples = if self.dsd_pending_seek_ms > 0 {
+            (u128::from(self.dsd_pending_seek_ms) * u128::from(self.dsd_rate) / 1_000)
+                .min(u128::from(u64::MAX)) as u64
+        } else {
+            self.dsd_position_source_samples
+        };
+        let seek_frames = seek_source_samples / slot_bits;
+        let frame_bytes = channels.checked_mul(subslot_bytes)
+            .ok_or_else(|| "Direct DSD USB frame size overflow".to_string())?;
+        let mut frames_to_skip = seek_frames;
+        let mut pending = Vec::new();
+        while frames_to_skip > 0 {
+            let Some(bytes) = producer.next_bytes()? else { break; };
+            if bytes.len() % frame_bytes != 0 {
+                return Err("Direct DSD USB producer returned a partial transport frame".into());
+            }
+            let chunk_frames = (bytes.len() / frame_bytes) as u64;
+            if chunk_frames <= frames_to_skip {
+                frames_to_skip -= chunk_frames;
+            } else {
+                let skip_bytes = frames_to_skip as usize * frame_bytes;
+                pending.extend_from_slice(&bytes[skip_bytes..]);
+                frames_to_skip = 0;
+            }
+        }
+        let emitted_frames = seek_frames.saturating_sub(frames_to_skip);
+        self.dsd_pcm_producer = None;
+        self.dsd_output_format = None;
+        self.dsd_usb_producer = Some(producer);
+        self.dsd_usb_plan = Some(plan);
+        self.dsd_usb_pending_bytes = pending;
+        self.dsd_eof = false;
+        self.dsd_position_frames = emitted_frames;
+        self.dsd_position_source_samples = emitted_frames.saturating_mul(slot_bits);
+        self.dsd_position_ms = if self.dsd_rate == 0 { 0 } else {
+            (u128::from(self.dsd_position_source_samples) * 1_000 / u128::from(self.dsd_rate))
+                .min(u128::from(u64::MAX)) as u64
+        };
+        self.dsd_pending_seek_ms = 0;
+        self.source_rate = output_rate as usize;
+        self.source_bits = if slot_bits == 64 { 64 } else { 24 };
+        self.source_data_format = if slot_bits == 64 { 4 } else { 5 };
+        Ok(())
+    }
+
+    pub(super) fn read_dsd_usb_bytes(&mut self, requested_frames: usize) -> Result<Option<Vec<u8>>, String> {
+        if requested_frames == 0 || requested_frames > 16_384 {
+            return Err("Direct DSD USB request must be between 1 and 16384 frames".into());
+        }
+        let plan = self.dsd_usb_plan.ok_or("Direct DSD USB output plan is not configured")?;
+        let (channels, subslot_bytes, slot_bits) = match plan {
+            crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac3(plan) =>
+                (plan.channels, 8usize, 64u64),
+            crate::dsd_pipeline::DsdUsbOutputPlan::Dop(plan) =>
+                (plan.channels, plan.subslot_bytes, 16u64),
+        };
+        let frame_bytes = channels.checked_mul(subslot_bytes)
+            .ok_or_else(|| "Direct DSD USB frame size overflow".to_string())?;
+        let wanted = requested_frames.checked_mul(frame_bytes)
+            .ok_or_else(|| "Direct DSD USB request size overflow".to_string())?;
+        while self.dsd_usb_pending_bytes.len() < wanted && !self.dsd_eof {
+            let producer = self.dsd_usb_producer.as_mut()
+                .ok_or("Direct DSD USB producer is not initialized")?;
+            match producer.next_bytes()? {
+                Some(bytes) => self.dsd_usb_pending_bytes.extend_from_slice(&bytes),
+                None => self.dsd_eof = true,
+            }
+        }
+        let available = self.dsd_usb_pending_bytes.len() / frame_bytes * frame_bytes;
+        let take = available.min(wanted);
+        if take == 0 { return Ok(None); }
+        let output: Vec<u8> = self.dsd_usb_pending_bytes.drain(..take).collect();
+        let frames_read = (take / frame_bytes) as u64;
+        self.dsd_position_frames = self.dsd_position_frames.saturating_add(frames_read);
+        self.dsd_position_source_samples = self.dsd_position_source_samples
+            .saturating_add(frames_read.saturating_mul(slot_bits));
+        self.dsd_position_ms = if self.dsd_rate == 0 { 0 } else {
+            (u128::from(self.dsd_position_source_samples) * 1_000 / u128::from(self.dsd_rate))
+                .min(u128::from(u64::MAX)) as u64
+        };
+        Ok(Some(output))
+    }
+
     pub(super) fn read_dsd_pcm_bytes(&mut self, requested_frames: usize) -> Result<Option<Vec<u8>>, String> {
+        if self.dsd_usb_plan.is_some() {
+            return Err("Direct DSD USB mode cannot be read through the PCM producer".into());
+        }
         if requested_frames == 0 || requested_frames > 16_384 {
             return Err("DSD PCM output request must be between 1 and 16384 frames".into());
         }
@@ -570,6 +740,8 @@ impl StreamDecoder {
 
     fn seek_dsd_to(&mut self, requested_ms: u64) -> Result<(), String> {
         self.dsd_pcm_producer = None;
+        self.dsd_usb_producer = None;
+        self.dsd_usb_pending_bytes.clear();
         self.dsd_pending_bytes.clear();
         self.dsd_eof = false;
         self.dsd_position_frames = 0;
@@ -581,7 +753,9 @@ impl StreamDecoder {
         self.dsd_pending_seek_ms = requested_ms;
         self.usb_pending = None;
         self.eof = false;
-        if let Some(format) = self.dsd_output_format {
+        if let Some(plan) = self.dsd_usb_plan {
+            self.configure_dsd_usb_plan(plan)?;
+        } else if let Some(format) = self.dsd_output_format {
             self.configure_dsd_pcm_output(format, self.dsd_dither_seed)?;
         } else {
             self.dsd_reader = Some(self.make_dsd_reader()?);
