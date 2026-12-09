@@ -750,6 +750,7 @@ internal class UsbNativePlaybackSession private constructor(
                                 plan.put("requires_bit_depth_conversion", false)
                                 plan.put("requires_sample_format_conversion", false)
                                 plan.put("bit_perfect_candidate", false)
+                                plan.put("bit_perfect", "not_bit_perfect")
                                 plan.put("bit_perfect_reason", "DSD-to-PCM decimation")
                                 plan.put("rate_authority", "dsd_pcm_decimator")
                             }
