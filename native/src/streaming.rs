@@ -468,6 +468,11 @@ impl StreamDecoder {
 
     pub(super) fn is_dsd(&self) -> bool { self.dsd_source.is_some() }
 
+    pub(super) fn dsd_source_info(&self) -> Option<(u32, usize, u64)> {
+        self.dsd_source.as_ref()?;
+        Some((self.dsd_rate, self.channels, self.duration_ms))
+    }
+
     fn make_dsd_reader(&self) -> Result<crate::dsd_file_reader::DsdFileReader<PositionalFileReader>, String> {
         let source = self.dsd_source.as_ref().ok_or("Stream is not a DSD source")?;
         let file = source.try_clone().map_err(|error| error.to_string())?;
