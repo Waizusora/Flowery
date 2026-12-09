@@ -67,6 +67,13 @@ pub(super) struct DsdPlaybackPipeline<R: Read> {
 impl<R: Read> DsdPlaybackPipeline<R> {
     pub(super) fn new(reader: R, mode: DsdOutputMode) -> Result<Self, String> {
         let reader = DsdFileReader::new(reader)?;
+        Self::from_dsd_reader(reader, mode)
+    }
+
+    pub(super) fn from_dsd_reader(
+        reader: DsdFileReader<R>,
+        mode: DsdOutputMode,
+    ) -> Result<Self, String> {
         let sample_rate = reader.sample_rate();
         let channels = reader.channels();
         if matches!(mode, DsdOutputMode::NativeDsd) && !sample_rate.is_multiple_of(64) {
@@ -249,7 +256,32 @@ impl<R: Read> DsdPcmByteProducer<R> {
         dither_seed: u64,
     ) -> Result<Self, String> {
         let format = format.validate().map_err(str::to_string)?;
-        let pipeline = DsdPlaybackPipeline::new(reader, DsdOutputMode::Pcm {
+        let pipeline = DsdPlaybackPipeline::from_dsd_reader(reader, DsdOutputMode::Pcm {
+            max_output_rate: format.sample_rate,
+            output_bits: u32::from(format.valid_bits),
+            dither_seed,
+        })?;
+        let actual_rate = pipeline.pcm_converter.as_ref()
+            .ok_or("DSD PCM converter was not initialized")?.output_rate();
+        if actual_rate != format.sample_rate {
+            return Err(format!(
+                "DSD-to-PCM converter selected {actual_rate} Hz but output route negotiated {} Hz",
+                format.sample_rate
+            ));
+        }
+        if pipeline.channels() != usize::from(format.channels) {
+            return Err("DSD source channel count does not match negotiated output route".into());
+        }
+        Ok(Self { pipeline, format, pending: Vec::new() })
+    }
+
+    pub(super) fn from_dsd_reader(
+        reader: DsdFileReader<R>,
+        format: crate::pcm_format::PcmFormat,
+        dither_seed: u64,
+    ) -> Result<Self, String> {
+        let format = format.validate().map_err(str::to_string)?;
+        let pipeline = DsdPlaybackPipeline::from_dsd_reader(reader, DsdOutputMode::Pcm {
             max_output_rate: format.sample_rate,
             output_bits: u32::from(format.valid_bits),
             dither_seed,
