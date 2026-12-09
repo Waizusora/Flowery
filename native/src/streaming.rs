@@ -1,4 +1,6 @@
 use std::fs::File;
+use std::io::{self, Read};
+use std::os::unix::fs::FileExt;
 #[cfg(target_os = "android")]
 use std::io::ErrorKind;
 #[cfg(target_os = "android")]
@@ -183,9 +185,37 @@ fn presentation_duration_ms(
 
 
 
+/// Positional file reader: independent cursors without changing the shared
+/// Android document descriptor offset. This permits deterministic DSD seek/reopen.
+struct PositionalFileReader {
+    file: File,
+    offset: u64,
+}
+
+impl PositionalFileReader {
+    fn new(file: File) -> Self { Self { file, offset: 0 } }
+}
+
+impl Read for PositionalFileReader {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        let read = self.file.read_at(output, self.offset)?;
+        self.offset = self.offset.saturating_add(read as u64);
+        Ok(read)
+    }
+}
+
 pub(super) struct StreamDecoder {
-    format: Box<dyn FormatReader>,
+    format: Option<Box<dyn FormatReader>>,
     decoder: Option<Box<dyn AudioDecoder>>,
+    dsd_source: Option<File>,
+    dsd_reader: Option<crate::dsd_file_reader::DsdFileReader<PositionalFileReader>>,
+    dsd_pcm_producer: Option<crate::dsd_pipeline::DsdPcmByteProducer<PositionalFileReader>>,
+    dsd_output_format: Option<crate::pcm_format::PcmFormat>,
+    dsd_dither_seed: u64,
+    dsd_pending_bytes: Vec<u8>,
+    dsd_eof: bool,
+    dsd_position_frames: u64,
+    dsd_pending_seek_ms: u64,
     track_id: u32,
     source_rate: usize,
     source_bits: u8,
@@ -251,6 +281,54 @@ impl StreamDecoder {
     fn new(fd: i32, extension: &str) -> Result<Self,String> {
         #[cfg(target_os = "android")]
         let replay_gain_metadata = read_replay_gain_metadata(fd);
+
+        let normalized_extension = extension.trim_start_matches('.').to_ascii_lowercase();
+        if matches!(normalized_extension.as_str(), "dsf" | "dff") {
+            let duplicate = unsafe { libc::dup(fd) };
+            if duplicate < 0 {
+                return Err("Unable to duplicate the selected DSD document descriptor".into());
+            }
+            let source = unsafe { File::from_raw_fd(duplicate) };
+            let reader = crate::dsd_file_reader::DsdFileReader::new(
+                PositionalFileReader::new(source.try_clone().map_err(|error| error.to_string())?)
+            )?;
+            let dsd_rate = reader.sample_rate();
+            let channels = reader.channels();
+            let duration_ms = if dsd_rate == 0 { 0 } else {
+                (u128::from(reader.sample_count()) * 1_000 / u128::from(dsd_rate))
+                    .min(u128::from(u64::MAX)) as u64
+            };
+            let default_converter = crate::dsd_engine::DsdPcmConverter::new(
+                dsd_rate, channels, 96_000, 24, 0,
+            )?;
+            let output_rate = default_converter.output_rate() as usize;
+            return Ok(Self {
+                format: None,
+                decoder: None,
+                dsd_source: Some(source),
+                dsd_reader: Some(reader),
+                dsd_pcm_producer: None,
+                dsd_output_format: None,
+                dsd_dither_seed: 0,
+                dsd_pending_bytes: Vec::new(),
+                dsd_eof: false,
+                dsd_position_frames: 0,
+                dsd_pending_seek_ms: 0,
+                track_id: 0,
+                source_rate: output_rate,
+                source_bits: 24,
+                source_data_format: 1,
+                channels,
+                usb_pending: None,
+                eof: false,
+                duration_ms,
+                time_base: None,
+                discard_source_frames: 0,
+                consecutive_decode_errors: 0,
+                #[cfg(target_os = "android")]
+                replay_gain_metadata,
+            });
+        }
         let duplicate = unsafe { libc::dup(fd) };
         if duplicate < 0 { return Err("Unable to duplicate the selected document descriptor".into()); }
         let file = unsafe { File::from_raw_fd(duplicate) };
@@ -333,7 +411,12 @@ impl StreamDecoder {
         let decoder = Some(codec_registry.make_audio_decoder(&params, &AudioDecoderOptions::default())
             .map_err(|error| format!("Unsupported audio codec: {error}"))?);
         Ok(Self {
-            format, decoder, track_id, source_rate, source_bits, source_data_format, channels,
+            format: Some(format), decoder,
+            dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
+            dsd_output_format: None, dsd_dither_seed: 0,
+            dsd_pending_bytes: Vec::new(), dsd_eof: false,
+            dsd_position_frames: 0, dsd_pending_seek_ms: 0,
+            track_id, source_rate, source_bits, source_data_format, channels,
             usb_pending: None, eof: false,
             duration_ms, time_base, discard_source_frames: 0,
             consecutive_decode_errors: 0,
@@ -344,7 +427,12 @@ impl StreamDecoder {
 
     pub(super) fn seek_to(&mut self, position_ms: u64) -> Result<u64,String> {
         let requested_ms = if self.duration_ms > 0 { position_ms.min(self.duration_ms) } else { position_ms };
-        let seeked = self.format.seek(
+        if self.dsd_source.is_some() {
+            self.seek_dsd_to(requested_ms)?;
+            return Ok(requested_ms);
+        }
+        let format = self.format.as_mut().ok_or("No container reader is configured for this stream")?;
+        let seeked = format.seek(
             SeekMode::Accurate,
             SeekTo::Time { time: symphonia::core::units::Time::from_millis_u64(requested_ms), track_id: Some(self.track_id) }
         ).map_err(|e| format!("Container seek failed: {e}"))?;
@@ -363,6 +451,103 @@ impl StreamDecoder {
     }
 
 
+    pub(super) fn is_dsd(&self) -> bool { self.dsd_source.is_some() }
+
+    fn make_dsd_reader(&self) -> Result<crate::dsd_file_reader::DsdFileReader<PositionalFileReader>, String> {
+        let source = self.dsd_source.as_ref().ok_or("Stream is not a DSD source")?;
+        let file = source.try_clone().map_err(|error| error.to_string())?;
+        crate::dsd_file_reader::DsdFileReader::new(PositionalFileReader::new(file))
+    }
+
+    fn configure_dsd_pcm_output(
+        &mut self,
+        format: crate::pcm_format::PcmFormat,
+        dither_seed: u64,
+    ) -> Result<(), String> {
+        if self.dsd_pcm_producer.is_some() && self.dsd_output_format == Some(format) {
+            return Ok(());
+        }
+        let reader = match self.dsd_reader.take() {
+            Some(reader) => reader,
+            None => self.make_dsd_reader()?,
+        };
+        let mut producer = crate::dsd_pipeline::DsdPcmByteProducer::from_dsd_reader(
+            reader, format, dither_seed,
+        )?;
+        let seek_frames = if self.dsd_pending_seek_ms > 0 {
+            milliseconds_to_frames(self.dsd_pending_seek_ms, format.sample_rate as usize)
+        } else {
+            self.dsd_position_frames
+        };
+        let frame_bytes = usize::from(format.channels) * usize::from(format.subslot_bytes);
+        if frame_bytes == 0 { return Err("DSD PCM output frame size is zero".into()); }
+        let mut frames_to_skip = seek_frames;
+        let mut pending = Vec::new();
+        while frames_to_skip > 0 {
+            let Some(bytes) = producer.next_bytes()? else { break; };
+            if bytes.len() % frame_bytes != 0 {
+                return Err("DSD PCM seek encountered an incomplete output frame".into());
+            }
+            let chunk_frames = (bytes.len() / frame_bytes) as u64;
+            if chunk_frames <= frames_to_skip {
+                frames_to_skip -= chunk_frames;
+            } else {
+                let skip_bytes = frames_to_skip as usize * frame_bytes;
+                pending.extend_from_slice(&bytes[skip_bytes..]);
+                frames_to_skip = 0;
+            }
+        }
+        self.dsd_pcm_producer = Some(producer);
+        self.dsd_output_format = Some(format);
+        self.dsd_dither_seed = dither_seed;
+        self.dsd_pending_bytes = pending;
+        self.dsd_eof = false;
+        self.dsd_position_frames = seek_frames.saturating_sub(frames_to_skip);
+        self.dsd_pending_seek_ms = 0;
+        Ok(())
+    }
+
+    fn read_dsd_pcm_bytes(&mut self, requested_frames: usize) -> Result<Option<Vec<u8>>, String> {
+        if requested_frames == 0 || requested_frames > 16_384 {
+            return Err("DSD PCM output request must be between 1 and 16384 frames".into());
+        }
+        let format = self.dsd_output_format.ok_or("DSD PCM output format is not configured")?;
+        let frame_bytes = usize::from(format.channels) * usize::from(format.subslot_bytes);
+        let wanted = requested_frames.checked_mul(frame_bytes)
+            .ok_or_else(|| "DSD PCM output request size overflow".to_string())?;
+        while self.dsd_pending_bytes.len() < wanted && !self.dsd_eof {
+            let producer = self.dsd_pcm_producer.as_mut().ok_or("DSD PCM producer is not initialized")?;
+            match producer.next_bytes()? {
+                Some(bytes) => self.dsd_pending_bytes.extend_from_slice(&bytes),
+                None => self.dsd_eof = true,
+            }
+        }
+        let available = self.dsd_pending_bytes.len() / frame_bytes * frame_bytes;
+        let take = available.min(wanted);
+        if take == 0 {
+            return Ok(None);
+        }
+        let output: Vec<u8> = self.dsd_pending_bytes.drain(..take).collect();
+        self.dsd_position_frames = self.dsd_position_frames.saturating_add((take / frame_bytes) as u64);
+        Ok(Some(output))
+    }
+
+    fn seek_dsd_to(&mut self, requested_ms: u64) -> Result<(), String> {
+        self.dsd_pcm_producer = None;
+        self.dsd_pending_bytes.clear();
+        self.dsd_eof = false;
+        self.dsd_position_frames = 0;
+        self.dsd_pending_seek_ms = requested_ms;
+        self.usb_pending = None;
+        self.eof = false;
+        if let Some(format) = self.dsd_output_format {
+            self.configure_dsd_pcm_output(format, self.dsd_dither_seed)?;
+        } else {
+            self.dsd_reader = Some(self.make_dsd_reader()?);
+        }
+        Ok(())
+    }
+
     pub(super) fn playback_metadata(&self) -> (usize, usize, u8, u8) {
         (self.source_rate, self.channels, self.source_bits, self.source_data_format)
     }
@@ -372,6 +557,7 @@ impl StreamDecoder {
     /// omit the decoded sample representation.
     #[cfg(target_os = "android")]
     pub(super) fn prime_output_format(&mut self) -> Result<(), String> {
+        if self.dsd_source.is_some() { return Ok(()); }
         while self.usb_pending.as_ref().map(|samples| samples.len() == 0).unwrap_or(true)
             && !self.eof
         {
@@ -396,7 +582,8 @@ impl StreamDecoder {
     #[cfg(target_os = "android")]
     fn decode_packet(&mut self) -> Result<bool,String> {
         loop {
-            let packet = match self.format.next_packet() {
+            let format = self.format.as_mut().ok_or_else(|| "DSD source must use the DSD pipeline, not the packet decoder".to_string())?;
+            let packet = match format.next_packet() {
                 Ok(Some(p)) => p,
                 Ok(None) => { self.eof = true; return Ok(false); }
                 Err(Error::IoError(error)) if error.kind() == ErrorKind::UnexpectedEof => {
@@ -458,6 +645,23 @@ impl StreamDecoder {
         bytes: &mut Vec<u8>,
     ) -> Result<bool,String> {
         bytes.clear();
+        if self.dsd_source.is_some() {
+            let format = self.dsd_output_format.unwrap_or(crate::pcm_format::PcmFormat {
+                sample_rate: self.source_rate as u32,
+                channels: self.channels as u16,
+                valid_bits: self.source_bits,
+                subslot_bytes: self.source_bits / 8,
+                little_endian: true,
+            });
+            self.configure_dsd_pcm_output(format, self.dsd_dither_seed)?;
+            let Some(chunk) = self.read_dsd_pcm_bytes(requested)? else {
+                samples.clear();
+                return Ok(false);
+            };
+            samples.clear();
+            bytes.extend_from_slice(&chunk);
+            return Ok(true);
+        }
         let is_integer_pcm = matches!(self.source_bits, 16 | 24 | 32)
             && self.source_data_format == 1;
         let is_float_pcm = self.source_bits == 32 && self.source_data_format == 3;
