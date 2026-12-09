@@ -511,7 +511,8 @@ impl StreamDecoder {
         let seek_frames = if self.dsd_rate == 0 {
             0
         } else {
-            (u128::from(seek_source_samples) * u128::from(format.sample_rate)
+            ((u128::from(seek_source_samples) * u128::from(format.sample_rate)
+                + u128::from(self.dsd_rate) - 1)
                 / u128::from(self.dsd_rate))
                 .min(u128::from(u64::MAX)) as u64
         };
@@ -634,7 +635,7 @@ impl StreamDecoder {
         } else {
             self.dsd_position_source_samples
         };
-        let seek_frames = seek_source_samples / slot_bits;
+        let seek_frames = seek_source_samples.saturating_add(slot_bits - 1) / slot_bits;
         let frame_bytes = channels.checked_mul(subslot_bytes)
             .ok_or_else(|| "Direct DSD USB frame size overflow".to_string())?;
         let mut frames_to_skip = seek_frames;
