@@ -164,7 +164,9 @@ internal class UsbNativePlaybackSession private constructor(
             1 -> "Signed PCM $validBits-bit"
             2 -> "Unsigned PCM8"
             3 -> "IEEE Float32"
-            else -> "Unknown PCM"
+            4 -> "Native DSD · UAC3 64-bit"
+            5 -> "DoP 1.1 · 24-bit carrier"
+            else -> "Unknown USB format"
         }
     internal val resamplingRequired: Boolean get() = requiresResampling
     internal val bitDepthConversionRequired: Boolean get() = requiresBitDepthConversion
@@ -172,7 +174,8 @@ internal class UsbNativePlaybackSession private constructor(
     internal val isBitPerfectCandidate: Boolean get() = bitPerfectCandidate
     internal val clockNegotiationMode: String
         get() = when {
-            uac2ClockSourceEntity != null -> "UAC2_GET_CUR_SET_CUR_VERIFIED"
+            dataFormat == 4 && uac2ClockSourceEntity != null -> "UAC3_GET_CUR_SET_CUR_VERIFIED"
+            uac2ClockSourceEntity != null -> "UAC2/UAC3_GET_CUR_SET_CUR_VERIFIED"
             uac1SampleRateControlAdvertised -> "UAC1_SET_CUR"
             else -> "UAC1_FIXED_RATE_DESCRIPTOR"
         }
@@ -562,11 +565,23 @@ internal class UsbNativePlaybackSession private constructor(
             sampleRate: Int,
             channels: Int,
             sourceBits: Int,
-            sourceDataFormat: Int
+            sourceDataFormat: Int,
+            dsdTransportMode: DsdUsbTransportMode = DsdUsbTransportMode.Auto,
+            allowDop: Boolean = false
         ): Result<UsbNativePlaybackSession> {
             if (decoderHandle <= 0L || sampleRate <= 0 || channels !in 1..8 ||
-                sourceBits !in 1..32 || sourceDataFormat !in 1..3) {
-                return Result.failure(IllegalArgumentException("Invalid USB playback source format"))
+                sourceBits !in 1..32 || sourceDataFormat !in 1..3 ||
+                (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)) {
+                return Result.failure(IllegalArgumentException(
+                    if (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)
+                        "DoP requires explicit user authorization"
+                    else "Invalid USB playback source format"
+                ))
+            }
+            val dsdSourceInfo = NativeAudio.nativeGetDsdSourceInfo(decoderHandle)
+            if (dsdTransportMode in setOf(DsdUsbTransportMode.Dop, DsdUsbTransportMode.NativeDsd) &&
+                (dsdSourceInfo == null || dsdSourceInfo.size < 3)) {
+                return Result.failure(IllegalArgumentException("The selected DSD USB mode requires a DSF or DFF source"))
             }
             val manager = context.applicationContext.getSystemService(Context.USB_SERVICE) as UsbManager
             val candidates = manager.deviceList.values.filter { device ->
