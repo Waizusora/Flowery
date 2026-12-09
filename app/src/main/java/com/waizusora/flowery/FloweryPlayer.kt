@@ -265,10 +265,10 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     if (startPaused || shouldStartPaused) {
                         directUsb.pause().getOrThrow()
                         paused = true
-                        onState("Paused · native USB audio")
+                        onState("Paused · ${directUsb.outputFormatLabel}")
                     } else {
                         paused = false
-                        onState("Playing · native USB audio · ${sourceRate} Hz · ${channels} ch")
+                        onState("Playing · ${directUsb.outputFormatLabel} · ${directUsb.outputSampleRateHz} Hz · ${channels} ch")
                     }
                     val openedUsbTarget = selectedTarget
                     var routeWatchTicks = 0
