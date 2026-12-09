@@ -85,6 +85,39 @@ DoP is a bit-preserving DSD carrier, not DSD-to-PCM conversion. Its marker bytes
 carrier sample rate, channel ordering, and USB subslot alignment must remain
 validated end to end.
 
+## USB and Android output integration
+
+The DSD source path is now recognized by the native stream decoder for DSF and
+DFF inputs. It keeps a positional file reader so seeks and route reconfiguration
+do not disturb the caller's Android document descriptor offset.
+
+- [x] DSD-to-PCM byte producer is connected to the existing bounded USB PCM
+      producer queue. It uses the negotiated sample rate, channel count, valid
+      bit depth, and subslot width; the decimator must produce that exact rate.
+- [x] The AAudio stream-pump path consumes the same DSD-to-PCM byte producer.
+      AAudio is fed ordinary integer PCM, never raw DSD or DoP.
+- [x] Seek rebuilds the DSD reader and decimator from the file start, then
+      advances to the requested presentation time. Route changes preserve the
+      source DSD sample position rather than reusing output-rate frame counts.
+- [x] Pause/resume leaves the decoder and decimator state resident; EOF drains
+      the decimator's FIR tail before reporting end-of-stream.
+- [x] Added direct-USB DoP and UAC3 Native DSD byte producers, including marker
+      checks, 24-bit/32-bit DoP packing, 64-bit Native DSD slot packing, and
+      CRC-before-output behavior for DST frames.
+- [ ] Connect the direct-USB DoP and Native DSD byte producers to the isochronous
+      USB queue and route-negotiation lifecycle. The existing USB PCM queue
+      integration is complete, but direct DSD transport is not yet enabled.
+- [ ] Complete device-specific UAC2 Native DSD quirk profiles. UAC2 RAW_DATA is
+      generic uninterpreted data and cannot identify the device's DSD word
+      packing by itself.
+- [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
+      DoP DACs. No physical DAC test is claimed by host CI.
+
+UAC3 Native DSD is selected only from the distinct Type I DSD format bit, with
+8-byte/64-bit subslots and a negotiated clock at DSD rate / 64. UAC3 RAW_DATA is
+a different format bit. DoP remains PCM Type I on the wire and is selected only
+when explicitly authorized and when the negotiated clock equals DSD rate / 16.
+
 ## Current implementation status
 
 - [x] Pin `dsd-pcm` 0.1.0.
