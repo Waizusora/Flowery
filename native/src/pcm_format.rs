@@ -1466,3 +1466,52 @@ mod tests {
     }
 
 }
+
+
+#[cfg(test)]
+mod dsd_pcm_usb_subslot_tests {
+    use super::{encode_dsd_pcm_codes, PcmFormat};
+
+    #[test]
+    fn packs_twenty_bit_dsd_pcm_left_aligned_in_three_byte_subslots() {
+        let format = PcmFormat {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 20,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        encode_dsd_pcm_codes(&[0x1_2345, -1], 20, format, 1, &mut output).unwrap();
+        assert_eq!(output, [0x50, 0x34, 0x12, 0xf0, 0xff, 0xff]);
+    }
+
+    #[test]
+    fn packs_twenty_four_bit_dsd_pcm_left_aligned_in_four_byte_subslots() {
+        let format = PcmFormat {
+            sample_rate: 88_200,
+            channels: 1,
+            valid_bits: 24,
+            subslot_bytes: 4,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        encode_dsd_pcm_codes(&[0x12_3456, -1], 24, format, 1, &mut output).unwrap();
+        assert_eq!(output, [0x00, 0x56, 0x34, 0x12, 0x00, 0xff, 0xff, 0xff]);
+    }
+
+    #[test]
+    fn rejects_mismatched_depth_non_pcm_format_and_incomplete_channel_frame() {
+        let format = PcmFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        assert!(encode_dsd_pcm_codes(&[1, 2], 20, format, 1, &mut output).is_err());
+        assert!(encode_dsd_pcm_codes(&[1, 2], 24, format, 3, &mut output).is_err());
+        assert!(encode_dsd_pcm_codes(&[1], 24, format, 1, &mut output).is_err());
+    }
+}
