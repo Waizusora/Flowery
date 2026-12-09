@@ -874,13 +874,15 @@ impl StreamDecoder {
     ) -> Result<bool,String> {
         bytes.clear();
         if self.dsd_source.is_some() {
-            let format = self.dsd_output_format.unwrap_or(crate::pcm_format::PcmFormat {
-                sample_rate: self.source_rate as u32,
+            // AAudio always uses the decoder's stable default PCM format.
+            // Do not reuse a USB-specific rate/depth after an output-route change.
+            let format = crate::pcm_format::PcmFormat {
+                sample_rate: self.dsd_default_pcm_rate as u32,
                 channels: self.channels as u16,
-                valid_bits: self.source_bits,
-                subslot_bytes: self.source_bits / 8,
+                valid_bits: 24,
+                subslot_bytes: 3,
                 little_endian: true,
-            });
+            };
             self.configure_dsd_pcm_output(format, self.dsd_dither_seed)?;
             let Some(chunk) = self.read_dsd_pcm_bytes(requested)? else {
                 samples.clear();
