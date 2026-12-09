@@ -26,7 +26,8 @@ pub(super) enum DsdOutputMode {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum DsdOutputChunk {
     NativeDsd {
-        sample_rate: u32,
+        dsd_rate: u32,
+        transport_rate: u32,
         channels: usize,
         bytes: Vec<u8>,
     },
@@ -68,6 +69,9 @@ impl<R: Read> DsdPlaybackPipeline<R> {
         let reader = DsdFileReader::new(reader)?;
         let sample_rate = reader.sample_rate();
         let channels = reader.channels();
+        if matches!(mode, DsdOutputMode::NativeDsd) && !sample_rate.is_multiple_of(64) {
+            return Err("Native DSD output requires a DSD rate divisible into 64-bit transport slots".into());
+        }
         let dst_decoder = if reader.is_dst() {
             Some(crate::dst_decoder::DstFrameDecoder::new(sample_rate, channels)?)
         } else {
@@ -184,7 +188,8 @@ impl<R: Read> DsdPlaybackPipeline<R> {
             DsdOutputMode::NativeDsd => {
                 if self.pending_native_bytes.is_empty() { return Ok(None); }
                 Ok(Some(DsdOutputChunk::NativeDsd {
-                    sample_rate: self.sample_rate,
+                    dsd_rate: self.sample_rate,
+                    transport_rate: self.sample_rate / 64,
                     channels: self.channels,
                     bytes: std::mem::take(&mut self.pending_native_bytes),
                 }))
@@ -282,7 +287,7 @@ mod tests {
         assert_eq!(pipeline.channels(), 2);
         assert!(!pipeline.is_dst());
         assert_eq!(pipeline.next_chunk().unwrap(), Some(DsdOutputChunk::NativeDsd {
-            sample_rate: 2_822_400, channels: 2, bytes: raw,
+            dsd_rate: 2_822_400, transport_rate: 44_100, channels: 2, bytes: raw,
         }));
         assert_eq!(pipeline.next_chunk().unwrap(), None);
     }
