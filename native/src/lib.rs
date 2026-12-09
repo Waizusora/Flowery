@@ -384,6 +384,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
     mut env: JNIEnv,
     _class: JClass,
     descriptors: JByteArray,
+    vendor_id: jint,
+    product_id: jint,
     dsd_rate: jint,
     channels: jint,
 ) -> jstring {
@@ -394,11 +396,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
             return std::ptr::null_mut();
         }
     };
-    let result = if dsd_rate <= 0 || !(1..=8).contains(&channels) {
-        serde_json::json!({"ok": false, "error": "Invalid Native DSD source rate or channel count"})
+    let result = if !(0..=u16::MAX as jint).contains(&vendor_id)
+        || !(0..=u16::MAX as jint).contains(&product_id)
+        || dsd_rate <= 0 || !(1..=8).contains(&channels)
+    {
+        serde_json::json!({"ok": false, "error": "Invalid USB VID/PID, Native DSD source rate, or channel count"})
     } else {
         match crate::usb_audio::plan_uac3_native_dsd(&bytes, dsd_rate as u32, channels as u8) {
-            Err(error) => serde_json::json!({"ok": false, "error": error}),
             Ok(plan) => {
                 match crate::usb_uac2::parse_playback_clock_info_for_interface(
                     &bytes, Some(plan.interface_number),
@@ -438,11 +442,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                         value["uac2_clock_paths"] = serde_json::json!(clock.clock_paths);
                         value["uac2_terminal_link"] = serde_json::json!(clock.terminal_link);
                         serde_json::json!({
-                            "ok": true,
-                            "plan": value,
+                            "ok": true, "plan": value,
                             "output_sample_rate": plan.sample_rate,
-                            "output_valid_bits": 64,
-                            "output_subslot_bytes": 8,
+                            "output_valid_bits": 64, "output_subslot_bytes": 8,
                             "output_data_format": "native_dsd",
                             "requires_uac2_clock_negotiation": true,
                             "requires_uac1_sample_rate_control": false,
@@ -453,6 +455,34 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                             "bit_perfect_candidate": true,
                             "bit_perfect": "candidate",
                             "bit_perfect_reason": "Native UAC3 DSD with validated 64-bit transport slots"
+                        })
+                    }
+                }
+            }
+            Err(uac3_error) => {
+                let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
+                match crate::dsd_uac2_profiles::resolve_device_profile(
+                    vendor_id as u16, product_id as u16, &parsed.formats,
+                    dsd_rate as u32, channels as u8,
+                ) {
+                    Err(profile_error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("{uac3_error}; UAC2 profile resolution: {profile_error}")
+                    }),
+                    Ok(profile_plan) => {
+                        // Never route profile-specific UAC2 bytes through the
+                        // unrelated UAC3 64-bit serializer.
+                        serde_json::json!({
+                            "ok": false,
+                            "error": "A matching UAC2 Native DSD profile was found, but its profile-specific USB serializer is not yet integrated; refusing unsafe transport activation",
+                            "uac2_profile_candidate": {
+                                "interface_number": profile_plan.profile.interface_number,
+                                "alternate_setting": profile_plan.profile.alternate_setting,
+                                "transport_rate": profile_plan.transport_rate,
+                                "endpoint_address": profile_plan.endpoint_address,
+                                "packing": format!("{:?}", profile_plan.profile.packing),
+                                "bit_order": format!("{:?}", profile_plan.profile.bit_order)
+                            }
                         })
                     }
                 }
