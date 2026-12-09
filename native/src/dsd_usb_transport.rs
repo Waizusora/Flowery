@@ -235,13 +235,94 @@ impl NativeDsdUac3Serializer {
     }
 }
 
+
+/// Stateful profile-driven UAC2 RAW_DATA serializer. Input is normalized
+/// channel-interleaved MSB-first DSD bytes. The validated profile determines
+/// per-channel word byte order and per-byte bit order; no device defaults are
+/// inferred here.
+pub(super) struct NativeDsdUac2Serializer {
+    channels: usize,
+    subslot_bytes: usize,
+    packing: crate::dsd_uac2_profiles::Uac2DsdPacking,
+    bit_order: crate::dsd_uac2_profiles::Uac2DsdBitOrder,
+    pending: Vec<u8>,
+}
+
+impl NativeDsdUac2Serializer {
+    pub(super) fn new(profile: crate::dsd_uac2_profiles::Uac2NativeDsdProfile) -> Result<Self, String> {
+        let channels = usize::from(profile.channels);
+        let subslot_bytes = usize::from(profile.subslot_bytes);
+        let word_bytes = match profile.packing {
+            crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved => 1,
+            crate::dsd_uac2_profiles::Uac2DsdPacking::Word16Le => 2,
+            crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Le
+            | crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => 4,
+        };
+        if channels == 0 || channels > 8 || subslot_bytes == 0
+            || subslot_bytes % word_bytes != 0
+        {
+            return Err("Invalid UAC2 Native DSD profile serializer geometry".into());
+        }
+        Ok(Self {
+            channels, subslot_bytes, packing: profile.packing,
+            bit_order: profile.bit_order, pending: Vec::new(),
+        })
+    }
+
+    pub(super) fn serialize(&mut self, input: &[u8], output: &mut Vec<u8>) -> Result<(), String> {
+        if !input.len().is_multiple_of(self.channels) {
+            return Err("UAC2 Native DSD input is not aligned to complete channel byte frames".into());
+        }
+        self.pending.extend_from_slice(input);
+        let group_bytes = self.channels.checked_mul(self.subslot_bytes)
+            .ok_or_else(|| "UAC2 Native DSD slot group size overflow".to_string())?;
+        let complete_len = self.pending.len() / group_bytes * group_bytes;
+        output.clear();
+        output.reserve(complete_len);
+        for group in self.pending[..complete_len].chunks_exact(group_bytes) {
+            for channel in 0..self.channels {
+                let mut channel_bytes = (0..self.subslot_bytes)
+                    .map(|byte| group[byte * self.channels + channel])
+                    .collect::<Vec<_>>();
+                match self.packing {
+                    crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved
+                    | crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => {}
+                    crate::dsd_uac2_profiles::Uac2DsdPacking::Word16Le => {
+                        for word in channel_bytes.chunks_exact_mut(2) { word.reverse(); }
+                    }
+                    crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Le => {
+                        for word in channel_bytes.chunks_exact_mut(4) { word.reverse(); }
+                    }
+                }
+                if self.bit_order == crate::dsd_uac2_profiles::Uac2DsdBitOrder::LeastSignificantBitFirst {
+                    for byte in &mut channel_bytes { *byte = byte.reverse_bits(); }
+                }
+                output.extend_from_slice(&channel_bytes);
+            }
+        }
+        self.pending.drain(..complete_len);
+        Ok(())
+    }
+
+    pub(super) fn finish(&self) -> Result<(), String> {
+        if self.pending.is_empty() {
+            Ok(())
+        } else {
+            Err("UAC2 Native DSD stream ended with an incomplete profile subslot".into())
+        }
+    }
+
+    pub(super) fn reset(&mut self) { self.pending.clear(); }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         resolve_dop_usb, resolve_uac3_native_dsd, DopUsbSerializer,
-        NativeDsdUac3Serializer,
+        NativeDsdUac3Serializer, NativeDsdUac2Serializer,
     };
     use crate::usb_audio::{UsbAudioDataFormat, UsbAudioFormat};
+    use crate::dsd_uac2_profiles::{Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile};
 
     fn format(protocol: u8, channels: u8, subslot: u8, bits: u8, raw_data: bool) -> UsbAudioFormat {
         UsbAudioFormat {
@@ -269,6 +350,61 @@ mod tests {
             ss_max_burst: None,
             ss_mult: None,
         }
+    }
+
+
+    fn uac2_profile(packing: Uac2DsdPacking, bit_order: Uac2DsdBitOrder) -> Uac2NativeDsdProfile {
+        Uac2NativeDsdProfile {
+            vendor_id: 0x1234, product_id: 0x5678,
+            interface_number: 2, alternate_setting: 3,
+            channels: 2, subslot_bytes: 4, bit_resolution: 32,
+            packing, bit_order, clock_divisor: 32,
+        }
+    }
+
+    #[test]
+    fn uac2_serializer_applies_profile_word_and_bit_order() {
+        let input = [0x01, 0x11, 0x02, 0x12, 0x03, 0x13, 0x04, 0x14];
+        let mut output = Vec::new();
+
+        let mut byte = NativeDsdUac2Serializer::new(uac2_profile(
+            Uac2DsdPacking::ByteInterleaved, Uac2DsdBitOrder::MostSignificantBitFirst,
+        )).unwrap();
+        byte.serialize(&input, &mut output).unwrap();
+        assert_eq!(output, [1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14]);
+
+        let mut word16 = NativeDsdUac2Serializer::new(uac2_profile(
+            Uac2DsdPacking::Word16Le, Uac2DsdBitOrder::MostSignificantBitFirst,
+        )).unwrap();
+        word16.serialize(&input, &mut output).unwrap();
+        assert_eq!(output, [2, 1, 4, 3, 0x12, 0x11, 0x14, 0x13]);
+
+        let mut word32 = NativeDsdUac2Serializer::new(uac2_profile(
+            Uac2DsdPacking::Word32Le, Uac2DsdBitOrder::LeastSignificantBitFirst,
+        )).unwrap();
+        word32.serialize(&input, &mut output).unwrap();
+        assert_eq!(output, [0x80, 0x40, 0xc0, 0x20, 0x88, 0x48, 0xc8, 0x28]);
+
+        let mut big_endian = NativeDsdUac2Serializer::new(uac2_profile(
+            Uac2DsdPacking::Word32Be, Uac2DsdBitOrder::MostSignificantBitFirst,
+        )).unwrap();
+        big_endian.serialize(&input, &mut output).unwrap();
+        assert_eq!(output, [1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14]);
+    }
+
+    #[test]
+    fn uac2_serializer_buffers_partial_subslots_and_rejects_truncated_eof() {
+        let mut serializer = NativeDsdUac2Serializer::new(uac2_profile(
+            Uac2DsdPacking::Word32Le, Uac2DsdBitOrder::MostSignificantBitFirst,
+        )).unwrap();
+        let mut output = Vec::new();
+        serializer.serialize(&[1, 0x11, 2, 0x12], &mut output).unwrap();
+        assert!(output.is_empty());
+        assert!(serializer.finish().is_err());
+        serializer.serialize(&[3, 0x13, 4, 0x14], &mut output).unwrap();
+        assert_eq!(output, [4, 3, 2, 1, 0x14, 0x13, 0x12, 0x11]);
+        assert!(serializer.finish().is_ok());
+        assert!(serializer.serialize(&[1], &mut output).is_err());
     }
 
     #[test]
