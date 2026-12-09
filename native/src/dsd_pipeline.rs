@@ -57,6 +57,9 @@ pub(super) struct DsdPlaybackPipeline<R: Read> {
     dop_encoder: Option<DopEncoder>,
     pcm_converter: Option<DsdPcmConverter>,
     decoded: Vec<u8>,
+    pending_native_bytes: Vec<u8>,
+    pending_dop_words: Vec<u32>,
+    pending_pcm_samples: Vec<i32>,
     eof_flushed: bool,
 }
 
@@ -95,6 +98,9 @@ impl<R: Read> DsdPlaybackPipeline<R> {
             dop_encoder,
             pcm_converter,
             decoded: Vec::new(),
+            pending_native_bytes: Vec::new(),
+            pending_dop_words: Vec::new(),
+            pending_pcm_samples: Vec::new(),
             eof_flushed: false,
         })
     }
@@ -158,8 +164,7 @@ impl<R: Read> DsdPlaybackPipeline<R> {
         }
         match self.mode {
             DsdOutputMode::NativeDsd => {
-                self.decoded.clear();
-                self.decoded.extend_from_slice(bytes);
+                self.pending_native_bytes.extend_from_slice(bytes);
             }
             DsdOutputMode::Dop => {
                 // The DoP encoder retains incomplete two-byte/channel frames.
@@ -177,11 +182,11 @@ impl<R: Read> DsdPlaybackPipeline<R> {
     fn take_output(&mut self) -> Result<Option<DsdOutputChunk>, String> {
         match self.mode {
             DsdOutputMode::NativeDsd => {
-                if self.decoded.is_empty() { return Ok(None); }
+                if self.pending_native_bytes.is_empty() { return Ok(None); }
                 Ok(Some(DsdOutputChunk::NativeDsd {
                     sample_rate: self.sample_rate,
                     channels: self.channels,
-                    bytes: std::mem::take(&mut self.decoded),
+                    bytes: std::mem::take(&mut self.pending_native_bytes),
                 }))
             }
             DsdOutputMode::Dop => {
@@ -220,8 +225,4 @@ impl<R: Read> DsdPlaybackPipeline<R> {
         }
     }
 
-    // Output staging buffers are bounded by the current source chunk and are
-    // drained before another reader chunk is requested.
-    pending_dop_words: Vec<u32>,
-    pending_pcm_samples: Vec<i32>,
 }
