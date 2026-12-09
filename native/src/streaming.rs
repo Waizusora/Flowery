@@ -459,7 +459,7 @@ impl StreamDecoder {
         crate::dsd_file_reader::DsdFileReader::new(PositionalFileReader::new(file))
     }
 
-    fn configure_dsd_pcm_output(
+    pub(super) fn configure_dsd_pcm_output(
         &mut self,
         format: crate::pcm_format::PcmFormat,
         dither_seed: u64,
@@ -507,7 +507,7 @@ impl StreamDecoder {
         Ok(())
     }
 
-    fn read_dsd_pcm_bytes(&mut self, requested_frames: usize) -> Result<Option<Vec<u8>>, String> {
+    pub(super) fn read_dsd_pcm_bytes(&mut self, requested_frames: usize) -> Result<Option<Vec<u8>>, String> {
         if requested_frames == 0 || requested_frames > 16_384 {
             return Err("DSD PCM output request must be between 1 and 16384 frames".into());
         }
