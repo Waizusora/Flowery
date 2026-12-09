@@ -404,6 +404,31 @@ mod tests {
     }
 
     #[test]
+    fn dsd_pcm_byte_producer_packs_exact_usb_subslots_and_flushes_eof() {
+        let raw: Vec<u8> = (0usize..2 * 32_768)
+            .map(|index| (index.wrapping_mul(37).wrapping_add(13) & 0xff) as u8)
+            .collect();
+        let file = build_dff(b"DSD ", &raw, 2);
+        let format = crate::pcm_format::PcmFormat {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut producer = super::DsdPcmByteProducer::new(file.as_slice(), format, 0x55aa).unwrap();
+        let mut total_bytes = 0usize;
+        while let Some(bytes) = producer.next_bytes().unwrap() {
+            assert!(!bytes.is_empty());
+            assert!(bytes.len() % 6 == 0);
+            total_bytes += bytes.len();
+        }
+        assert!(total_bytes > 0);
+        assert_eq!(total_bytes % 6, 0);
+        assert_eq!(producer.next_bytes().unwrap(), None);
+    }
+
+    #[test]
     fn decodes_dst_verifies_crc_then_emits_native_dsd() {
         let raw = vec![0x69; 9_408];
         let crc = crate::dst_crc::calculate(&raw).to_be_bytes();
