@@ -391,15 +391,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                                 "ok": false, "error": format!("Unable to serialize Native DSD plan: {error}")
                             }).to_string()),
                         };
-                        value["ok"] = serde_json::json!(true);
-                        value["output_sample_rate"] = serde_json::json!(plan.sample_rate);
-                        value["output_valid_bits"] = serde_json::json!(64);
-                        value["output_subslot_bytes"] = serde_json::json!(8);
-                        value["requires_resampling"] = serde_json::json!(false);
-                        value["requires_bit_depth_conversion"] = serde_json::json!(false);
-                        value["requires_sample_format_conversion"] = serde_json::json!(false);
-                        value["bit_perfect_candidate"] = serde_json::json!(true);
-                        value["bit_perfect_reason"] = serde_json::json!("Native UAC3 DSD with validated 64-bit transport slots");
+                        value["data_format"] = serde_json::json!("native_dsd");
                         value["uac2_control_interface_number"] = serde_json::json!(clock.control_interface_number);
                         value["uac2_clock_source_entity_id"] = serde_json::json!(clock.clock_source_entity_id);
                         value["uac2_clock_controls"] = serde_json::json!(clock.clock_controls);
@@ -411,7 +403,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                         value["uac2_clock_multiplier_controls"] = serde_json::json!(clock.clock_multiplier_controls);
                         value["uac2_clock_paths"] = serde_json::json!(clock.clock_paths);
                         value["uac2_terminal_link"] = serde_json::json!(clock.terminal_link);
-                        serde_json::Value::Object(value.as_object().cloned().unwrap_or_default())
+                        serde_json::json!({
+                            "ok": true,
+                            "plan": value,
+                            "output_sample_rate": plan.sample_rate,
+                            "output_valid_bits": 64,
+                            "output_subslot_bytes": 8,
+                            "output_data_format": "native_dsd",
+                            "requires_resampling": false,
+                            "requires_bit_depth_conversion": false,
+                            "requires_sample_format_conversion": false,
+                            "bit_perfect_candidate": true,
+                            "bit_perfect_reason": "Native UAC3 DSD with validated 64-bit transport slots"
+                        })
                     }
                 }
             }
