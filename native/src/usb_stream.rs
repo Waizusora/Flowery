@@ -392,7 +392,7 @@ fn start_pcm_producer(
 ) -> Result<Option<(Arc<PcmQueue>, JoinHandle<()>)>, String> {
     let decoder = crate::streaming::decoder_ref(decoder_handle)
         .ok_or("Unknown stream decoder handle")?;
-    let (source_rate, source_channels, source_bits, source_data_format) = {
+    let (source_rate, source_channels, source_bits, source_data_format, is_dsd) = {
         let Some(mut decoder) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
             return Ok(None);
         };
@@ -403,13 +403,98 @@ fn start_pcm_producer(
         if stop.load(Ordering::Acquire) {
             return Ok(None);
         }
-        decoder.playback_metadata()
+        let metadata = decoder.playback_metadata();
+        (metadata.0, metadata.1, metadata.2, metadata.3, decoder.is_dsd())
     };
     if source_channels != usize::from(config.channels) {
         return Err(format!(
             "USB output has {} channels but decoded source has {source_channels}",
             config.channels
         ));
+    }
+    if is_dsd {
+        if config.data_format != 1 {
+            return Err("DSD-to-PCM USB output requires an integer PCM Type I alternate".into());
+        }
+        let output_format = output_format.validate().map_err(str::to_string)?;
+        let dither_seed = (decoder_handle as u64)
+            ^ u64::from(config.sample_rate).rotate_left(17)
+            ^ u64::from(config.valid_bits).rotate_left(31);
+        {
+            let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
+                return Ok(None);
+            };
+            guard.configure_dsd_pcm_output(output_format, dither_seed)?;
+        }
+        log_usb_diagnostic(&format!(
+            "USB_DSD_PCM_PIPELINE dsdRate={source_rate} outputRate={} channels={} bits={} subslot={}",
+            config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
+        ));
+        let frame_bytes = usize::from(config.channels)
+            .checked_mul(usize::from(config.subslot_bytes))
+            .ok_or("DSD PCM producer frame size overflow")?;
+        let queue = Arc::new(PcmQueue::new(frame_bytes)?);
+        let producer_queue = Arc::clone(&queue);
+        let producer_stop = Arc::clone(&stop);
+        let worker_decoder = Arc::clone(&decoder);
+        let worker = spawn_pcm_producer_worker(
+            |worker| thread::Builder::new()
+                .name("flowery-usb-dsd-pcm".into())
+                .spawn(worker),
+            move || {
+                run_pcm_producer_worker(&producer_queue, || {
+                    raise_current_thread_priority("flowery-usb-dsd-pcm", PCM_DECODE_THREAD_NICE);
+                    while !producer_stop.load(Ordering::Acquire) {
+                        if producer_queue.eof.load(Ordering::Acquire) { break; }
+                        if producer_queue.error.lock().unwrap_or_else(|error| error.into_inner()).is_some() { break; }
+                        let free_frames = unsafe { (&*producer_queue.producer.get()).slots() }
+                            / producer_queue.frame_bytes;
+                        if free_frames == 0 {
+                            thread::sleep(Duration::from_millis(1));
+                            continue;
+                        }
+                        let started = Instant::now();
+                        let decoded = read_decoder_chunk_if_running(&producer_stop, || {
+                            let Some(mut guard) = crate::streaming::lock_decoder_while_running(
+                                &worker_decoder, &producer_stop,
+                            ) else {
+                                return Ok(None);
+                            };
+                            guard.read_dsd_pcm_bytes(
+                                free_frames.min(PCM_PRODUCER_CHUNK_FRAMES)
+                            )
+                        });
+                        let elapsed = started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+                        producer_queue.decoder_read_calls.fetch_add(1, Ordering::Relaxed);
+                        producer_queue.decoder_read_total_us.fetch_add(elapsed, Ordering::Relaxed);
+                        producer_queue.decoder_read_max_us.fetch_max(elapsed, Ordering::Relaxed);
+                        let Some(decoded) = decoded else { break; };
+                        match decoded {
+                            Ok(Some(bytes)) if bytes.is_empty() => continue,
+                            Ok(Some(bytes)) => match push_pcm_bytes_with_backpressure(
+                                &producer_queue, &bytes, &producer_stop,
+                            ) {
+                                Ok(true) => {}
+                                Ok(false) => break,
+                                Err(message) => {
+                                    producer_queue.finish(Some(message));
+                                    break;
+                                }
+                            },
+                            Ok(None) => {
+                                producer_queue.finish(None);
+                                break;
+                            }
+                            Err(message) => {
+                                producer_queue.finish(Some(message));
+                                break;
+                            }
+                        }
+                    }
+                });
+            },
+        ).map_err(|error| error.to_string())?;
+        return Ok(Some((queue, worker)));
     }
     let output_format = crate::pcm_format::PcmFormat {
         sample_rate: config.sample_rate,
