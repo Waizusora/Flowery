@@ -401,7 +401,6 @@ class MainActivity : ComponentActivity() {
         val audioPreferences = getSharedPreferences("flowery_preferences", MODE_PRIVATE)
         restoreFolders()
         restoreScannedTracks()
-        restoreLastPlayedTrack()
         refreshOutputVolume()
         setContent {
             var savedTheme by remember {
@@ -732,19 +731,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun persistScannedTracks() {
-        libraryIndexStore.save(tracks.toList())
+        val snapshot = tracks.toList()
+        io.execute {
+            runCatching { libraryIndexStore.save(snapshot) }
+                .onFailure { error ->
+                    Log.e("FloweryDiagnostics", "LIBRARY_CATALOG_PERSIST_FAILED tracks=${snapshot.size}", error)
+                }
+        }
     }
 
     private fun restoreScannedTracks() {
-        runCatching {
-            val restored = libraryIndexStore.load()
-            tracks.clear()
-            tracks.addAll(restored)
-            status = if (tracks.isEmpty()) "Choose a music folder to begin"
-                else "Library restored · ${tracks.size} indexed audio files"
-        }.onFailure {
-            tracks.clear()
-            status = "Saved library index could not be restored"
+        io.execute {
+            val restored = runCatching { libraryIndexStore.load() }
+            runOnUiThread {
+                restored.onSuccess { indexed ->
+                    tracks.clear()
+                    tracks.addAll(indexed)
+                    status = if (tracks.isEmpty()) "Choose a music folder to begin"
+                        else "Library restored · ${tracks.size} indexed audio files"
+                    restoreLastPlayedTrack()
+                }.onFailure { error ->
+                    tracks.clear()
+                    status = "Saved library index could not be restored"
+                    Log.e("FloweryDiagnostics", "LIBRARY_CATALOG_RESTORE_FAILED", error)
+                }
+            }
         }
     }
 
@@ -1296,6 +1307,7 @@ class MainActivity : ComponentActivity() {
                             album = updated.album,
                             albumArtist = updated.albumArtist,
                             genre = updated.genre,
+                            metadataVersion = LibraryScanner.METADATA_VERSION,
                             durationMs = updated.durationMs.takeIf { it > 0L } ?: previous.durationMs,
                         )
                         if (selectedTrack?.let { it.uri == previous.uri && it.cueStartMs == null && it.playlistName == null } == true) {
