@@ -179,9 +179,31 @@ internal class LibraryIndexStore(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Version 1 is the first SQLite catalog. Future schema changes must
-            // use additive migrations; never discard the user's indexed library.
-            if (oldVersion < 1) onCreate(db)
+            // Upgrade catalogs created by the initial SQLite rollout without
+            // dropping any indexed tracks. Check columns because development
+            // builds may already contain some of the additive fields.
+            if (oldVersion < 2) {
+                ensureColumn(db, "album_artist", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "genre", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "metadata_version", "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
+            }
+        }
+
+        private fun ensureColumn(db: SQLiteDatabase, name: String, definition: String) {
+            val exists = db.rawQuery("PRAGMA table_info($TABLE_TRACKS)", null).use { cursor ->
+                val nameColumn = cursor.getColumnIndexOrThrow("name")
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameColumn) == name) {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!exists) db.execSQL("ALTER TABLE $TABLE_TRACKS ADD COLUMN $name $definition")
         }
 
 
@@ -192,7 +214,7 @@ internal class LibraryIndexStore(context: Context) {
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE_TRACKS = "tracks"
 
         fun stableKey(track: AudioTrackItem): String =
