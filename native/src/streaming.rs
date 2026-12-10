@@ -1757,6 +1757,76 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
+    fn direct_uac2_dsd_usb_mode_preserves_clock_geometry_across_seek_and_eof() {
+        use std::os::fd::AsRawFd;
+        use crate::dsd_pipeline::DsdUsbOutputPlan;
+        use crate::dsd_uac2_profiles::{
+            Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdPlan, Uac2NativeDsdProfile,
+        };
+
+        let raw: Vec<u8> = (0usize..2 * 65_536)
+            .map(|index| (index.wrapping_mul(31).wrapping_add(7) & 0xff) as u8)
+            .collect();
+        let path = std::env::temp_dir().join(format!(
+            "flowery-dsd-uac2-stream-{}.dff",
+            std::process::id()
+        ));
+        std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
+        let file = File::open(&path).unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+
+        let profile = Uac2NativeDsdProfile {
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            interface_number: 2,
+            alternate_setting: 3,
+            channels: 2,
+            subslot_bytes: 4,
+            bit_resolution: 32,
+            packing: Uac2DsdPacking::Word32Le,
+            bit_order: Uac2DsdBitOrder::MostSignificantBitFirst,
+            clock_divisor: 32,
+        };
+        let plan = DsdUsbOutputPlan::NativeUac2(Uac2NativeDsdPlan {
+            profile,
+            dsd_rate: 2_822_400,
+            transport_rate: 88_200,
+            endpoint_address: 0x01,
+        });
+        decoder.configure_dsd_usb_plan(plan).unwrap();
+
+        let first = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
+        assert_eq!(first.len(), 64 * 2 * 4);
+        assert_eq!(decoder.dsd_position_source_samples, 64 * 32);
+
+        // Pause is represented by withholding reads; resume must continue from
+        // the exact next transport frame without resetting the profile serializer.
+        let paused_position = decoder.dsd_position_source_samples;
+        assert_eq!(decoder.dsd_position_source_samples, paused_position);
+        let resumed = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
+        assert_eq!(resumed.len(), 64 * 2 * 4);
+        assert_eq!(decoder.dsd_position_source_samples, paused_position + 64 * 32);
+
+        decoder.seek_to(10).unwrap();
+        assert_eq!(decoder.dsd_position_ms, 10);
+        let after_seek = decoder.read_dsd_usb_bytes(32).unwrap().unwrap();
+        assert_eq!(after_seek.len(), 32 * 2 * 4);
+        assert!(decoder.dsd_position_source_samples >= 28_224);
+        assert!(decoder.dsd_position_source_samples < 28_224 + 32);
+
+        while let Some(bytes) = decoder.read_dsd_usb_bytes(16_384).unwrap() {
+            assert!(!bytes.is_empty());
+            assert_eq!(bytes.len() % (2 * 4), 0);
+        }
+        assert!(decoder.dsd_eof);
+        assert_eq!(decoder.read_dsd_usb_bytes(16).unwrap(), None);
+
+        drop(decoder);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn album_decoder_path_applies_album_gain_instead_of_track_gain() {
         let metadata = ReplayGainMetadata::from_values(
             Some("-8.00 dB"), None, Some("-5.00 dB"), None,
