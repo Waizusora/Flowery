@@ -79,7 +79,7 @@ internal fun FoldersDestination(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Now playing", tint = foreground)
                     }
                     Text(
-                        "Folders",
+                        "Library",
                         color = foreground,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -140,7 +140,7 @@ internal fun FoldersDestination(
             if (scannedFolderPaths.isEmpty() && folders.isEmpty()) {
                 item(key = "empty-folders") {
                     Text(
-                        "No folders added. Add folders in Settings → Library.",
+                        "No folders added. Add music folders in Settings → Library.",
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -148,7 +148,7 @@ internal fun FoldersDestination(
             } else if (scannedFolderPaths.isEmpty()) {
                 item(key = "empty-index") {
                     Text(
-                        "No songs indexed yet. Use Refresh after adding folders in Settings → Library.",
+                        "No songs indexed yet. Scan the Library after adding music folders in Settings → Library.",
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -198,7 +198,7 @@ internal fun FoldersDestination(
             item(key = "cue-header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onVirtualCueFolder(false) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to folders", tint = foreground)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Library", tint = foreground)
                     }
                     Text(
                         "CUE & Playlists",
