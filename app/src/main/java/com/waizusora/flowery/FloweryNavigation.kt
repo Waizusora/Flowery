@@ -343,6 +343,7 @@ fun FloweryNavigation(
                     onSearchLyrics = { showLyricsSearch = true }
                 )
                 Destination.FOLDERS -> FoldersDestination(
+                    context = context,
                     folders = folders,
                     tracks = tracks,
                     selectedFolder = selectedFolder,
