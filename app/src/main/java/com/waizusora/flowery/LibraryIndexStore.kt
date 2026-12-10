@@ -94,7 +94,7 @@ internal class LibraryIndexStore(context: Context) {
         }
         val sql = """
             SELECT ($keyExpression) AS group_name, COUNT(*) AS track_count,
-                   MIN(COALESCE(NULLIF(artist, ''), 'Unknown artist')) AS artist_label
+                   MIN(COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')) AS artist_label
             FROM $TABLE_TRACKS
             WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
             GROUP BY group_name
