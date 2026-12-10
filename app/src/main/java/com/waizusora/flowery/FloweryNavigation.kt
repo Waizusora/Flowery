@@ -408,7 +408,7 @@ fun FloweryNavigation(
                     folders = folders, tracks = tracks, scan = onScan,
                     playTrack = onPlay)
             }
-            Spacer(Modifier.height(8.dp))
+            if (destination != Destination.FOLDERS) Spacer(Modifier.height(8.dp))
         }
     }
     }
