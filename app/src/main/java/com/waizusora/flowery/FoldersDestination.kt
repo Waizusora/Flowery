@@ -330,6 +330,8 @@ internal fun FoldersDestination(
                 }
                 pagedSongs = firstPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
                 hasMoreSongs = firstPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 pageError = error.message ?: "Unable to load this folder from the library index."
             } finally {
@@ -358,6 +360,8 @@ internal fun FoldersDestination(
                             pagedSongs = pagedSongs + visiblePage
                         }
                         hasMoreSongs = nextPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
                         pageError = error.message ?: "Unable to load more songs."
                         hasMoreSongs = false
@@ -530,6 +534,11 @@ internal fun FoldersDestination(
                 }
             }
 
+            if (browseCategory != LibraryBrowseCategory.SONGS && pageError != null && !groupLoading) {
+                item(key = "category-error") {
+                    Text(pageError.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+                }
+            }
             if (browseCategory != LibraryBrowseCategory.SONGS && groupLoading) {
                 item(key = "category-loading") {
                     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center) {
