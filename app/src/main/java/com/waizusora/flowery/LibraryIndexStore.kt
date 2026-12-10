@@ -155,6 +155,7 @@ internal class LibraryIndexStore(context: Context) {
                     album_artist TEXT NOT NULL,
                     album TEXT NOT NULL,
                     genre TEXT NOT NULL,
+                    metadata_version INTEGER NOT NULL,
                     folder TEXT NOT NULL,
                     mime_type TEXT,
                     lyrics_uri TEXT,
@@ -187,7 +188,7 @@ internal class LibraryIndexStore(context: Context) {
     }
 
     companion object {
-        const val INDEX_VERSION = 3
+        const val INDEX_VERSION = 4
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
@@ -213,6 +214,7 @@ private fun AudioTrackItem.toContentValues(): ContentValues = ContentValues().ap
     put("album_artist", albumArtist)
     put("album", album)
     put("genre", genre)
+    put("metadata_version", metadataVersion)
     put("folder", folder)
     putNullable("mime_type", mimeType)
     putNullable("lyrics_uri", sidecarLyricsUri?.toString())
@@ -252,6 +254,7 @@ private fun Cursor.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
     albumArtist = getString(getColumnIndexOrThrow("album_artist")),
     album = getString(getColumnIndexOrThrow("album")),
     genre = getString(getColumnIndexOrThrow("genre")),
+    metadataVersion = getInt(getColumnIndexOrThrow("metadata_version")),
     durationMs = getLongOrNull("duration_ms"),
     sizeBytes = getLongOrNull("size_bytes"),
     lastModifiedMs = getLongOrNull("last_modified_ms"),
@@ -281,6 +284,7 @@ private fun JSONObject.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
     albumArtist = optString("albumArtist"),
     album = optString("album"),
     genre = optString("genre"),
+    metadataVersion = optInt("metadataVersion"),
     durationMs = nullableLong("durationMs"),
     sizeBytes = nullableLong("sizeBytes"),
     lastModifiedMs = nullableLong("lastModifiedMs"),
