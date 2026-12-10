@@ -233,7 +233,7 @@ fun FloweryNavigation(
     Scaffold(containerColor = background, bottomBar = {
         if (destination != Destination.WELCOME) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavIcon(Icons.Default.Folder, "Folders", destination == Destination.FOLDERS, foreground) {
+            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, "Library", destination == Destination.FOLDERS, foreground) {
                 destination = Destination.FOLDERS; selectedFolder = null; virtualCueFolder = false
             }
             NavIcon(Icons.Default.Lyrics, "Lyrics", lyricsVisible, foreground) {
