@@ -1,18 +1,24 @@
 package com.waizusora.flowery
 
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,9 +33,17 @@ import androidx.compose.ui.unit.dp
  * intentionally remain unchanged. The catalog snapshot is grouped once per
  * library update, and LazyColumn composes only visible rows.
  */
+private enum class LibraryBrowseCategory(val label: String) {
+    SONGS("Songs"),
+    ARTISTS("Artists"),
+    ALBUMS("Albums"),
+    GENRES("Genres"),
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FoldersDestination(
+    context: Context,
     folders: List<LibraryFolder>,
     tracks: List<AudioTrackItem>,
     selectedFolder: LibraryFolder?,
@@ -257,7 +271,11 @@ internal fun FoldersDestination(
         }
     } else {
         val currentPath = selectedFolder?.name.orEmpty()
-        val folderTracks = remember(libraryTracks, currentPath) {
+        // Keep the complete folder snapshot for playback queues and virtual
+        // category membership. The Songs viewport itself is loaded from SQLite
+        // in bounded keyset pages, so opening a large folder does not compose or
+        // query every row at once.
+        val allFolderTracks = remember(libraryTracks, currentPath) {
             folderTrackGroups[currentPath].orEmpty()
         }
         val displayName = currentPath.substringAfterLast('/').ifBlank { currentPath }
@@ -266,16 +284,116 @@ internal fun FoldersDestination(
         val rootFolder = folders.firstOrNull {
             currentPath == it.name || currentPath.startsWith("${it.name}/")
         }
+        val catalog = remember(context) { LibraryIndexStore(context) }
+        var browseCategory by remember(currentPath) { mutableStateOf(LibraryBrowseCategory.SONGS) }
+        var selectedVirtualGroup by remember(currentPath) { mutableStateOf<String?>(null) }
+        var pagedSongs by remember(currentPath) { mutableStateOf<List<AudioTrackItem>>(emptyList()) }
+        var hasMoreSongs by remember(currentPath) { mutableStateOf(false) }
+        var pageLoading by remember(currentPath) { mutableStateOf(false) }
+        var pageError by remember(currentPath) { mutableStateOf<String?>(null) }
+        val folderListState = rememberLazyListState()
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LaunchedEffect(currentPath) {
+            pagedSongs = emptyList()
+            hasMoreSongs = false
+            pageLoading = true
+            pageError = null
+            try {
+                val firstPage = withContext(Dispatchers.IO) {
+                    catalog.loadFolderPage(
+                        folder = currentPath,
+                        limit = LibraryIndexStore.DEFAULT_PAGE_SIZE + 1
+                    )
+                }
+                pagedSongs = firstPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
+                hasMoreSongs = firstPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+            } catch (error: Exception) {
+                pageError = error.message ?: "Unable to load this folder from the library index."
+            } finally {
+                pageLoading = false
+            }
+
+            snapshotFlow {
+                folderListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            }.distinctUntilChanged().collect { lastVisibleIndex ->
+                if (hasMoreSongs && !pageLoading &&
+                    lastVisibleIndex >= (pagedSongs.size - 6).coerceAtLeast(0)
+                ) {
+                    val cursor = pagedSongs.lastOrNull() ?: return@collect
+                    pageLoading = true
+                    try {
+                        val nextPage = withContext(Dispatchers.IO) {
+                            catalog.loadFolderPage(
+                                folder = currentPath,
+                                afterTitle = cursor.title,
+                                afterUri = cursor.uri.toString(),
+                                limit = LibraryIndexStore.DEFAULT_PAGE_SIZE + 1
+                            )
+                        }
+                        val visiblePage = nextPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
+                        if (visiblePage.isNotEmpty()) {
+                            pagedSongs = pagedSongs + visiblePage
+                        }
+                        hasMoreSongs = nextPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+                    } catch (error: Exception) {
+                        pageError = error.message ?: "Unable to load more songs."
+                        hasMoreSongs = false
+                    } finally {
+                        pageLoading = false
+                    }
+                }
+            }
+        }
+
+        val virtualGroups = remember(allFolderTracks, browseCategory) {
+            when (browseCategory) {
+                LibraryBrowseCategory.SONGS -> emptyList()
+                LibraryBrowseCategory.ARTISTS -> allFolderTracks.groupBy {
+                    it.albumArtist.ifBlank { it.artist }.ifBlank { "Unknown artist" }
+                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
+                LibraryBrowseCategory.ALBUMS -> allFolderTracks.groupBy {
+                    "${it.album.ifBlank { "Unknown album" }} — ${it.albumArtist.ifBlank { it.artist }.ifBlank { "Unknown artist" }}"
+                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
+                LibraryBrowseCategory.GENRES -> allFolderTracks.groupBy {
+                    it.genre.ifBlank { "Unknown genre" }
+                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
+            }
+        }
+        val selectedGroupTracks = remember(virtualGroups, selectedVirtualGroup) {
+            selectedVirtualGroup?.let { key ->
+                virtualGroups.firstOrNull { it.first == key }?.second.orEmpty()
+            }.orEmpty()
+        }
+        val visibleTracks = when {
+            browseCategory == LibraryBrowseCategory.SONGS -> pagedSongs
+            selectedVirtualGroup != null -> selectedGroupTracks
+            else -> emptyList()
+        }
+        val visibleCountLabel = when {
+            browseCategory == LibraryBrowseCategory.SONGS -> "${allFolderTracks.size} songs"
+            selectedVirtualGroup != null -> "${selectedGroupTracks.size} songs"
+            else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = folderListState
+        ) {
             item(key = "selected-folder-header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onSelectedFolder(null) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to folders", tint = foreground)
+                    IconButton(onClick = {
+                        if (selectedVirtualGroup != null) selectedVirtualGroup = null
+                        else onSelectedFolder(null)
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            if (selectedVirtualGroup != null) "Back to ${browseCategory.label}" else "Back to Library",
+                            tint = foreground
+                        )
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            displayName,
+                            selectedVirtualGroup ?: displayName,
                             color = foreground,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -283,7 +401,7 @@ internal fun FoldersDestination(
                             modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                         )
                         Text(
-                            parentPath,
+                            if (selectedVirtualGroup != null) displayName else parentPath,
                             color = muted,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1
@@ -291,7 +409,7 @@ internal fun FoldersDestination(
                     }
                     IconButton(
                         onClick = { rootFolder?.let(onRefreshFolder) },
-                        enabled = rootFolder != null && !libraryScanActive
+                        enabled = rootFolder != null && !libraryScanActive && selectedVirtualGroup == null
                     ) {
                         Icon(
                             Icons.Default.Refresh,
@@ -304,35 +422,101 @@ internal fun FoldersDestination(
                     }
                 }
                 Text(
-                    "${folderTracks.size} songs",
+                    visibleCountLabel,
                     color = muted,
                     style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LibraryBrowseCategory.entries.forEach { category ->
+                        FilterChip(
+                            selected = browseCategory == category,
+                            onClick = {
+                                browseCategory = category
+                                selectedVirtualGroup = null
+                                folderListState.requestScrollToItem(0)
+                            },
+                            label = { Text(category.label) }
+                        )
+                    }
+                }
             }
 
-            items(folderTracks, key = { "track:${LibraryIndexStore.stableKey(it)}" }) { track ->
-                val displayArtist = track.artist.ifBlank { "Unknown artist" }
-                TrackTextRow(
-                    title = track.title,
-                    subtitle = displayArtist,
-                    foreground = foreground,
-                    muted = muted,
-                    playing = selectedTrack?.let {
-                        it.uri == track.uri && it.cueStartMs == null && it.playlistName == null
-                    } == true,
-                    emphasizePlayingTitle = true,
-                    onClick = { onPlay(track, folderTracks) }
-                )
+            if (browseCategory != LibraryBrowseCategory.SONGS && selectedVirtualGroup == null) {
+                items(virtualGroups, key = { "${browseCategory.name}:${it.first}" }) { (groupName, entries) ->
+                    val subtitle = when (browseCategory) {
+                        LibraryBrowseCategory.ARTISTS -> "${entries.size} songs"
+                        LibraryBrowseCategory.ALBUMS -> "${entries.size} songs · ${entries.firstOrNull()?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist"}"
+                        LibraryBrowseCategory.GENRES -> "${entries.size} songs"
+                        LibraryBrowseCategory.SONGS -> ""
+                    }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                selectedVirtualGroup = groupName
+                                folderListState.requestScrollToItem(0)
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                groupName,
+                                color = foreground,
+                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            )
+                            Text(subtitle, color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("${entries.size}", color = muted, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            } else {
+                items(visibleTracks, key = { "track:${LibraryIndexStore.stableKey(it)}" }) { track ->
+                    val displayArtist = track.artist.ifBlank { "Unknown artist" }
+                    val queue = if (browseCategory == LibraryBrowseCategory.SONGS) allFolderTracks else selectedGroupTracks
+                    TrackTextRow(
+                        title = track.title,
+                        subtitle = displayArtist,
+                        foreground = foreground,
+                        muted = muted,
+                        playing = selectedTrack?.let {
+                            it.uri == track.uri && it.cueStartMs == null && it.playlistName == null
+                        } == true,
+                        emphasizePlayingTitle = true,
+                        onClick = { onPlay(track, queue) }
+                    )
+                }
             }
 
-            if (folderTracks.isEmpty()) {
+            if (browseCategory == LibraryBrowseCategory.SONGS && pagedSongs.isEmpty() && !pageLoading) {
                 item(key = "empty-folder") {
                     Text(
-                        "No songs indexed in this folder. Use Refresh to update the library.",
+                        pageError ?: "No songs indexed in this folder. Use Refresh to update the library.",
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
+                }
+            }
+            if (pageLoading && browseCategory == LibraryBrowseCategory.SONGS) {
+                item(key = "folder-page-loading") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+            if (pageError != null && pagedSongs.isNotEmpty() && browseCategory == LibraryBrowseCategory.SONGS) {
+                item(key = "folder-page-error") {
+                    Text(pageError.orEmpty(), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = 8.dp))
                 }
             }
         }
