@@ -33,10 +33,14 @@ data class AudioTrackItem(
     val coverCachePath: String? = null,
     val albumArtist: String = "",
     val genre: String = "",
+    val metadataVersion: Int = 0,
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
 class LibraryScanner(private val context: Context) {
+    companion object {
+        const val METADATA_VERSION = 1
+    }
     fun scan(
         roots: List<LibraryFolder>,
         previousIndex: List<AudioTrackItem> = emptyList(),
@@ -90,7 +94,8 @@ class LibraryScanner(private val context: Context) {
                 val unchanged = previous != null &&
                     previous.sizeBytes == sizeBytes &&
                     previous.lastModifiedMs == lastModifiedMs &&
-                    previous.title.isNotBlank()
+                    previous.title.isNotBlank() &&
+                    previous.metadataVersion >= METADATA_VERSION
                 val track = if (isVirtual) {
                     candidate.copy(
                         title = catalogTitle,
@@ -98,6 +103,7 @@ class LibraryScanner(private val context: Context) {
                         album = previous?.album.orEmpty(),
                         albumArtist = previous?.albumArtist.orEmpty(),
                         genre = previous?.genre.orEmpty(),
+                        metadataVersion = METADATA_VERSION,
                         durationMs = previous?.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
@@ -117,6 +123,7 @@ class LibraryScanner(private val context: Context) {
                         album = metadata.album,
                         albumArtist = metadata.albumArtist,
                         genre = metadata.genre,
+                        metadataVersion = METADATA_VERSION,
                         durationMs = metadata.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
