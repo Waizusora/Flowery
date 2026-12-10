@@ -17,6 +17,11 @@ import java.io.File
  * preferences are read only as one-time migration inputs so existing libraries
  * survive the storage transition. SAF is not touched by normal catalog reads.
  */
+internal data class LibraryFolderSummary(
+    val path: String,
+    val trackCount: Int,
+)
+
 internal class LibraryIndexStore(context: Context) {
     private val appContext = context.applicationContext
     private val helper = CatalogDatabase(appContext)
@@ -53,6 +58,24 @@ internal class LibraryIndexStore(context: Context) {
             .putBoolean("sqlite_catalog_migrated", true)
             .remove("scanned_tracks")
             .apply()
+    }
+
+    /** Folder paths and counts from one indexed query; avoids per-row count queries. */
+    fun loadFolderSummaries(): List<LibraryFolderSummary> = helper.readableDatabase.rawQuery(
+        """
+        SELECT folder, COUNT(*)
+        FROM $TABLE_TRACKS
+        WHERE folder <> '' AND cue_playlist IS NULL AND playlist_name IS NULL
+        GROUP BY folder
+        ORDER BY folder COLLATE NOCASE
+        """.trimIndent(),
+        null
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(LibraryFolderSummary(cursor.getString(0), cursor.getInt(1)))
+            }
+        }
     }
 
     /** Distinct indexed physical folder paths, preserving the current browser model. */
