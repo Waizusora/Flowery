@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -293,7 +294,7 @@ internal fun FoldersDestination(
         var pageError by remember(currentPath) { mutableStateOf<String?>(null) }
         val folderListState = rememberLazyListState()
 
-        LaunchedEffect(currentPath) {
+        LaunchedEffect(currentPath, allFolderTracks) {
             pagedSongs = emptyList()
             hasMoreSongs = false
             pageLoading = true
