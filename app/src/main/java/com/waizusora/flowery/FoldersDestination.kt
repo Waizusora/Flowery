@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
@@ -68,6 +69,8 @@ internal fun FoldersDestination(
         folderSummaryLoading = true
         folderSummaries = try {
             withContext(Dispatchers.IO) { catalog.loadFolderSummaries() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             emptyList()
         } finally {
@@ -309,6 +312,8 @@ internal fun FoldersDestination(
         var hasMoreSongs by remember(currentPath) { mutableStateOf(false) }
         var pageLoading by remember(currentPath) { mutableStateOf(false) }
         var pageError by remember(currentPath) { mutableStateOf<String?>(null) }
+        var virtualGroups by remember(currentPath) { mutableStateOf<List<LibraryCategorySummary>>(emptyList()) }
+        var groupLoading by remember(currentPath) { mutableStateOf(false) }
         val folderListState = rememberLazyListState()
 
         LaunchedEffect(currentPath, allFolderTracks) {
@@ -363,24 +368,36 @@ internal fun FoldersDestination(
             }
         }
 
-        val virtualGroups = remember(allFolderTracks, browseCategory) {
-            when (browseCategory) {
-                LibraryBrowseCategory.SONGS -> emptyList()
-                LibraryBrowseCategory.ARTISTS -> allFolderTracks.groupBy {
-                    it.albumArtist.ifBlank { it.artist }.ifBlank { "Unknown artist" }
-                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
-                LibraryBrowseCategory.ALBUMS -> allFolderTracks.groupBy {
-                    "${it.album.ifBlank { "Unknown album" }} — ${it.albumArtist.ifBlank { it.artist }.ifBlank { "Unknown artist" }}"
-                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
-                LibraryBrowseCategory.GENRES -> allFolderTracks.groupBy {
-                    it.genre.ifBlank { "Unknown genre" }
-                }.toSortedMap(String.CASE_INSENSITIVE_ORDER).toList()
+        LaunchedEffect(currentPath, browseCategory) {
+            if (browseCategory == LibraryBrowseCategory.SONGS) {
+                virtualGroups = emptyList()
+                return@LaunchedEffect
+            }
+            groupLoading = true
+            try {
+                virtualGroups = withContext(Dispatchers.IO) {
+                    catalog.loadFolderCategorySummaries(currentPath, browseCategory.name)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pageError = error.message ?: "Unable to load category groups."
+                virtualGroups = emptyList()
+            } finally {
+                groupLoading = false
             }
         }
-        val selectedGroupTracks = remember(virtualGroups, selectedVirtualGroup) {
-            selectedVirtualGroup?.let { key ->
-                virtualGroups.firstOrNull { it.first == key }?.second.orEmpty()
-            }.orEmpty()
+        val selectedGroupTracks = remember(allFolderTracks, selectedVirtualGroup, browseCategory) {
+            val key = selectedVirtualGroup
+            if (key == null) emptyList() else allFolderTracks.filter { track ->
+                val artist = track.albumArtist.ifBlank { track.artist }.ifBlank { "Unknown artist" }
+                when (browseCategory) {
+                    LibraryBrowseCategory.ARTISTS -> artist == key
+                    LibraryBrowseCategory.ALBUMS -> "${track.album.ifBlank { "Unknown album" }} — $artist" == key
+                    LibraryBrowseCategory.GENRES -> track.genre.ifBlank { "Unknown genre" } == key
+                    LibraryBrowseCategory.SONGS -> false
+                }
+            }
         }
         val visibleTracks = when {
             browseCategory == LibraryBrowseCategory.SONGS -> pagedSongs
@@ -464,11 +481,12 @@ internal fun FoldersDestination(
             }
 
             if (browseCategory != LibraryBrowseCategory.SONGS && selectedVirtualGroup == null) {
-                items(virtualGroups, key = { "${browseCategory.name}:${it.first}" }) { (groupName, entries) ->
+                items(virtualGroups, key = { "${browseCategory.name}:${it.name}" }) { group ->
+                    val groupName = group.name
                     val subtitle = when (browseCategory) {
-                        LibraryBrowseCategory.ARTISTS -> "${entries.size} songs"
-                        LibraryBrowseCategory.ALBUMS -> "${entries.size} songs · ${entries.firstOrNull()?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist"}"
-                        LibraryBrowseCategory.GENRES -> "${entries.size} songs"
+                        LibraryBrowseCategory.ARTISTS -> "${group.trackCount} songs"
+                        LibraryBrowseCategory.ALBUMS -> "${group.trackCount} songs · ${group.artistLabel}"
+                        LibraryBrowseCategory.GENRES -> "${group.trackCount} songs"
                         LibraryBrowseCategory.SONGS -> ""
                     }
                     Row(
@@ -491,7 +509,7 @@ internal fun FoldersDestination(
                             )
                             Text(subtitle, color = muted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("${entries.size}", color = muted, style = MaterialTheme.typography.labelLarge)
+                        Text("${group.trackCount}", color = muted, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             } else {
@@ -512,6 +530,13 @@ internal fun FoldersDestination(
                 }
             }
 
+            if (browseCategory != LibraryBrowseCategory.SONGS && groupLoading) {
+                item(key = "category-loading") {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
             if (browseCategory == LibraryBrowseCategory.SONGS && pagedSongs.isEmpty() && !pageLoading) {
                 item(key = "empty-folder") {
                     Text(
