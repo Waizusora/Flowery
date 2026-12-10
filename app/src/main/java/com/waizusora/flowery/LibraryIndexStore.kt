@@ -39,7 +39,7 @@ internal class LibraryIndexStore(context: Context) {
         try {
             database.delete(TABLE_TRACKS, null, null)
             tracks.forEach { track ->
-                database.insertOrThrow(TABLE_TRACKS, null, track.toContentValues())
+                database.insertWithOnConflict(TABLE_TRACKS, null, track.toContentValues(), SQLiteDatabase.CONFLICT_REPLACE)
             }
             database.setTransactionSuccessful()
         } finally {
