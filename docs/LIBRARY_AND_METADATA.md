@@ -21,12 +21,23 @@ Existing installations are migrated automatically: the previous
 SharedPreferences `scanned_tracks` data remains a fallback migration source.
 The original JSON file is retained; it is not deleted during migration.
 
-The Folder screen preserves its current folder names, relative paths, ordering,
-counts, and selection behavior. Its rows and track rows now use Compose
-`LazyColumn`, so only visible rows are composed. The screen no longer nests
-inside the app-wide vertical scroll container. The persistent catalog also
-provides distinct-folder, folder-count, and keyset-paginated folder-track
-queries for incremental migration of the remaining library views.
+The Library screen preserves the existing physical folder names, relative
+paths, ordering, counts, and selection behavior. Its folder and track rows use
+Compose `LazyColumn`, and the screen does not nest inside the app-wide vertical
+scroll container. Opening a physical folder loads Songs from SQLite in
+keyset-paginated batches of 50 rows (with one look-ahead row to detect another
+page); it does not ask SAF to enumerate the folder again. The playback queue
+continues to use the complete folder snapshot, not only the currently visible
+page, so reaching the end of a screen page does not truncate playback.
+
+Within a selected physical folder, Library exposes virtual Songs, Artists,
+Albums, and Genres views. Artist grouping prefers album artist and falls back
+to track artist; album grouping includes album artist to avoid combining
+same-named albums by different artists. Genre, album, and artist entries are
+derived from indexed metadata. Selecting a virtual group displays its tracks
+and creates a queue scoped to that group. These virtual views do not replace
+or reorder the physical folder list. CUE and playlist entries remain available
+in their existing separate virtual view.
 
 Catalog restore and persistence run on the library I/O executor rather than
 blocking the UI thread. Normal folder navigation reads the persisted index
