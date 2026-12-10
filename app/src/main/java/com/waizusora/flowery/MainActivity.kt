@@ -1269,6 +1269,8 @@ class MainActivity : ComponentActivity() {
                     if (updated.title.trim() != tag.title.trim()) add("Title")
                     if (updated.artist.trim() != tag.artist.trim()) add("Artist")
                     if (updated.album.trim() != tag.album.trim()) add("Album")
+                    if (updated.albumArtist.trim() != tag.albumArtist.trim()) add("Album artist")
+                    if (updated.genre.trim() != tag.genre.trim()) add("Genre")
                 }
                 if (mismatches.isNotEmpty()) {
                     throw IllegalStateException(
@@ -1292,6 +1294,8 @@ class MainActivity : ComponentActivity() {
                             title = updated.title.ifBlank { previous.title },
                             artist = updated.artist,
                             album = updated.album,
+                            albumArtist = updated.albumArtist,
+                            genre = updated.genre,
                             durationMs = updated.durationMs.takeIf { it > 0L } ?: previous.durationMs,
                         )
                         if (selectedTrack?.let { it.uri == previous.uri && it.cueStartMs == null && it.playlistName == null } == true) {
