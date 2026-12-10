@@ -26,9 +26,12 @@ internal class LibraryIndexStore(context: Context) {
 
     fun load(): List<AudioTrackItem> {
         val database = helper.readableDatabase
-        if (countTracks(database) > 0) return readTracks(database)
+        if (countTracks(database) > 0 || legacyPreferences.getBoolean("sqlite_catalog_migrated", false)) {
+            return readTracks(database)
+        }
         val legacy = readIndexFile() ?: migrateLegacyPreferences()
         if (legacy.isNotEmpty()) save(legacy)
+        else legacyPreferences.edit().putBoolean("sqlite_catalog_migrated", true).apply()
         return legacy
     }
 
@@ -47,6 +50,7 @@ internal class LibraryIndexStore(context: Context) {
         }
         legacyPreferences.edit()
             .putLong("last_scan_time", System.currentTimeMillis())
+            .putBoolean("sqlite_catalog_migrated", true)
             .remove("scanned_tracks")
             .apply()
     }
