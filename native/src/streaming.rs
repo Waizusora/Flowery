@@ -1809,10 +1809,12 @@ mod tests {
 
         decoder.seek_to(10).unwrap();
         assert_eq!(decoder.dsd_position_ms, 10);
+        let seek_source_position = decoder.dsd_position_source_samples;
+        assert!(seek_source_position >= 28_224);
+        assert!(seek_source_position < 28_224 + 32);
         let after_seek = decoder.read_dsd_usb_bytes(32).unwrap().unwrap();
         assert_eq!(after_seek.len(), 32 * 2 * 4);
-        assert!(decoder.dsd_position_source_samples >= 28_224);
-        assert!(decoder.dsd_position_source_samples < 28_224 + 32);
+        assert_eq!(decoder.dsd_position_source_samples, seek_source_position + 32 * 32);
 
         while let Some(bytes) = decoder.read_dsd_usb_bytes(16_384).unwrap() {
             assert!(!bytes.is_empty());
