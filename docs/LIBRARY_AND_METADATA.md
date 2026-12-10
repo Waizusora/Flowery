@@ -97,6 +97,6 @@ Audio files remain in the selected document provider. Temporary metadata-editing
 
 ## Folder-scoped playback
 
-The folder browser filters the scanned track list by the configured root name. Selecting a track passes the filtered folder track list to the playback service as the queue, rather than using the entire library. Removing one or more selected folder roots removes only their entries from Flowery's configured list and releases the associated persisted SAF permission. It does not delete source folders or audio files.
+The Library browser scopes playback to the selected physical folder. The Songs view may display its rows in SQLite-backed pages, but selecting a song passes the complete folder track snapshot to the playback service; pagination never truncates the queue. Selecting an Artist, Album, or Genre virtual group passes only that group's tracks as the queue. Removing one or more configured folder roots removes only their entries from Flowery's configured list and releases the associated persisted SAF permission. It does not delete source folders or audio files.
 
 The Android system folder picker returns one tree URI per selection. Multiple folder roots are supported by repeating the Add folder action; the current picker integration does not provide a single multi-tree selection dialog.
