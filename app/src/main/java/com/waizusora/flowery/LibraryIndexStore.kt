@@ -22,6 +22,12 @@ internal data class LibraryFolderSummary(
     val trackCount: Int,
 )
 
+internal data class LibraryCategorySummary(
+    val name: String,
+    val trackCount: Int,
+    val artistLabel: String = "",
+)
+
 internal class LibraryIndexStore(context: Context) {
     private val appContext = context.applicationContext
     private val helper = CatalogDatabase(appContext)
@@ -74,6 +80,31 @@ internal class LibraryIndexStore(context: Context) {
         buildList {
             while (cursor.moveToNext()) {
                 add(LibraryFolderSummary(cursor.getString(0), cursor.getInt(1)))
+            }
+        }
+    }
+
+    /** Category summaries are aggregated by SQLite without materializing every track. */
+    fun loadFolderCategorySummaries(folder: String, category: String): List<LibraryCategorySummary> {
+        val keyExpression = when (category) {
+            "ARTISTS" -> "COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
+            "ALBUMS" -> "COALESCE(NULLIF(album, ''), 'Unknown album') || ' — ' || COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
+            "GENRES" -> "COALESCE(NULLIF(genre, ''), 'Unknown genre')"
+            else -> return emptyList()
+        }
+        val sql = """
+            SELECT ($keyExpression) AS group_name, COUNT(*) AS track_count,
+                   MIN(COALESCE(NULLIF(artist, ''), 'Unknown artist')) AS artist_label
+            FROM $TABLE_TRACKS
+            WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
+            GROUP BY group_name
+            ORDER BY group_name COLLATE NOCASE
+        """.trimIndent()
+        return helper.readableDatabase.rawQuery(sql, arrayOf(folder)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(LibraryCategorySummary(cursor.getString(0), cursor.getInt(1), cursor.getString(2)))
+                }
             }
         }
     }
