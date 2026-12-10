@@ -31,6 +31,8 @@ data class AudioTrackItem(
     val sizeBytes: Long? = null,
     val lastModifiedMs: Long? = null,
     val coverCachePath: String? = null,
+    val albumArtist: String = "",
+    val genre: String = "",
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
@@ -94,6 +96,8 @@ class LibraryScanner(private val context: Context) {
                         title = catalogTitle,
                         artist = previous?.artist.orEmpty(),
                         album = previous?.album.orEmpty(),
+                        albumArtist = previous?.albumArtist.orEmpty(),
+                        genre = previous?.genre.orEmpty(),
                         durationMs = previous?.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
@@ -111,6 +115,8 @@ class LibraryScanner(private val context: Context) {
                         title = metadata.title,
                         artist = metadata.artist,
                         album = metadata.album,
+                        albumArtist = metadata.albumArtist,
+                        genre = metadata.genre,
                         durationMs = metadata.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
@@ -130,6 +136,8 @@ class LibraryScanner(private val context: Context) {
         val title: String,
         val artist: String,
         val album: String,
+        val albumArtist: String,
+        val genre: String,
         val durationMs: Long?,
     )
 
@@ -146,6 +154,12 @@ class LibraryScanner(private val context: Context) {
             val taggedAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 ?.trim()
                 .orEmpty()
+            val taggedAlbumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                ?.trim()
+                .orEmpty()
+            val taggedGenre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                ?.trim()
+                .orEmpty()
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
@@ -153,10 +167,12 @@ class LibraryScanner(private val context: Context) {
                 title = taggedTitle.ifBlank { fallbackTitle },
                 artist = taggedArtist,
                 album = taggedAlbum,
+                albumArtist = taggedAlbumArtist,
+                genre = taggedGenre,
                 durationMs = durationMs,
             )
         } catch (_: Exception) {
-            DisplayMetadata(fallbackTitle, "", "", null)
+            DisplayMetadata(fallbackTitle, "", "", "", "", null)
         } finally {
             runCatching { retriever.release() }
         }
