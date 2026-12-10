@@ -26,7 +26,7 @@ internal class LibraryIndexStore(context: Context) {
 
     fun load(): List<AudioTrackItem> {
         val database = helper.readableDatabase
-        if (database.countTracks() > 0) return database.readTracks()
+        if (countTracks(database) > 0) return readTracks(database)
         val legacy = readIndexFile() ?: migrateLegacyPreferences()
         if (legacy.isNotEmpty()) save(legacy)
         return legacy
@@ -104,6 +104,14 @@ internal class LibraryIndexStore(context: Context) {
         }
     }
 
+    private fun countTracks(database: SQLiteDatabase): Int = database.rawQuery("SELECT COUNT(*) FROM $TABLE_TRACKS", null).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    private fun readTracks(database: SQLiteDatabase): List<AudioTrackItem> = database.rawQuery(
+        "SELECT * FROM $TABLE_TRACKS ORDER BY folder COLLATE NOCASE, title COLLATE NOCASE, uri", null
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+
     fun coverFileFor(track: AudioTrackItem): File {
         val key = stableKey(track).hashCode().toUInt().toString(16)
         return File(coverDirectory, "$key.jpg")
@@ -144,7 +152,9 @@ internal class LibraryIndexStore(context: Context) {
                     uri TEXT NOT NULL,
                     title TEXT NOT NULL,
                     artist TEXT NOT NULL,
+                    album_artist TEXT NOT NULL,
                     album TEXT NOT NULL,
+                    genre TEXT NOT NULL,
                     folder TEXT NOT NULL,
                     mime_type TEXT,
                     lyrics_uri TEXT,
@@ -162,8 +172,9 @@ internal class LibraryIndexStore(context: Context) {
             )
             db.execSQL("CREATE INDEX idx_tracks_folder_title ON $TABLE_TRACKS(folder, title COLLATE NOCASE, uri)")
             db.execSQL("CREATE INDEX idx_tracks_artist ON $TABLE_TRACKS(artist COLLATE NOCASE)")
+            db.execSQL("CREATE INDEX idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
             db.execSQL("CREATE INDEX idx_tracks_album ON $TABLE_TRACKS(album COLLATE NOCASE)")
-            db.execSQL("CREATE INDEX idx_tracks_genre_placeholder ON $TABLE_TRACKS(artist, album)")
+            db.execSQL("CREATE INDEX idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -172,18 +183,7 @@ internal class LibraryIndexStore(context: Context) {
             if (oldVersion < 1) onCreate(db)
         }
 
-        fun SQLiteDatabase.countTracks(): Int =
-            rawQuery("SELECT COUNT(*) FROM $TABLE_TRACKS", null).use {
-                if (it.moveToFirst()) it.getInt(0) else 0
-            }
 
-        fun SQLiteDatabase.readTracks(): List<AudioTrackItem> =
-            rawQuery(
-                "SELECT * FROM $TABLE_TRACKS ORDER BY folder COLLATE NOCASE, title COLLATE NOCASE, uri",
-                null
-            ).use { cursor ->
-                buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) }
-            }
     }
 
     companion object {
@@ -210,7 +210,9 @@ private fun AudioTrackItem.toContentValues(): ContentValues = ContentValues().ap
     put("uri", uri.toString())
     put("title", title)
     put("artist", artist)
+    put("album_artist", albumArtist)
     put("album", album)
+    put("genre", genre)
     put("folder", folder)
     putNullable("mime_type", mimeType)
     putNullable("lyrics_uri", sidecarLyricsUri?.toString())
@@ -247,7 +249,9 @@ private fun Cursor.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
     playlistName = getStringOrNull("playlist_name"),
     playlistOrder = getIntOrNull("playlist_order"),
     artist = getString(getColumnIndexOrThrow("artist")),
+    albumArtist = getString(getColumnIndexOrThrow("album_artist")),
     album = getString(getColumnIndexOrThrow("album")),
+    genre = getString(getColumnIndexOrThrow("genre")),
     durationMs = getLongOrNull("duration_ms"),
     sizeBytes = getLongOrNull("size_bytes"),
     lastModifiedMs = getLongOrNull("last_modified_ms"),
@@ -274,7 +278,9 @@ private fun JSONObject.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
     playlistName = optString("playlistName").takeIf { it.isNotBlank() && it != "null" },
     playlistOrder = nullableInt("playlistOrder"),
     artist = optString("artist"),
+    albumArtist = optString("albumArtist"),
     album = optString("album"),
+    genre = optString("genre"),
     durationMs = nullableLong("durationMs"),
     sizeBytes = nullableLong("sizeBytes"),
     lastModifiedMs = nullableLong("lastModifiedMs"),
