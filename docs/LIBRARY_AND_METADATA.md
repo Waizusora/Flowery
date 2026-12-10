@@ -9,22 +9,40 @@ Rust owns audio classification, same-directory sidecar matching, playlist parsin
 
 ## Local library index
 
-After a successful scan or refresh, Flowery writes a durable index to app-private
-storage (`files/library_index.json`). The index stores document URI, title,
-artist, album, duration, optional cover cache path, size, and last-modified time
-for change detection.
+After a successful scan or refresh, Flowery persists its catalog in the app-private
+SQLite database (`files/flowery_music_catalog.db`). The indexed records retain
+the original SAF document URI, relative folder path, title, artist, album artist,
+album, genre, duration, optional cover-cache path, file size, and last-modified
+time. Folder/title, artist, album-artist, album, and genre indexes support
+catalog lookups without reopening audio documents.
 
-The Folders UI reads this in-memory index only. It does not call
-`DocumentFile.listFiles()` when opening a folder. SAF is used to:
+Existing installations are migrated automatically: the previous
+`library_index.json` file is read when the SQLite catalog is empty, and legacy
+SharedPreferences `scanned_tracks` data remains a fallback migration source.
+The original JSON file is retained; it is not deleted during migration.
+
+The Folder screen preserves its current folder names, relative paths, ordering,
+counts, and selection behavior. Its rows and track rows now use Compose
+`LazyColumn`, so only visible rows are composed. The screen no longer nests
+inside the app-wide vertical scroll container. The persistent catalog also
+provides distinct-folder, folder-count, and keyset-paginated folder-track
+queries for incremental migration of the remaining library views.
+
+Catalog restore and persistence run on the library I/O executor rather than
+blocking the UI thread. Normal folder navigation reads the persisted index
+snapshot and does not call `DocumentFile.listFiles()` or reopen each audio
+file. SAF is used to:
 
 1. Build or refresh the index (full scan / folder refresh)
 2. Open a document for playback
 3. Read or write tags and sidecar lyrics
 
-On refresh, tracks whose size and last-modified time are unchanged reuse the
-previous index metadata so Flowery does not reopen every file through SAF.
-Legacy `SharedPreferences` `scanned_tracks` values are migrated once into the
-file index and then removed.
+A full or folder refresh still traverses SAF to detect added, removed, or
+changed documents. Tracks whose size and last-modified time are unchanged reuse
+their indexed metadata. The metadata version marker causes existing catalog
+entries to be read once for newly indexed album-artist and genre fields, then
+reused on later unchanged scans. Tag Editor writes update the in-memory track
+and persisted catalog after the edited tags have been read back and verified.
 
 ## Audio tag editor and album artwork
 
