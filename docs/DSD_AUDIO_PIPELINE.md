@@ -127,10 +127,16 @@ do not disturb the caller's Android document descriptor offset.
       exact RAW_DATA interface/alternate identity and descriptor geometry; the
       UAC2 Clock Source is still verified at playback start by the existing
       GET_RANGE/SET_CUR/GET_CUR transaction.
-- [ ] Implement and test the profile-selected UAC2 byte serializer in the
-      bounded USB DSD producer. Until that serializer exists, a matched UAC2
-      profile is reported as a candidate but transport activation is rejected;
-      it must never reuse the UAC3 64-bit serializer.
+- [x] Implement the profile-selected UAC2 byte serializer in the bounded
+      DSD USB producer. It applies profile packing and bit order, carries
+      incomplete subslot groups across producer chunks, and rejects truncated
+      subslots at EOF. Host tests cover the serializer and StreamDecoder path,
+      including pause/resume state retention, seek geometry, and EOF drain.
+- [ ] Wire the validated UAC2 plan through the Android USB session start path.
+      The live USB stream must receive the exact profile identity, endpoint,
+      packing, bit order, and clock ratio; it must revalidate those values before
+      enabling UAC2 transport. Until then, UAC2 remains unavailable for live
+      playback even if a profile candidate is resolved.
 - [ ] Populate and validate a real device-specific UAC2 Native DSD profile. UAC2
       RAW_DATA alone does not define DSD word packing, bit order, or clock ratio.
 - [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
@@ -171,5 +177,8 @@ closed rather than adding an unverified resampling stage.
 - [x] Route DSD-to-PCM output into USB PCM and AAudio.
 - [x] Add UAC2 Native DSD profile infrastructure and connect exact VID/PID plus descriptor lookup to the production planner; keep the production registry empty until real hardware evidence establishes a safe packing contract.
 - [x] Integrate and test seeking, pause/resume state retention, EOF drain, and
-      route changes across Native DSD, DoP, and PCM output.
-- [ ] Run physical DAC verification for Native DSD and DoP.
+      route changes across Native DSD, DoP, and PCM output; UAC2 serializer and
+      decoder-path behavior are covered with synthetic validated profiles.
+- [ ] Complete UAC2 Android session-to-native live transport integration.
+- [ ] Run physical DAC verification for Native DSD and DoP, including a real
+      device-specific UAC2 profile before enabling any UAC2 Native DSD device.
