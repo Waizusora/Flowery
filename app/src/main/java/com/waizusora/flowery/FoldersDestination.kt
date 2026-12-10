@@ -61,16 +61,22 @@ internal fun FoldersDestination(
     onVirtualCueFolder: (Boolean) -> Unit,
     onPlay: (AudioTrackItem, List<AudioTrackItem>) -> Unit
 ) {
+    val catalog = remember(context) { LibraryIndexStore(context) }
+    var folderSummaries by remember { mutableStateOf<List<LibraryFolderSummary>>(emptyList()) }
+    var folderSummaryLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(tracks) {
+        folderSummaryLoading = true
+        folderSummaries = try {
+            withContext(Dispatchers.IO) { catalog.loadFolderSummaries() }
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            folderSummaryLoading = false
+        }
+    }
+
     val libraryTracks = remember(tracks) {
         tracks.filter { it.cuePlaylist == null && it.playlistName == null }
-    }
-    val scannedFolderPaths = remember(libraryTracks) {
-        libraryTracks.asSequence()
-            .map { it.folder }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedBy { it.lowercase() }
-            .toList()
     }
     val folderTrackGroups = remember(libraryTracks) { libraryTracks.groupBy { it.folder } }
     val cueTracks = remember(tracks) { tracks.filter { it.cuePlaylist != null } }
@@ -152,7 +158,7 @@ internal fun FoldersDestination(
                 }
             }
 
-            if (scannedFolderPaths.isEmpty() && folders.isEmpty()) {
+            if (folderSummaries.isEmpty() && folders.isEmpty() && !folderSummaryLoading) {
                 item(key = "empty-folders") {
                     Text(
                         "No folders added. Add music folders in Settings → Library.",
@@ -160,7 +166,7 @@ internal fun FoldersDestination(
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
                 }
-            } else if (scannedFolderPaths.isEmpty()) {
+            } else if (folderSummaries.isEmpty() && !folderSummaryLoading) {
                 item(key = "empty-index") {
                     Text(
                         "No songs indexed yet. Scan the Library after adding music folders in Settings → Library.",
@@ -170,8 +176,20 @@ internal fun FoldersDestination(
                 }
             }
 
-            items(scannedFolderPaths, key = { "folder:$it" }) { path ->
-                val folderCount = folderTrackGroups[path]?.size ?: 0
+            if (folderSummaryLoading && folderSummaries.isEmpty()) {
+                item(key = "folder-summary-loading") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+
+            items(folderSummaries, key = { "folder:${it.path}" }) { summary ->
+                val path = summary.path
+                val folderCount = summary.trackCount
                 val displayName = path.substringAfterLast('/').ifBlank { path }
                 val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "")
                     .ifBlank { "FLOWERY LIBRARY" }
@@ -285,7 +303,6 @@ internal fun FoldersDestination(
         val rootFolder = folders.firstOrNull {
             currentPath == it.name || currentPath.startsWith("${it.name}/")
         }
-        val catalog = remember(context) { LibraryIndexStore(context) }
         var browseCategory by remember(currentPath) { mutableStateOf(LibraryBrowseCategory.SONGS) }
         var selectedVirtualGroup by remember(currentPath) { mutableStateOf<String?>(null) }
         var pagedSongs by remember(currentPath) { mutableStateOf<List<AudioTrackItem>>(emptyList()) }
