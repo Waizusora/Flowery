@@ -1,46 +1,107 @@
 package com.waizusora.flowery
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /**
- * Local library index stored in app-private storage.
+ * Persistent, queryable music catalog.
  *
- * Folder and track lists are served from this index after a scan. SAF is used
- * to build or refresh the index and to open documents for playback or tagging,
- * not to re-list folder contents on every UI navigation.
+ * SQLite is the primary source after migration. The JSON index and legacy
+ * preferences are read only as one-time migration inputs so existing libraries
+ * survive the storage transition. SAF is not touched by normal catalog reads.
  */
 internal class LibraryIndexStore(context: Context) {
-    private val indexFile = File(context.filesDir, "library_index.json")
-    private val legacyPreferences = context.getSharedPreferences("library", Context.MODE_PRIVATE)
-    private val coverDirectory = File(context.filesDir, "cover_cache").also { it.mkdirs() }
+    private val appContext = context.applicationContext
+    private val helper = CatalogDatabase(appContext)
+    private val legacyIndexFile = File(appContext.filesDir, "library_index.json")
+    private val legacyPreferences = appContext.getSharedPreferences("library", Context.MODE_PRIVATE)
+    private val coverDirectory = File(appContext.filesDir, "cover_cache").also { it.mkdirs() }
 
     fun load(): List<AudioTrackItem> {
-        val fromFile = readIndexFile()
-        if (fromFile != null) return fromFile
-        return migrateLegacyPreferences()
+        val database = helper.readableDatabase
+        if (database.countTracks() > 0) return database.readTracks()
+        val legacy = readIndexFile() ?: migrateLegacyPreferences()
+        if (legacy.isNotEmpty()) save(legacy)
+        return legacy
     }
 
+    /** Replace the catalog atomically after a successful scan or metadata edit. */
     fun save(tracks: List<AudioTrackItem>) {
-        val array = JSONArray()
-        tracks.forEach { track -> array.put(track.toJson()) }
-        val payload = JSONObject()
-            .put("version", INDEX_VERSION)
-            .put("savedAt", System.currentTimeMillis())
-            .put("tracks", array)
-        val temporary = File(indexFile.absolutePath + ".tmp")
-        temporary.writeText(payload.toString())
-        if (!temporary.renameTo(indexFile)) {
-            temporary.copyTo(indexFile, overwrite = true)
-            temporary.delete()
+        val database = helper.writableDatabase
+        database.beginTransaction()
+        try {
+            database.delete(TABLE_TRACKS, null, null)
+            tracks.forEach { track ->
+                database.insertOrThrow(TABLE_TRACKS, null, track.toContentValues())
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
         }
         legacyPreferences.edit()
             .putLong("last_scan_time", System.currentTimeMillis())
             .remove("scanned_tracks")
             .apply()
+    }
+
+    /** Distinct indexed physical folder paths, preserving the current browser model. */
+    fun folderPaths(): List<String> = helper.readableDatabase.rawQuery(
+        """
+        SELECT DISTINCT folder
+        FROM $TABLE_TRACKS
+        WHERE folder <> '' AND cue_playlist IS NULL AND playlist_name IS NULL
+        ORDER BY folder COLLATE NOCASE
+        """.trimIndent(),
+        null
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+    fun countFolder(folder: String): Int = helper.readableDatabase.rawQuery(
+        """
+        SELECT COUNT(*) FROM $TABLE_TRACKS
+        WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
+        """.trimIndent(),
+        arrayOf(folder)
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+
+    /**
+     * Keyset-paginated folder query. A null cursor returns the first page.
+     * Stable URI tie-breaking prevents rows from jumping between pages.
+     */
+    fun loadFolderPage(
+        folder: String,
+        afterTitle: String? = null,
+        afterUri: String? = null,
+        limit: Int = DEFAULT_PAGE_SIZE,
+    ): List<AudioTrackItem> {
+        val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val selection: String
+        val args: Array<String>
+        if (afterTitle == null || afterUri == null) {
+            selection = "folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL"
+            args = arrayOf(folder, safeLimit.toString())
+        } else {
+            selection = """
+                folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
+                AND (title COLLATE NOCASE > ? OR (title COLLATE NOCASE = ? AND uri > ?))
+            """.trimIndent()
+            args = arrayOf(folder, afterTitle, afterTitle, afterUri, safeLimit.toString())
+        }
+        val sql = """
+            SELECT * FROM $TABLE_TRACKS
+            WHERE $selection
+            ORDER BY title COLLATE NOCASE, uri
+            LIMIT ?
+        """.trimIndent()
+        return helper.readableDatabase.rawQuery(sql, args).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) }
+        }
     }
 
     fun coverFileFor(track: AudioTrackItem): File {
@@ -49,9 +110,9 @@ internal class LibraryIndexStore(context: Context) {
     }
 
     private fun readIndexFile(): List<AudioTrackItem>? {
-        if (!indexFile.isFile) return null
+        if (!legacyIndexFile.isFile) return null
         return runCatching {
-            val root = JSONObject(indexFile.readText())
+            val root = JSONObject(legacyIndexFile.readText())
             val tracks = root.getJSONArray("tracks")
             buildList(tracks.length()) {
                 for (index in 0 until tracks.length()) {
@@ -63,7 +124,7 @@ internal class LibraryIndexStore(context: Context) {
 
     private fun migrateLegacyPreferences(): List<AudioTrackItem> {
         val stored = legacyPreferences.getString("scanned_tracks", null) ?: return emptyList()
-        val restored = runCatching {
+        return runCatching {
             val array = JSONArray(stored)
             buildList(array.length()) {
                 for (index in 0 until array.length()) {
@@ -71,14 +132,67 @@ internal class LibraryIndexStore(context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
-        if (restored.isNotEmpty()) {
-            save(restored)
+    }
+
+    private class CatalogDatabase(context: Context) :
+        SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE $TABLE_TRACKS (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX idx_tracks_folder_title ON $TABLE_TRACKS(folder, title COLLATE NOCASE, uri)")
+            db.execSQL("CREATE INDEX idx_tracks_artist ON $TABLE_TRACKS(artist COLLATE NOCASE)")
+            db.execSQL("CREATE INDEX idx_tracks_album ON $TABLE_TRACKS(album COLLATE NOCASE)")
+            db.execSQL("CREATE INDEX idx_tracks_genre_placeholder ON $TABLE_TRACKS(artist, album)")
         }
-        return restored
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Version 1 is the first SQLite catalog. Future schema changes must
+            // use additive migrations; never discard the user's indexed library.
+            if (oldVersion < 1) onCreate(db)
+        }
+
+        fun SQLiteDatabase.countTracks(): Int =
+            rawQuery("SELECT COUNT(*) FROM $TABLE_TRACKS", null).use {
+                if (it.moveToFirst()) it.getInt(0) else 0
+            }
+
+        fun SQLiteDatabase.readTracks(): List<AudioTrackItem> =
+            rawQuery(
+                "SELECT * FROM $TABLE_TRACKS ORDER BY folder COLLATE NOCASE, title COLLATE NOCASE, uri",
+                null
+            ).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) }
+            }
     }
 
     companion object {
-        const val INDEX_VERSION = 2
+        const val INDEX_VERSION = 3
+        const val DEFAULT_PAGE_SIZE = 50
+        const val MAX_PAGE_SIZE = 500
+        private const val DATABASE_NAME = "flowery_music_catalog.db"
+        private const val DATABASE_VERSION = 1
+        private const val TABLE_TRACKS = "tracks"
 
         fun stableKey(track: AudioTrackItem): String =
             listOf(
@@ -91,24 +205,61 @@ internal class LibraryIndexStore(context: Context) {
     }
 }
 
-private fun AudioTrackItem.toJson(): JSONObject = JSONObject().apply {
+private fun AudioTrackItem.toContentValues(): ContentValues = ContentValues().apply {
+    put("stable_key", LibraryIndexStore.stableKey(this@toContentValues))
     put("uri", uri.toString())
     put("title", title)
     put("artist", artist)
     put("album", album)
     put("folder", folder)
-    put("mimeType", mimeType ?: JSONObject.NULL)
-    put("lyricsUri", sidecarLyricsUri?.toString() ?: JSONObject.NULL)
-    put("cueStartMs", cueStartMs ?: JSONObject.NULL)
-    put("cueEndMs", cueEndMs ?: JSONObject.NULL)
-    put("cuePlaylist", cuePlaylist ?: JSONObject.NULL)
-    put("playlistName", playlistName ?: JSONObject.NULL)
-    put("playlistOrder", playlistOrder ?: JSONObject.NULL)
-    put("durationMs", durationMs ?: JSONObject.NULL)
-    put("sizeBytes", sizeBytes ?: JSONObject.NULL)
-    put("lastModifiedMs", lastModifiedMs ?: JSONObject.NULL)
-    put("coverCachePath", coverCachePath ?: JSONObject.NULL)
+    putNullable("mime_type", mimeType)
+    putNullable("lyrics_uri", sidecarLyricsUri?.toString())
+    putNullable("cue_start_ms", cueStartMs)
+    putNullable("cue_end_ms", cueEndMs)
+    putNullable("cue_playlist", cuePlaylist)
+    putNullable("playlist_name", playlistName)
+    putNullable("playlist_order", playlistOrder)
+    putNullable("duration_ms", durationMs)
+    putNullable("size_bytes", sizeBytes)
+    putNullable("last_modified_ms", lastModifiedMs)
+    putNullable("cover_cache_path", coverCachePath)
 }
+
+private fun ContentValues.putNullable(key: String, value: String?) {
+    if (value == null) putNull(key) else put(key, value)
+}
+private fun ContentValues.putNullable(key: String, value: Long?) {
+    if (value == null) putNull(key) else put(key, value)
+}
+private fun ContentValues.putNullable(key: String, value: Int?) {
+    if (value == null) putNull(key) else put(key, value)
+}
+
+private fun Cursor.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
+    uri = Uri.parse(getString(getColumnIndexOrThrow("uri"))),
+    title = getString(getColumnIndexOrThrow("title")),
+    folder = getString(getColumnIndexOrThrow("folder")),
+    mimeType = getStringOrNull("mime_type"),
+    sidecarLyricsUri = getStringOrNull("lyrics_uri")?.let(Uri::parse),
+    cueStartMs = getLongOrNull("cue_start_ms"),
+    cueEndMs = getLongOrNull("cue_end_ms"),
+    cuePlaylist = getStringOrNull("cue_playlist"),
+    playlistName = getStringOrNull("playlist_name"),
+    playlistOrder = getIntOrNull("playlist_order"),
+    artist = getString(getColumnIndexOrThrow("artist")),
+    album = getString(getColumnIndexOrThrow("album")),
+    durationMs = getLongOrNull("duration_ms"),
+    sizeBytes = getLongOrNull("size_bytes"),
+    lastModifiedMs = getLongOrNull("last_modified_ms"),
+    coverCachePath = getStringOrNull("cover_cache_path"),
+)
+
+private fun Cursor.getStringOrNull(column: String): String? =
+    getColumnIndexOrThrow(column).let { index -> if (isNull(index)) null else getString(index) }
+private fun Cursor.getLongOrNull(column: String): Long? =
+    getColumnIndexOrThrow(column).let { index -> if (isNull(index)) null else getLong(index) }
+private fun Cursor.getIntOrNull(column: String): Int? =
+    getColumnIndexOrThrow(column).let { index -> if (isNull(index)) null else getInt(index) }
 
 private fun JSONObject.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
     uri = Uri.parse(getString("uri")),
@@ -132,6 +283,5 @@ private fun JSONObject.toAudioTrackItem(): AudioTrackItem = AudioTrackItem(
 
 private fun JSONObject.nullableLong(key: String): Long? =
     if (!has(key) || isNull(key)) null else optLong(key)
-
 private fun JSONObject.nullableInt(key: String): Int? =
     if (!has(key) || isNull(key)) null else optInt(key)
