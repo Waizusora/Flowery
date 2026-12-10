@@ -294,7 +294,8 @@ fun FloweryNavigation(
                         onDragCancel = { horizontalDistance = 0f }
                     )
                 }
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+                .then(if (destination == Destination.FOLDERS) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (destination) {
