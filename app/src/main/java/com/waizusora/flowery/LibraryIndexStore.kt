@@ -69,6 +69,15 @@ internal class LibraryIndexStore(context: Context) {
             .apply()
     }
 
+    /** Query-plan details exposed internally for instrumentation regression tests. */
+    internal fun explainQueryPlan(sql: String, args: Array<String>): List<String> =
+        helper.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", args).use { cursor ->
+            buildList {
+                val detailColumn = cursor.getColumnIndexOrThrow("detail")
+                while (cursor.moveToNext()) add(cursor.getString(detailColumn))
+            }
+        }
+
     /** Folder paths and counts from one indexed query; avoids per-row count queries. */
     fun loadFolderSummaries(): List<LibraryFolderSummary> = helper.readableDatabase.rawQuery(
         """
@@ -89,17 +98,9 @@ internal class LibraryIndexStore(context: Context) {
 
     /** Category summaries are aggregated by SQLite without materializing every track. */
     fun loadFolderCategorySummaries(folder: String, category: String): List<LibraryCategorySummary> {
-        val keyExpression = LibraryCategoryTrackQuery.categoryExpression(category)
+        val query = LibraryCategoryTrackQuery.summaries(TABLE_TRACKS, folder, category)
             ?: return emptyList()
-        val sql = """
-            SELECT ($keyExpression) AS group_name, COUNT(*) AS track_count,
-                   MIN(COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')) AS artist_label
-            FROM $TABLE_TRACKS
-            WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
-            GROUP BY group_name
-            ORDER BY group_name COLLATE NOCASE
-        """.trimIndent()
-        return helper.readableDatabase.rawQuery(sql, arrayOf(folder)).use { cursor ->
+        return helper.readableDatabase.rawQuery(query.sql, query.args).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     add(LibraryCategorySummary(cursor.getString(0), cursor.getInt(1), cursor.getString(2)))
@@ -264,6 +265,7 @@ internal class LibraryIndexStore(context: Context) {
             db.execSQL("CREATE INDEX idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
             db.execSQL("CREATE INDEX idx_tracks_album ON $TABLE_TRACKS(album COLLATE NOCASE)")
             db.execSQL("CREATE INDEX idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
+            createCategoryIndexes(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -277,6 +279,52 @@ internal class LibraryIndexStore(context: Context) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
             }
+            if (oldVersion < 3) {
+                createCategoryIndexes(db)
+            }
+        }
+
+        private fun createCategoryIndexes(db: SQLiteDatabase) {
+            // Match the exact category expressions used by summaries and pages.
+            // The partial predicate keeps non-playable CUE/playlist rows out of
+            // these indexes and lets SQLite satisfy the playable-row filter.
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS idx_tracks_folder_category_artist_order
+                ON $TABLE_TRACKS(
+                    folder,
+                    COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist'),
+                    title COLLATE NOCASE,
+                    uri
+                )
+                WHERE cue_playlist IS NULL AND playlist_name IS NULL
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS idx_tracks_folder_category_album_order
+                ON $TABLE_TRACKS(
+                    folder,
+                    COALESCE(NULLIF(album, ''), 'Unknown album') || ' — ' ||
+                        COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist'),
+                    title COLLATE NOCASE,
+                    uri
+                )
+                WHERE cue_playlist IS NULL AND playlist_name IS NULL
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS idx_tracks_folder_category_genre_order
+                ON $TABLE_TRACKS(
+                    folder,
+                    COALESCE(NULLIF(genre, ''), 'Unknown genre'),
+                    title COLLATE NOCASE,
+                    uri
+                )
+                WHERE cue_playlist IS NULL AND playlist_name IS NULL
+                """.trimIndent()
+            )
         }
 
         private fun ensureColumn(db: SQLiteDatabase, name: String, definition: String) {
@@ -302,7 +350,7 @@ internal class LibraryIndexStore(context: Context) {
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
         private const val TABLE_TRACKS = "tracks"
 
         fun stableKey(track: AudioTrackItem): String =
