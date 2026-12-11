@@ -27,7 +27,9 @@ internal object LibraryCategoryTrackQuery {
     ): Query? {
         val expression = categoryExpression(category) ?: return null
         val safeLimit = limit.coerceIn(1, LibraryIndexStore.MAX_PAGE_SIZE)
-        val hasCursor = afterTitle != null && afterUri != null
+        val cursorTitle = afterTitle
+        val cursorUri = afterUri
+        val hasCursor = cursorTitle != null && cursorUri != null
         val cursorClause = if (hasCursor) {
             "AND (title COLLATE NOCASE > ? OR (title COLLATE NOCASE = ? AND uri > ?))"
         } else {
@@ -36,10 +38,10 @@ internal object LibraryCategoryTrackQuery {
         val args = buildList {
             add(folder)
             add(groupName)
-            if (hasCursor) {
-                add(afterTitle!!)
-                add(afterTitle)
-                add(afterUri!!)
+            if (cursorTitle != null && cursorUri != null) {
+                add(cursorTitle)
+                add(cursorTitle)
+                add(cursorUri)
             }
             add(safeLimit.toString())
         }.toTypedArray()
