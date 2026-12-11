@@ -127,3 +127,12 @@ that write strategy. Do not introduce incremental upserts, chunk commits, or
 WAL tuning solely from emulator timing; any later optimization must preserve
 atomic publication, stable-key replacement, CUE/playlist identities, and
 recovery after a failed scan.
+
+The instrumentation benchmark writes its measurements to
+`sqlite_catalog_benchmark.csv` in the target application's private files
+directory. The CI emulator step pulls that file with `run-as` and publishes it
+as the `flowery-sqlite-benchmark` workflow artifact at
+`app/build/reports/sqlite-benchmark/catalog.csv`. This makes the actual
+10k/50k/100k measurements available for review without relying on logcat
+capture. A missing or empty report fails the CI step rather than silently
+publishing a successful benchmark with no measurements.
