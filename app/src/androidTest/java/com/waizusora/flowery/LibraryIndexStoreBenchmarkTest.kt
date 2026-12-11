@@ -28,6 +28,14 @@ class LibraryIndexStoreBenchmarkTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.deleteDatabase(DATABASE_NAME)
+        context.deleteFile(REPORT_NAME)
+        context.openFileOutput(REPORT_NAME, Context.MODE_PRIVATE).bufferedWriter().use { writer ->
+            writer.appendLine(
+                "rows,insert_ms,metadata_rewrite_ms,artist_summary_ms,first_page_ms," +
+                    "summary_groups,first_page_rows,database_bytes,wal_bytes,total_file_bytes," +
+                    "page_count,page_size,freelist_count"
+            )
+        }
         store = LibraryIndexStore(context)
     }
 
@@ -85,11 +93,31 @@ class LibraryIndexStoreBenchmarkTest {
             val freePages = pragmaLong("freelist_count")
             val totalBytes = dbFile.length() + walFile.length()
 
+            val databaseBytes = dbFile.length()
+            val walBytes = walFile.length()
+            val reportRow = listOf(
+                count,
+                insertMs,
+                rewriteMs,
+                summaryMs,
+                pageMs,
+                summaries.size,
+                firstPage.size,
+                databaseBytes,
+                walBytes,
+                totalBytes,
+                pages,
+                pageSize,
+                freePages,
+            ).joinToString(",")
+            context.openFileOutput(REPORT_NAME, Context.MODE_APPEND).bufferedWriter().use { writer ->
+                writer.appendLine(reportRow)
+            }
             Log.i(
                 TAG,
                 "SQLITE_CATALOG_BENCHMARK rows=$count insertMs=$insertMs metadataRewriteMs=$rewriteMs " +
                     "artistSummaryMs=$summaryMs firstPageMs=$pageMs summaryGroups=${summaries.size} " +
-                    "firstPageRows=${firstPage.size} dbBytes=${dbFile.length()} walBytes=${walFile.length()} " +
+                    "firstPageRows=${firstPage.size} dbBytes=$databaseBytes walBytes=$walBytes " +
                     "totalFileBytes=$totalBytes pageCount=$pages pageSize=$pageSize freePages=$freePages",
             )
         }
@@ -131,6 +159,7 @@ class LibraryIndexStoreBenchmarkTest {
     private companion object {
         const val TAG = "FlowerySQLiteBench"
         const val DATABASE_NAME = "flowery_music_catalog.db"
+        const val REPORT_NAME = "sqlite_catalog_benchmark.csv"
         const val FOLDER = "/benchmark"
         val CATALOG_SIZES = listOf(10_000, 50_000, 100_000)
     }
