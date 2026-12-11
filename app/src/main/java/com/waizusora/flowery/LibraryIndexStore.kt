@@ -86,12 +86,8 @@ internal class LibraryIndexStore(context: Context) {
 
     /** Category summaries are aggregated by SQLite without materializing every track. */
     fun loadFolderCategorySummaries(folder: String, category: String): List<LibraryCategorySummary> {
-        val keyExpression = when (category) {
-            "ARTISTS" -> "COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
-            "ALBUMS" -> "COALESCE(NULLIF(album, ''), 'Unknown album') || ' — ' || COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
-            "GENRES" -> "COALESCE(NULLIF(genre, ''), 'Unknown genre')"
-            else -> return emptyList()
-        }
+        val keyExpression = LibraryCategoryTrackQuery.categoryExpression(category)
+            ?: return emptyList()
         val sql = """
             SELECT ($keyExpression) AS group_name, COUNT(*) AS track_count,
                    MIN(COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')) AS artist_label
