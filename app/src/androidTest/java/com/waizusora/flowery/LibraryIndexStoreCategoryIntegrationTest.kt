@@ -168,6 +168,82 @@ class LibraryIndexStoreCategoryIntegrationTest {
         assertTrue(store.loadFolderCategoryPage("/music", "ARTISTS", "Track Artist").isEmpty())
     }
 
+    @Test
+    fun largeCatalogUsesFolderCategoryIndexesAndKeepsKeysetPagesStable() {
+        val largeCatalog = (0 until 12_000).map { index ->
+            track(
+                uri = "content://bulk/track%05d".format(index),
+                title = "Track %05d".format(index),
+                folder = "/bulk",
+                artist = "Track Artist ${index % 5}",
+                albumArtist = "Artist ${index % 8}",
+                album = "Album ${index % 16}",
+                genre = "Genre ${index % 4}",
+                cuePlaylist = if (index % 97 == 0) "large.cue" else null,
+                playlistName = if (index % 113 == 0) "Large playlist" else null,
+            )
+        }
+        store.save(largeCatalog)
+
+        val cases = listOf(
+            Triple("ARTISTS", "Artist 3", "idx_tracks_folder_category_artist_order"),
+            Triple("ALBUMS", "Album 3 — Artist 3", "idx_tracks_folder_category_album_order"),
+            Triple("GENRES", "Genre 1", "idx_tracks_folder_category_genre_order"),
+        )
+
+        for ((category, groupName, indexName) in cases) {
+            val summaryQuery = LibraryCategoryTrackQuery.summaries("tracks", "/bulk", category)!!
+            val summaryPlan = store.explainQueryPlan(summaryQuery.sql, summaryQuery.args)
+            assertTrue(
+                "$category summary should use $indexName; plan=$summaryPlan",
+                summaryPlan.any { it.contains(indexName) },
+            )
+
+            val pageQuery = LibraryCategoryTrackQuery.page(
+                table = "tracks",
+                folder = "/bulk",
+                category = category,
+                groupName = groupName,
+                limit = 64,
+            )!!
+            val pagePlan = store.explainQueryPlan(pageQuery.sql, pageQuery.args)
+            assertTrue(
+                "$category page should use $indexName; plan=$pagePlan",
+                pagePlan.any { it.contains(indexName) },
+            )
+            assertTrue(
+                "$category page should not need a temporary ORDER BY B-tree; plan=$pagePlan",
+                pagePlan.none { it.contains("USE TEMP B-TREE FOR ORDER BY") },
+            )
+        }
+
+        val expectedQueue = store.loadFolderCategoryTracks("/bulk", "ARTISTS", "Artist 3")
+        val pagedTracks = mutableListOf<AudioTrackItem>()
+        var afterTitle: String? = null
+        var afterUri: String? = null
+        while (true) {
+            val page = store.loadFolderCategoryPage(
+                folder = "/bulk",
+                category = "ARTISTS",
+                groupName = "Artist 3",
+                afterTitle = afterTitle,
+                afterUri = afterUri,
+                limit = 64,
+            )
+            if (page.isEmpty()) break
+            pagedTracks += page
+            afterTitle = page.last().title
+            afterUri = page.last().uri.toString()
+        }
+
+        assertTrue(expectedQueue.size > 1_000)
+        assertEquals(expectedQueue, pagedTracks)
+        assertEquals(expectedQueue.size, pagedTracks.map { it.uri }.distinct().size)
+        assertTrue(pagedTracks.all {
+            it.folder == "/bulk" && it.cuePlaylist == null && it.playlistName == null
+        })
+    }
+
     private fun track(
         uri: String,
         title: String,
