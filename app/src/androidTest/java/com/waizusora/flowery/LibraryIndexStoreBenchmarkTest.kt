@@ -1,0 +1,132 @@
+package com.waizusora.flowery
+
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Diagnostic SQLite workload benchmark. Timings are emitted as logcat data,
+ * not pass/fail thresholds, because emulator and device storage vary widely.
+ */
+@RunWith(AndroidJUnit4::class)
+class LibraryIndexStoreBenchmarkTest {
+    private lateinit var context: Context
+    private lateinit var store: LibraryIndexStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase(DATABASE_NAME)
+        store = LibraryIndexStore(context)
+    }
+
+    @After
+    fun tearDown() {
+        store.close()
+        context.deleteDatabase(DATABASE_NAME)
+    }
+
+    @Test
+    fun benchmarkCatalogWriteMetadataRewriteAndIndexedReadsAtScale() {
+        for (count in CATALOG_SIZES) {
+            val tracks = ArrayList<AudioTrackItem>(count)
+            repeat(count) { index ->
+                tracks += track(index, metadataRevision = 0)
+            }
+
+            val insertStarted = SystemClock.elapsedRealtimeNanos()
+            store.save(tracks)
+            val insertMs = elapsedMillis(insertStarted)
+            assertEquals(count, store.countFolder(FOLDER))
+
+            val updateStarted = SystemClock.elapsedRealtimeNanos()
+            val updated = tracks.map { item ->
+                item.copy(
+                    artist = "Updated Artist ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 32}",
+                    albumArtist = "Updated Album Artist ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 16}",
+                    genre = "Updated Genre ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 8}",
+                    metadataVersion = LibraryScanner.METADATA_VERSION,
+                )
+            }
+            store.save(updated)
+            val rewriteMs = elapsedMillis(updateStarted)
+            assertEquals(count, store.countFolder(FOLDER))
+
+            val summaryStarted = SystemClock.elapsedRealtimeNanos()
+            val summaries = store.loadFolderCategorySummaries(FOLDER, "ARTISTS")
+            val summaryMs = elapsedMillis(summaryStarted)
+            assertEquals(count, summaries.sumOf { it.trackCount })
+
+            val pageStarted = SystemClock.elapsedRealtimeNanos()
+            val firstPage = store.loadFolderCategoryPage(
+                folder = FOLDER,
+                category = "ARTISTS",
+                groupName = summaries.first().name,
+                limit = 64,
+            )
+            val pageMs = elapsedMillis(pageStarted)
+            assertTrue(firstPage.isNotEmpty())
+
+            val dbFile = context.getDatabasePath(DATABASE_NAME)
+            val walFile = File(dbFile.path + "-wal")
+            val pages = pragmaLong("page_count")
+            val pageSize = pragmaLong("page_size")
+            val freePages = pragmaLong("freelist_count")
+            val totalBytes = dbFile.length() + walFile.length()
+
+            Log.i(
+                TAG,
+                "SQLITE_CATALOG_BENCHMARK rows=$count insertMs=$insertMs metadataRewriteMs=$rewriteMs " +
+                    "artistSummaryMs=$summaryMs firstPageMs=$pageMs summaryGroups=${summaries.size} " +
+                    "firstPageRows=${firstPage.size} dbBytes=${dbFile.length()} walBytes=${walFile.length()} " +
+                    "totalFileBytes=$totalBytes pageCount=$pages pageSize=$pageSize freePages=$freePages",
+            )
+        }
+    }
+
+    private fun pragmaLong(name: String): Long =
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { database ->
+            database.rawQuery("PRAGMA $name", null).use { cursor ->
+                check(cursor.moveToFirst()) { "PRAGMA $name returned no row" }
+                cursor.getLong(0)
+            }
+        }
+
+    private fun elapsedMillis(startedAtNanos: Long): Long =
+        (SystemClock.elapsedRealtimeNanos() - startedAtNanos) / 1_000_000L
+
+    private fun track(index: Int, metadataRevision: Int): AudioTrackItem {
+        val suffix = "%06d".format(index)
+        return AudioTrackItem(
+            uri = Uri.parse("content://benchmark/track-$suffix"),
+            title = "Track $suffix",
+            folder = FOLDER,
+            mimeType = "audio/flac",
+            artist = "Artist ${index % 32}",
+            albumArtist = "Album Artist ${index % 16}",
+            album = "Album ${index % 128}",
+            genre = "Genre ${index % 8}",
+            metadataVersion = metadataRevision,
+            durationMs = 180_000L + index,
+            sizeBytes = 10_000_000L + index,
+            lastModifiedMs = 1_700_000_000_000L + index,
+        )
+    }
+
+    private companion object {
+        const val TAG = "FlowerySQLiteBench"
+        const val DATABASE_NAME = "flowery_music_catalog.db"
+        const val FOLDER = "/benchmark"
+        val CATALOG_SIZES = listOf(10_000, 50_000, 100_000)
+    }
+}
