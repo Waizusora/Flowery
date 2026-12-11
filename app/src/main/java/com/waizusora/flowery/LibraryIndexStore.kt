@@ -35,6 +35,9 @@ internal class LibraryIndexStore(context: Context) {
     private val legacyPreferences = appContext.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val coverDirectory = File(appContext.filesDir, "cover_cache").also { it.mkdirs() }
 
+    /** Release the SQLite helper when the catalog owner is disposed. */
+    fun close() = helper.close()
+
     fun load(): List<AudioTrackItem> {
         val database = helper.readableDatabase
         if (countTracks(database) > 0 || legacyPreferences.getBoolean("sqlite_catalog_migrated", false)) {
