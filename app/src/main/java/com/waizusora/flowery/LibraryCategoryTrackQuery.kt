@@ -16,7 +16,7 @@ internal object LibraryCategoryTrackQuery {
         else -> null
     }
 
-    fun summaries(table: String, category: String): Query? {
+    fun summaries(table: String, folder: String, category: String): Query? {
         val expression = categoryExpression(category) ?: return null
         val sql = """
             SELECT ($expression) AS group_name, COUNT(*) AS track_count,
@@ -26,7 +26,7 @@ internal object LibraryCategoryTrackQuery {
             GROUP BY group_name
             ORDER BY group_name COLLATE NOCASE
         """.trimIndent()
-        return Query(sql, arrayOf(""))
+        return Query(sql, arrayOf(folder))
     }
 
     fun page(
