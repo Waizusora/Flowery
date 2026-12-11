@@ -123,6 +123,7 @@ class LibraryIndexStoreBenchmarkTest {
         }
         val reportLines = context.openFileInput(REPORT_NAME).bufferedReader().use { it.readLines() }
         assertEquals(CATALOG_SIZES.size + 1, reportLines.size)
+        reportLines.forEach { line -> Log.i(TAG, "SQLITE_CATALOG_CSV,$line") }
     }
 
     private fun pragmaLong(name: String): Long =
