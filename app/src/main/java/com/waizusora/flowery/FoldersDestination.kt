@@ -399,6 +399,7 @@ internal fun FoldersDestination(
         LaunchedEffect(currentPath, browseCategory, selectedVirtualGroup) {
             pagedGroupTracks = emptyList()
             hasMoreGroupTracks = false
+            pageError = null
             if (browseCategory == LibraryBrowseCategory.SONGS || selectedVirtualGroup == null) return@LaunchedEffect
             groupPageLoading = true
             try {
@@ -444,7 +445,7 @@ internal fun FoldersDestination(
         }
         val visibleCountLabel = when {
             browseCategory == LibraryBrowseCategory.SONGS -> "${allFolderTracks.size} songs"
-            selectedVirtualGroup != null -> "${pagedGroupTracks.size}${if (hasMoreGroupTracks) "+" else ""} songs loaded"
+            selectedVirtualGroup != null -> "${virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size} songs"
             else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
         }
 
