@@ -177,7 +177,8 @@ jobs:
           script: |
             gradle --no-daemon connectedDebugAndroidTest
             mkdir -p app/build/reports/sqlite-benchmark
-            adb shell run-as com.waizusora.flowery cat files/sqlite_catalog_benchmark.csv > app/build/reports/sqlite-benchmark/catalog.csv
+            adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
+            test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
             test -s app/build/reports/sqlite-benchmark/catalog.csv
 
       - name: Upload APKs
