@@ -1,6 +1,7 @@
 package com.waizusora.flowery
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -50,15 +51,15 @@ class LibraryIndexStoreBenchmarkTest {
             assertEquals(count, store.countFolder(FOLDER))
 
             val updateStarted = SystemClock.elapsedRealtimeNanos()
-            val updated = tracks.map { item ->
-                item.copy(
-                    artist = "Updated Artist ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 32}",
-                    albumArtist = "Updated Album Artist ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 16}",
-                    genre = "Updated Genre ${item.uri.lastPathSegment!!.substringAfterLast('-') .toInt() % 8}",
+            for (index in tracks.indices) {
+                tracks[index] = tracks[index].copy(
+                    artist = "Updated Artist ${index % 32}",
+                    albumArtist = "Updated Album Artist ${index % 16}",
+                    genre = "Updated Genre ${index % 8}",
                     metadataVersion = LibraryScanner.METADATA_VERSION,
                 )
             }
-            store.save(updated)
+            store.save(tracks)
             val rewriteMs = elapsedMillis(updateStarted)
             assertEquals(count, store.countFolder(FOLDER))
 
@@ -95,7 +96,11 @@ class LibraryIndexStoreBenchmarkTest {
     }
 
     private fun pragmaLong(name: String): Long =
-        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { database ->
+        SQLiteDatabase.openDatabase(
+            context.getDatabasePath(DATABASE_NAME).path,
+            null,
+            SQLiteDatabase.OPEN_READONLY,
+        ).use { database ->
             database.rawQuery("PRAGMA $name", null).use { cursor ->
                 check(cursor.moveToFirst()) { "PRAGMA $name returned no row" }
                 cursor.getLong(0)
