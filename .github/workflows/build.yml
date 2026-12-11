@@ -174,13 +174,24 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: |
+            gradle --no-daemon connectedDebugAndroidTest
+            mkdir -p app/build/reports/sqlite-benchmark
+            adb shell run-as com.waizusora.flowery cat files/sqlite_catalog_benchmark.csv > app/build/reports/sqlite-benchmark/catalog.csv
+            test -s app/build/reports/sqlite-benchmark/catalog.csv
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
           name: flowery-apks
           path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Upload SQLite benchmark report
+        uses: actions/upload-artifact@v7
+        with:
+          name: flowery-sqlite-benchmark
+          path: app/build/reports/sqlite-benchmark/catalog.csv
           if-no-files-found: error
 
   publish-release:
