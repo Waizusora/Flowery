@@ -100,3 +100,30 @@ Audio files remain in the selected document provider. Temporary metadata-editing
 The Library browser scopes playback to the selected physical folder. The Songs view may display its rows in SQLite-backed pages, but selecting a song passes the complete folder track snapshot to the playback service; pagination never truncates the queue. Selecting an Artist, Album, or Genre virtual group passes only that group's tracks as the queue. Removing one or more configured folder roots removes only their entries from Flowery's configured list and releases the associated persisted SAF permission. It does not delete source folders or audio files.
 
 The Android system folder picker returns one tree URI per selection. Multiple folder roots are supported by repeating the Add folder action; the current picker integration does not provide a single multi-tree selection dialog.
+
+## SQLite catalog performance diagnostics
+
+The Android instrumentation benchmark `LibraryIndexStoreBenchmarkTest` exercises
+10,000, 50,000, and 100,000 regular catalog rows. For each size it records the
+time for an atomic full-catalog save, a second full-catalog save after metadata
+changes (the current persistence path used to publish a refreshed catalog),
+an Artist summary query, and the first 64-row Artist page. It also records the
+database and WAL file sizes plus SQLite page-count, page-size, and freelist
+metrics.
+
+Benchmark timings are diagnostic log output under the
+`FlowerySQLiteBench` tag, not CI pass/fail thresholds. Emulator storage,
+Android version, and host load make absolute timing thresholds unsuitable for
+a correctness CI job. The benchmark does assert row-count and summary-count
+consistency and that the indexed page query returns data. It measures SQLite
+catalog persistence and indexed reads; it does not claim to measure SAF tree
+enumeration, audio metadata extraction, physical-device latency, or power use.
+
+The current catalog write path already wraps full replacement in one SQLite
+transaction, so readers do not observe a partially replaced catalog. It still
+performs one `insertWithOnConflict` call per row and rebuilds the entire table
+for a scan or folder refresh. The benchmark provides a baseline before changing
+that write strategy. Do not introduce incremental upserts, chunk commits, or
+WAL tuning solely from emulator timing; any later optimization must preserve
+atomic publication, stable-key replacement, CUE/playlist identities, and
+recovery after a failed scan.
