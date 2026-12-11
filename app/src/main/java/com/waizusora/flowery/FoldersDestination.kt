@@ -400,11 +400,12 @@ internal fun FoldersDestination(
             pagedGroupTracks = emptyList()
             hasMoreGroupTracks = false
             pageError = null
-            if (browseCategory == LibraryBrowseCategory.SONGS || selectedVirtualGroup == null) return@LaunchedEffect
+            val groupName = selectedVirtualGroup
+            if (browseCategory == LibraryBrowseCategory.SONGS || groupName == null) return@LaunchedEffect
             groupPageLoading = true
             try {
                 val firstPage = withContext(Dispatchers.IO) {
-                    catalog.loadFolderCategoryPage(currentPath, browseCategory.name, selectedVirtualGroup, limit = LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
+                    catalog.loadFolderCategoryPage(currentPath, browseCategory.name, groupName, limit = LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
                 }
                 pagedGroupTracks = firstPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
                 hasMoreGroupTracks = firstPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
@@ -422,7 +423,7 @@ internal fun FoldersDestination(
                         groupPageLoading = true
                         try {
                             val nextPage = withContext(Dispatchers.IO) {
-                                catalog.loadFolderCategoryPage(currentPath, browseCategory.name, selectedVirtualGroup, cursor.title, cursor.uri.toString(), LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
+                                catalog.loadFolderCategoryPage(currentPath, browseCategory.name, groupName, cursor.title, cursor.uri.toString(), LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
                             }
                             val visiblePage = nextPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
                             if (visiblePage.isNotEmpty()) pagedGroupTracks = pagedGroupTracks + visiblePage
