@@ -69,7 +69,43 @@ class LibraryIndexStoreCategoryIntegrationTest {
         assertEquals(3, all.size)
         assertEquals(listOf("content://music/a", "content://music/b", "content://music/c"), all.map { it.uri.toString() })
         assertEquals(all, firstPage + secondPage)
-        assertEquals(3, store.loadFolderCategorySummaries("/music", "ARTISTS").single().trackCount)
+        val artistCounts = store.loadFolderCategorySummaries("/music", "ARTISTS")
+            .associate { it.name to it.trackCount }
+        assertEquals(mapOf("Band" to 3, "Unknown artist" to 1), artistCounts)
+    }
+
+
+    @Test
+    fun everyVirtualCategorySummaryPageAndPlaybackQueueShareTheSameEligibleTracks() {
+        for (category in listOf("ARTISTS", "ALBUMS", "GENRES")) {
+            val summaries = store.loadFolderCategorySummaries("/music", category)
+            assertEquals(4, summaries.sumOf { it.trackCount })
+
+            for (summary in summaries) {
+                val queue = store.loadFolderCategoryTracks("/music", category, summary.name)
+                val collected = mutableListOf<AudioTrackItem>()
+                var afterTitle: String? = null
+                var afterUri: String? = null
+                while (true) {
+                    val page = store.loadFolderCategoryPage(
+                        "/music",
+                        category,
+                        summary.name,
+                        afterTitle = afterTitle,
+                        afterUri = afterUri,
+                        limit = 2,
+                    )
+                    if (page.isEmpty()) break
+                    collected += page
+                    afterTitle = page.last().title
+                    afterUri = page.last().uri.toString()
+                }
+
+                assertEquals("$category / ${summary.name} summary count", summary.trackCount, queue.size)
+                assertEquals("$category / ${summary.name} paged rows", queue, collected)
+                assertTrue(queue.all { it.folder == "/music" && it.cuePlaylist == null && it.playlistName == null })
+            }
+        }
     }
 
     @Test
