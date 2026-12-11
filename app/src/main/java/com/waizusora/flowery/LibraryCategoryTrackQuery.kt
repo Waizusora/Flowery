@@ -16,6 +16,19 @@ internal object LibraryCategoryTrackQuery {
         else -> null
     }
 
+    fun summaries(table: String, category: String): Query? {
+        val expression = categoryExpression(category) ?: return null
+        val sql = """
+            SELECT ($expression) AS group_name, COUNT(*) AS track_count,
+                   MIN(COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')) AS artist_label
+            FROM $table
+            WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
+            GROUP BY group_name
+            ORDER BY group_name COLLATE NOCASE
+        """.trimIndent()
+        return Query(sql, arrayOf(""))
+    }
+
     fun page(
         table: String,
         folder: String,
