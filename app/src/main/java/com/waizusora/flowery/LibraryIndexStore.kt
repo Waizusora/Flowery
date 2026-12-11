@@ -111,16 +111,18 @@ internal class LibraryIndexStore(context: Context) {
 
     /** Keyset-paginated tracks belonging to one virtual category group. */
     fun loadFolderCategoryPage(folder: String, category: String, groupName: String, afterTitle: String? = null, afterUri: String? = null, limit: Int = DEFAULT_PAGE_SIZE): List<AudioTrackItem> {
-        val expression = categoryExpression(category) ?: return emptyList()
-        val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
-        val cursorClause = if (afterTitle != null && afterUri != null) "AND (title COLLATE NOCASE > ? OR (title COLLATE NOCASE = ? AND uri > ?))" else ""
-        val args = buildList {
-            add(folder); add(groupName)
-            if (afterTitle != null && afterUri != null) { add(afterTitle); add(afterTitle); add(afterUri) }
-            add(safeLimit.toString())
-        }.toTypedArray()
-        val sql = "SELECT * FROM $TABLE_TRACKS WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL AND ($expression) = ? $cursorClause ORDER BY title COLLATE NOCASE, uri LIMIT ?"
-        return helper.readableDatabase.rawQuery(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+        val query = LibraryCategoryTrackQuery.page(
+            table = TABLE_TRACKS,
+            folder = folder,
+            category = category,
+            groupName = groupName,
+            afterTitle = afterTitle,
+            afterUri = afterUri,
+            limit = limit,
+        ) ?: return emptyList()
+        return helper.readableDatabase.rawQuery(query.sql, query.args).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) }
+        }
     }
 
     /** Complete folder playback queue, loaded only when playback is requested. */
@@ -136,12 +138,8 @@ internal class LibraryIndexStore(context: Context) {
         return helper.readableDatabase.rawQuery(sql, arrayOf(folder, groupName)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
     }
 
-    private fun categoryExpression(category: String): String? = when (category) {
-        "ARTISTS" -> "COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
-        "ALBUMS" -> "COALESCE(NULLIF(album, ''), 'Unknown album') || ' — ' || COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
-        "GENRES" -> "COALESCE(NULLIF(genre, ''), 'Unknown genre')"
-        else -> null
-    }
+    private fun categoryExpression(category: String): String? =
+        LibraryCategoryTrackQuery.categoryExpression(category)
     /** Distinct indexed physical folder paths, preserving the current browser model. */
     fun folderPaths(): List<String> = helper.readableDatabase.rawQuery(
         """
