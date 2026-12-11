@@ -36,6 +36,7 @@ class LibraryIndexStoreCategoryIntegrationTest {
 
     @After
     fun tearDown() {
+        store.close()
         context.deleteDatabase(DATABASE_NAME)
     }
 
@@ -69,6 +70,66 @@ class LibraryIndexStoreCategoryIntegrationTest {
         assertEquals(listOf("content://music/a", "content://music/b", "content://music/c"), all.map { it.uri.toString() })
         assertEquals(all, firstPage + secondPage)
         assertEquals(3, store.loadFolderCategorySummaries("/music", "ARTISTS").single().trackCount)
+    }
+
+    @Test
+    fun paginationPreservesCaseInsensitiveTitleTiesAcrossEveryPage() {
+        store.save(
+            listOf(
+                track("content://music/z", "Alpha", artist = "Band"),
+                track("content://music/a", "alpha", artist = "Band"),
+                track("content://music/m", "ALPHA", artist = "Band"),
+                track("content://music/b", "Beta", artist = "Band"),
+                track("content://music/outside", "Alpha", folder = "/other", artist = "Band"),
+            )
+        )
+
+        val expected = store.loadFolderCategoryTracks("/music", "ARTISTS", "Band")
+        val collected = mutableListOf<AudioTrackItem>()
+        var afterTitle: String? = null
+        var afterUri: String? = null
+        while (true) {
+            val page = store.loadFolderCategoryPage(
+                "/music",
+                "ARTISTS",
+                "Band",
+                afterTitle = afterTitle,
+                afterUri = afterUri,
+                limit = 1,
+            )
+            if (page.isEmpty()) break
+            collected += page
+            afterTitle = page.last().title
+            afterUri = page.last().uri.toString()
+        }
+
+        assertEquals(4, expected.size)
+        assertEquals(expected, collected)
+        assertEquals(4, collected.map { it.uri }.distinct().size)
+    }
+
+    @Test
+    fun categorySummariesAndPagesUseAlbumArtistPrecedenceAndFolderIsolation() {
+        store.save(
+            listOf(
+                track("content://music/1", "One", artist = "Track Artist", albumArtist = "Album Artist", album = "Shared", genre = "Jazz"),
+                track("content://music/2", "Two", artist = "Track Artist", albumArtist = "Album Artist", album = "Shared", genre = "Jazz"),
+                track("content://other/3", "Three", folder = "/other", artist = "Album Artist", album = "Shared", genre = "Jazz"),
+            )
+        )
+
+        val artistSummary = store.loadFolderCategorySummaries("/music", "ARTISTS").single()
+        val albumSummary = store.loadFolderCategorySummaries("/music", "ALBUMS").single()
+        val genreSummary = store.loadFolderCategorySummaries("/music", "GENRES").single()
+
+        assertEquals("Album Artist", artistSummary.name)
+        assertEquals(2, artistSummary.trackCount)
+        assertEquals("Shared — Album Artist", albumSummary.name)
+        assertEquals(2, albumSummary.trackCount)
+        assertEquals("Jazz", genreSummary.name)
+        assertEquals(2, genreSummary.trackCount)
+        assertEquals(2, store.loadFolderCategoryPage("/music", "ARTISTS", "Album Artist").size)
+        assertTrue(store.loadFolderCategoryPage("/music", "ARTISTS", "Track Artist").isEmpty())
     }
 
     private fun track(
