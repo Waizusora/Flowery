@@ -121,6 +121,8 @@ class LibraryIndexStoreBenchmarkTest {
                     "totalFileBytes=$totalBytes pageCount=$pages pageSize=$pageSize freePages=$freePages",
             )
         }
+        val reportLines = context.openFileInput(REPORT_NAME).bufferedReader().use { it.readLines() }
+        assertEquals(CATALOG_SIZES.size + 1, reportLines.size)
     }
 
     private fun pragmaLong(name: String): Long =
