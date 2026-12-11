@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -314,6 +315,10 @@ internal fun FoldersDestination(
         var pageError by remember(currentPath) { mutableStateOf<String?>(null) }
         var virtualGroups by remember(currentPath) { mutableStateOf<List<LibraryCategorySummary>>(emptyList()) }
         var groupLoading by remember(currentPath) { mutableStateOf(false) }
+        var pagedGroupTracks by remember(currentPath) { mutableStateOf<List<AudioTrackItem>>(emptyList()) }
+        var hasMoreGroupTracks by remember(currentPath) { mutableStateOf(false) }
+        var groupPageLoading by remember(currentPath) { mutableStateOf(false) }
+        val playbackScope = rememberCoroutineScope()
         val folderListState = rememberLazyListState()
 
         LaunchedEffect(currentPath, allFolderTracks) {
@@ -391,26 +396,55 @@ internal fun FoldersDestination(
                 groupLoading = false
             }
         }
-        val selectedGroupTracks = remember(allFolderTracks, selectedVirtualGroup, browseCategory) {
-            val key = selectedVirtualGroup
-            if (key == null) emptyList() else allFolderTracks.filter { track ->
-                val artist = track.albumArtist.ifBlank { track.artist }.ifBlank { "Unknown artist" }
-                when (browseCategory) {
-                    LibraryBrowseCategory.ARTISTS -> artist == key
-                    LibraryBrowseCategory.ALBUMS -> "${track.album.ifBlank { "Unknown album" }} — $artist" == key
-                    LibraryBrowseCategory.GENRES -> track.genre.ifBlank { "Unknown genre" } == key
-                    LibraryBrowseCategory.SONGS -> false
+        LaunchedEffect(currentPath, browseCategory, selectedVirtualGroup) {
+            pagedGroupTracks = emptyList()
+            hasMoreGroupTracks = false
+            if (browseCategory == LibraryBrowseCategory.SONGS || selectedVirtualGroup == null) return@LaunchedEffect
+            groupPageLoading = true
+            try {
+                val firstPage = withContext(Dispatchers.IO) {
+                    catalog.loadFolderCategoryPage(currentPath, browseCategory.name, selectedVirtualGroup, limit = LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
                 }
+                pagedGroupTracks = firstPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
+                hasMoreGroupTracks = firstPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pageError = error.message ?: "Unable to load category tracks."
+            } finally {
+                groupPageLoading = false
             }
+            snapshotFlow { folderListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .distinctUntilChanged().collect { lastVisibleIndex ->
+                    if (hasMoreGroupTracks && !groupPageLoading && lastVisibleIndex >= (pagedGroupTracks.size - 6).coerceAtLeast(0)) {
+                        val cursor = pagedGroupTracks.lastOrNull() ?: return@collect
+                        groupPageLoading = true
+                        try {
+                            val nextPage = withContext(Dispatchers.IO) {
+                                catalog.loadFolderCategoryPage(currentPath, browseCategory.name, selectedVirtualGroup, cursor.title, cursor.uri.toString(), LibraryIndexStore.DEFAULT_PAGE_SIZE + 1)
+                            }
+                            val visiblePage = nextPage.take(LibraryIndexStore.DEFAULT_PAGE_SIZE)
+                            if (visiblePage.isNotEmpty()) pagedGroupTracks = pagedGroupTracks + visiblePage
+                            hasMoreGroupTracks = nextPage.size > LibraryIndexStore.DEFAULT_PAGE_SIZE
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            pageError = error.message ?: "Unable to load more category tracks."
+                            hasMoreGroupTracks = false
+                        } finally {
+                            groupPageLoading = false
+                        }
+                    }
+                }
         }
         val visibleTracks = when {
             browseCategory == LibraryBrowseCategory.SONGS -> pagedSongs
-            selectedVirtualGroup != null -> selectedGroupTracks
+            selectedVirtualGroup != null -> pagedGroupTracks
             else -> emptyList()
         }
         val visibleCountLabel = when {
             browseCategory == LibraryBrowseCategory.SONGS -> "${allFolderTracks.size} songs"
-            selectedVirtualGroup != null -> "${selectedGroupTracks.size} songs"
+            selectedVirtualGroup != null -> "${pagedGroupTracks.size}${if (hasMoreGroupTracks) "+" else ""} songs loaded"
             else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
         }
 
@@ -519,7 +553,8 @@ internal fun FoldersDestination(
             } else {
                 items(visibleTracks, key = { "track:${LibraryIndexStore.stableKey(it)}" }) { track ->
                     val displayArtist = track.artist.ifBlank { "Unknown artist" }
-                    val queue = if (browseCategory == LibraryBrowseCategory.SONGS) allFolderTracks else selectedGroupTracks
+                    val queueCategory = browseCategory.name
+                    val queueGroup = selectedVirtualGroup
                     TrackTextRow(
                         title = track.title,
                         subtitle = displayArtist,
@@ -529,7 +564,15 @@ internal fun FoldersDestination(
                             it.uri == track.uri && it.cueStartMs == null && it.playlistName == null
                         } == true,
                         emphasizePlayingTitle = true,
-                        onClick = { onPlay(track, queue) }
+                        onClick = {
+                            playbackScope.launch {
+                                val queue = withContext(Dispatchers.IO) {
+                                    if (browseCategory == LibraryBrowseCategory.SONGS) catalog.loadFolderTracks(currentPath)
+                                    else catalog.loadFolderCategoryTracks(currentPath, queueCategory, queueGroup ?: return@withContext emptyList())
+                                }
+                                if (queue.isNotEmpty()) onPlay(track, queue)
+                            }
+                        }
                     )
                 }
             }
@@ -539,7 +582,7 @@ internal fun FoldersDestination(
                     Text(pageError.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
                 }
             }
-            if (browseCategory != LibraryBrowseCategory.SONGS && groupLoading) {
+            if (browseCategory != LibraryBrowseCategory.SONGS && (groupLoading || groupPageLoading)) {
                 item(key = "category-loading") {
                     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
