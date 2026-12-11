@@ -159,7 +159,7 @@ jobs:
           done
 
       - name: Run Android JVM unit tests, build APKs, and run lint
-        run: gradle --no-daemon --warning-mode all testDebugUnitTest assembleDebug assembleRelease lintDebug
+        run: gradle --no-daemon --warning-mode all testDebugUnitTest compileDebugAndroidTestKotlin assembleDebug assembleRelease lintDebug
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
