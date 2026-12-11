@@ -109,6 +109,39 @@ internal class LibraryIndexStore(context: Context) {
         }
     }
 
+    /** Keyset-paginated tracks belonging to one virtual category group. */
+    fun loadFolderCategoryPage(folder: String, category: String, groupName: String, afterTitle: String? = null, afterUri: String? = null, limit: Int = DEFAULT_PAGE_SIZE): List<AudioTrackItem> {
+        val expression = categoryExpression(category) ?: return emptyList()
+        val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val cursorClause = if (afterTitle != null && afterUri != null) "AND (title COLLATE NOCASE > ? OR (title COLLATE NOCASE = ? AND uri > ?))" else ""
+        val args = buildList {
+            add(folder); add(groupName)
+            if (afterTitle != null && afterUri != null) { add(afterTitle); add(afterTitle); add(afterUri) }
+            add(safeLimit.toString())
+        }.toTypedArray()
+        val sql = "SELECT * FROM $TABLE_TRACKS WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL AND ($expression) = ? $cursorClause ORDER BY title COLLATE NOCASE, uri LIMIT ?"
+        return helper.readableDatabase.rawQuery(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+    }
+
+    /** Complete folder playback queue, loaded only when playback is requested. */
+    fun loadFolderTracks(folder: String): List<AudioTrackItem> = helper.readableDatabase.rawQuery(
+        "SELECT * FROM $TABLE_TRACKS WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL ORDER BY title COLLATE NOCASE, uri",
+        arrayOf(folder)
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+
+    /** Complete virtual-category playback queue, loaded only on user playback. */
+    fun loadFolderCategoryTracks(folder: String, category: String, groupName: String): List<AudioTrackItem> {
+        val expression = categoryExpression(category) ?: return emptyList()
+        val sql = "SELECT * FROM $TABLE_TRACKS WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL AND ($expression) = ? ORDER BY title COLLATE NOCASE, uri"
+        return helper.readableDatabase.rawQuery(sql, arrayOf(folder, groupName)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+    }
+
+    private fun categoryExpression(category: String): String? = when (category) {
+        "ARTISTS" -> "COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
+        "ALBUMS" -> "COALESCE(NULLIF(album, ''), 'Unknown album') || ' — ' || COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist')"
+        "GENRES" -> "COALESCE(NULLIF(genre, ''), 'Unknown genre')"
+        else -> null
+    }
     /** Distinct indexed physical folder paths, preserving the current browser model. */
     fun folderPaths(): List<String> = helper.readableDatabase.rawQuery(
         """
