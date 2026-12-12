@@ -154,22 +154,19 @@ of whether the rate came from a discrete list or a continuous range.
 
 ## Feedback association scope
 
-- Asynchronous OUT with a protocol-valid explicit feedback endpoint is supported
-  for UAC1 and UAC2. On UAC2, a single IN feedback endpoint in the same alternate
-  is associated even when its endpoint number differs from the data OUT endpoint
-  (common on dual-path class-compliant DACs). Session status reports
-  `feedbackConfidence=locked` once samples are accepted.
-- Asynchronous OUT without an explicit feedback endpoint uses **implicit
-  feedback**: packets are scheduled at the negotiated nominal sample rate and
-  no device feedback clock is read. UAC1 requires `bSynchAddress = 0` with no
-  feedback endpoint; UAC2 requires no feedback endpoint in the alternate.
-  Status reports `usesImplicitFeedback=true` and
-  `feedbackConfidence=implicit_nominal`.
+- Asynchronous OUT with a protocol-valid explicit feedback endpoint is
+  supported for UAC1 and UAC2/UAC3. UAC1 requires the exact IN endpoint address
+  named by non-zero `bSynchAddress`. UAC2/UAC3 requires an IN feedback endpoint
+  with the same endpoint number and opposite direction in the same alternate.
+  Session status reports `feedbackConfidence=locked` once samples are accepted.
+- Asynchronous OUT without an explicit feedback endpoint is rejected. The
+  transport does not implement implicit-feedback association through a separate
+  IN data endpoint and must not substitute the negotiated nominal rate for a
+  missing device feedback clock.
 - Adaptive and synchronous OUT endpoints that correctly omit feedback remain
   eligible; they rely on the host service interval rather than feedback.
-- Asynchronous OUT that names a missing or invalid explicit feedback association
-  (for example a non-zero UAC1 `bSynchAddress` without that endpoint) is still
-  rejected.
+- Missing, mismatched, duplicated, or malformed explicit feedback associations
+  are rejected before the stream plan is exposed.
 
 ### Asynchronous feedback priming
 
