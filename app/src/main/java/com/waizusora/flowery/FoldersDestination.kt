@@ -79,10 +79,8 @@ internal fun FoldersDestination(
         }
     }
 
-    val libraryTracks = remember(tracks) {
-        tracks.filter { it.cuePlaylist == null && it.playlistName == null }
-    }
-    val folderTrackGroups = remember(libraryTracks) { libraryTracks.groupBy { it.folder } }
+    // Folder and category rows are queried from SQLite; do not build an in-memory
+    // copy/groupBy of the complete playable catalog in this destination.
     val cueTracks = remember(tracks) { tracks.filter { it.cuePlaylist != null } }
     val playlistTracks = remember(tracks) { tracks.filter { it.playlistName != null } }
     val cueEntries = remember(cueTracks) {
@@ -294,13 +292,7 @@ internal fun FoldersDestination(
         }
     } else {
         val currentPath = selectedFolder?.name.orEmpty()
-        // Keep the complete folder snapshot for playback queues and virtual
-        // category membership. The Songs viewport itself is loaded from SQLite
-        // in bounded keyset pages, so opening a large folder does not compose or
-        // query every row at once.
-        val allFolderTracks = remember(libraryTracks, currentPath) {
-            folderTrackGroups[currentPath].orEmpty()
-        }
+        var folderTrackCount by remember(currentPath) { mutableIntStateOf(0) }
         val displayName = currentPath.substringAfterLast('/').ifBlank { currentPath }
         val parentPath = currentPath.substringBeforeLast('/', missingDelimiterValue = "")
             .ifBlank { "FLOWERY LIBRARY" }
@@ -321,12 +313,15 @@ internal fun FoldersDestination(
         val playbackScope = rememberCoroutineScope()
         val folderListState = rememberLazyListState()
 
-        LaunchedEffect(currentPath, allFolderTracks) {
+        LaunchedEffect(currentPath, tracks) {
             pagedSongs = emptyList()
             hasMoreSongs = false
             pageLoading = true
             pageError = null
             try {
+                folderTrackCount = withContext(Dispatchers.IO) {
+                    catalog.countFolder(currentPath)
+                }
                 val firstPage = withContext(Dispatchers.IO) {
                     catalog.loadFolderPage(
                         folder = currentPath,
@@ -377,7 +372,7 @@ internal fun FoldersDestination(
             }
         }
 
-        LaunchedEffect(currentPath, browseCategory) {
+        LaunchedEffect(currentPath, browseCategory, tracks) {
             if (browseCategory == LibraryBrowseCategory.SONGS) {
                 virtualGroups = emptyList()
                 return@LaunchedEffect
@@ -445,7 +440,7 @@ internal fun FoldersDestination(
             else -> emptyList()
         }
         val visibleCountLabel = when {
-            browseCategory == LibraryBrowseCategory.SONGS -> "${allFolderTracks.size} songs"
+            browseCategory == LibraryBrowseCategory.SONGS -> "$folderTrackCount songs"
             selectedVirtualGroup != null -> "${virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size} songs"
             else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
         }
