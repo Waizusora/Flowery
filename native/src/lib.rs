@@ -49,7 +49,7 @@ use jni::JNIEnv;
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
-    mut env: JNIEnv, _class: JClass, metadata_json: JString,
+    mut env: JNIEnv, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
 ) -> jstring {
     let json = match env.get_string(&metadata_json) {
         Ok(value) => value.to_string_lossy().into_owned(),
@@ -58,13 +58,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
             return std::ptr::null_mut();
         }
     };
-    let result = match crate::dsd_uac2_metadata::validate_json(&json) {
-        Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version}),
+    let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let result = match crate::dsd_uac2_metadata::validate_json_against_descriptors(&json, &descriptors) {
+        Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version, "descriptor_validated": true}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
     };
     write_text_to_java(&mut env, &result.to_string())
 }
-
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudioSession(
