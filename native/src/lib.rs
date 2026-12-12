@@ -20,6 +20,7 @@ mod dsd_pipeline;
 mod dsd_usb_transport;
 #[allow(dead_code)]
 mod dsd_uac2_profiles;
+mod dsd_uac2_metadata;
 #[allow(dead_code)]
 mod dsd_file_reader;
 #[allow(dead_code)]
@@ -45,6 +46,24 @@ use base64::Engine;
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
+    mut env: JNIEnv, _class: JClass, metadata_json: JString,
+) -> jstring {
+    let json = match env.get_string(&metadata_json) {
+        Ok(value) => value.into(),
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let result = match crate::dsd_uac2_metadata::validate_json(&json) {
+        Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version}),
+        Err(error) => serde_json::json!({"ok": false, "error": error}),
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
 
 #[cfg(target_os = "android")]
 #[no_mangle]
