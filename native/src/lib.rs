@@ -52,7 +52,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
     mut env: JNIEnv, _class: JClass, metadata_json: JString,
 ) -> jstring {
     let json = match env.get_string(&metadata_json) {
-        Ok(value) => value.into(),
+        Ok(value) => value.to_string_lossy().into_owned(),
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
