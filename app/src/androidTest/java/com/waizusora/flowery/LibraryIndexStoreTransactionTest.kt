@@ -1,0 +1,127 @@
+package com.waizusora.flowery
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LibraryIndexStoreTransactionTest {
+    @Test
+    fun failedInsertRollsBackWholeCatalogAndNextSaveRecovers() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "flowery_music_catalog.db"
+        val databaseFile = context.getDatabasePath(databaseName)
+        context.deleteDatabase(databaseName)
+        databaseFile.parentFile?.mkdirs()
+
+        val preferences = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+
+        val originalTracks = listOf(
+            track("content://music/original", "Original track", "/original"),
+            track(
+                uri = "content://music/cue",
+                title = "CUE segment",
+                folder = "/original",
+            ).copy(cueStartMs = 12_000L, cueEndMs = 24_000L, cuePlaylist = "album.cue"),
+            track(
+                uri = "content://music/playlist",
+                title = "Playlist entry",
+                folder = "/original",
+            ).copy(playlistName = "favorites.m3u", playlistOrder = 3),
+        )
+        val replacementTracks = listOf(
+            track("content://music/recovered", "Recovered track", "/recovered"),
+        )
+        val failingTracks = listOf(
+            track("content://music/partial", "Would be partial", "/replacement"),
+            track("content://music/fail", "Forced failure", "/replacement"),
+        )
+
+        val store = LibraryIndexStore(context)
+        try {
+            store.save(originalTracks)
+            val sentinelScanTime = 1_234_567L
+            preferences.edit().putLong("last_scan_time", sentinelScanTime).commit()
+
+            SQLiteDatabase.openDatabase(
+                databaseFile.path,
+                null,
+                SQLiteDatabase.OPEN_READWRITE,
+            ).use { database ->
+                database.execSQL(
+                    """
+                    CREATE TRIGGER fail_catalog_insert
+                    BEFORE INSERT ON tracks
+                    WHEN NEW.uri = 'content://music/fail'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'forced catalog write failure');
+                    END
+                    """.trimIndent(),
+                )
+            }
+
+            var insertionFailed = false
+            try {
+                store.save(failingTracks)
+            } catch (_: SQLiteException) {
+                insertionFailed = true
+            }
+            assertTrue("A failed insert must abort save()", insertionFailed)
+
+            val afterFailure = store.load()
+            assertEquals(
+                originalTracks.map(LibraryIndexStore::stableKey).toSet(),
+                afterFailure.map(LibraryIndexStore::stableKey).toSet(),
+            )
+            assertEquals(
+                sentinelScanTime,
+                preferences.getLong("last_scan_time", -1L),
+            )
+
+            SQLiteDatabase.openDatabase(
+                databaseFile.path,
+                null,
+                SQLiteDatabase.OPEN_READWRITE,
+            ).use { database ->
+                database.execSQL("DROP TRIGGER fail_catalog_insert")
+            }
+
+            store.save(replacementTracks)
+            val afterRecovery = store.load()
+            assertEquals(
+                replacementTracks.map(LibraryIndexStore::stableKey).toSet(),
+                afterRecovery.map(LibraryIndexStore::stableKey).toSet(),
+            )
+            assertEquals(1, store.countFolder("/recovered"))
+            assertEquals(0, store.countFolder("/original"))
+            assertTrue(
+                "Successful recovery must update scan metadata",
+                preferences.getLong("last_scan_time", 0L) > sentinelScanTime,
+            )
+        } finally {
+            store.close()
+            context.deleteDatabase(databaseName)
+            preferences.edit().clear().commit()
+        }
+    }
+
+    private fun track(uri: String, title: String, folder: String) = AudioTrackItem(
+        uri = Uri.parse(uri),
+        title = title,
+        folder = folder,
+        mimeType = "audio/flac",
+        artist = "Test artist",
+        albumArtist = "Test album artist",
+        album = "Test album",
+        genre = "Test genre",
+        metadataVersion = 1,
+    )
+}
