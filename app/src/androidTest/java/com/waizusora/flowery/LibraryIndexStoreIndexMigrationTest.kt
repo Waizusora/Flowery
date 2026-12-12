@@ -195,6 +195,33 @@ class LibraryIndexStoreIndexMigrationTest {
             val genre = store.loadFolderCategorySummaries("/v1", "GENRES").single()
             assertEquals("Unknown genre", genre.name)
             assertEquals(1, genre.trackCount)
+
+            val database = SQLiteDatabase.openDatabase(
+                databaseFile.path,
+                null,
+                SQLiteDatabase.OPEN_READONLY,
+            )
+            val indexes = database.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tracks'",
+                null,
+            ).use { cursor ->
+                buildSet {
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            database.close()
+
+            listOf(
+                "idx_tracks_artist",
+                "idx_tracks_album",
+                "idx_tracks_genre_placeholder",
+                "idx_tracks_album_artist",
+                "idx_tracks_genre",
+            ).forEach { assertFalse("Legacy index remains after v1 migration: $it", it in indexes) }
+            assertTrue("Folder ordering index is missing", "idx_tracks_folder_title" in indexes)
+            assertTrue("Artist category index is missing", "idx_tracks_folder_category_artist_order" in indexes)
+            assertTrue("Album category index is missing", "idx_tracks_folder_category_album_order" in indexes)
+            assertTrue("Genre category index is missing", "idx_tracks_folder_category_genre_order" in indexes)
         } finally {
             store.close()
             context.deleteDatabase(DATABASE_NAME)
