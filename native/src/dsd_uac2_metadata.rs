@@ -116,7 +116,7 @@ pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], 
 }
 #[cfg(test)]
 mod tests {
-    use super::validate_json;
+    use super::{validate_json, validate_json_against_descriptors};
     fn valid() -> &'static str { r#"{"schema_version":1,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7]}"# }
     #[test] fn accepts_well_formed_metadata_contract() { assert!(validate_json(valid()).is_ok()); }
     #[test] fn rejects_unknown_fields_and_oversized_payloads() {
@@ -129,4 +129,49 @@ mod tests {
         assert!(validate_json(&valid().replace("\"endpoint_address\":1", "\"endpoint_address\":129")).is_err());
         assert!(validate_json(&valid().replace("[7]", "[7,7]")).is_err());
     }
+    fn matching_uac2_raw_descriptors() -> Vec<u8> {
+        vec![
+            9,4,0,0,0,1,1,0x20,0,
+            8,0x24,0x0A,7,0,3,0,0,
+            17,0x24,0x02,1,0x01,0x01,0,7,2,3,0,0,0,0,0,0,0,
+            9,4,1,1,1,1,2,0x20,0,
+            16,0x24,0x01,1,0,1,0,0,0,0x80,2,3,0,0,0,0,
+            6,0x24,0x02,1,4,32,
+            7,5,0x01,0x09,0x00,0x02,1,
+        ]
+    }
+
+    fn matching_metadata_json() -> String {
+        valid().replace("\\"alternate_setting\\":2", "\\"alternate_setting\\":1")
+    }
+
+    #[test]
+    fn accepts_metadata_only_when_raw_uac2_descriptor_tuple_matches() {
+        let result = validate_json_against_descriptors(
+            &matching_metadata_json(), &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
+        );
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn rejects_descriptor_endpoint_and_identity_mismatches() {
+        let metadata = matching_metadata_json();
+        let descriptors = matching_uac2_raw_descriptors();
+        assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x4321, 0x5678).is_err());
+        assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x1234, 0x8765).is_err());
+        let wrong_endpoint = metadata.replace("\\"endpoint_address\\":1", "\\"endpoint_address\\":2");
+        assert!(validate_json_against_descriptors(&wrong_endpoint, &descriptors, 0x1234, 0x5678).is_err());
+        let wrong_geometry = metadata.replace("\\"channels\\":2", "\\"channels\\":1");
+        assert!(validate_json_against_descriptors(&wrong_geometry, &descriptors, 0x1234, 0x5678).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_descriptor_snapshot_even_if_valid_prefix_exists() {
+        let mut descriptors = matching_uac2_raw_descriptors();
+        descriptors.extend_from_slice(&[9, 4, 1]);
+        assert!(validate_json_against_descriptors(
+            &matching_metadata_json(), &descriptors, 0x1234, 0x5678,
+        ).is_err());
+    }
+
 }
