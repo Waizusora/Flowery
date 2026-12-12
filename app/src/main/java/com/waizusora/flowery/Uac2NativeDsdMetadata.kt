@@ -69,9 +69,11 @@ internal data class Uac2NativeDsdMetadata(
 
 
     /** Cross-check the versioned payload at the native boundary before later stages use it. */
-    fun validateWithNative(descriptorSnapshot: ByteArray): Result<Unit> = try {
-        val response = JSONObject(NativeAudio.nativeValidateUac2NativeDsdMetadata(toJson(), descriptorSnapshot))
-        if (response.optBoolean("ok") && response.optInt("schema_version", -1) == SCHEMA_VERSION) {
+    fun validateWithNative(descriptorSnapshot: ByteArray, actualVendorId: Int, actualProductId: Int): Result<Unit> = try {
+        require(actualVendorId in 1..0xffff && actualProductId in 1..0xffff) { "Invalid connected USB VID/PID" }
+        require(vendorId == actualVendorId && productId == actualProductId) { "Metadata VID/PID does not match connected USB device" }
+        val response = JSONObject(NativeAudio.nativeValidateUac2NativeDsdMetadata(toJson(), descriptorSnapshot, actualVendorId, actualProductId))
+        if (response.optBoolean("ok") && response.optBoolean("descriptor_validated") && response.optInt("schema_version", -1) == SCHEMA_VERSION) {
             Result.success(Unit)
         } else {
             Result.failure(IllegalArgumentException(response.optString("error", "Native UAC2 metadata validation failed")))
