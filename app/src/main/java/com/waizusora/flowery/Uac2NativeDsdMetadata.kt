@@ -42,7 +42,7 @@ internal data class Uac2NativeDsdMetadata(
         require(subslotBytes % wordBytes == 0) { "Packing word does not fit the UAC2 subslot" }
         require(bitOrder == "MostSignificantBitFirst" || bitOrder == "LeastSignificantBitFirst") { "Invalid UAC2 bit order" }
         require(clockDivisor in 1..255 && dsdRate > 0 && transportRate > 0 && dsdRate % clockDivisor == 0 && dsdRate / clockDivisor == transportRate) { "Invalid UAC2 DSD clock ratio" }
-        require(clockSourceEntityId in 1..255 && clockSourceControls in 1..255 && clockSourceControls and 0x03 != 0) { "Invalid UAC2 Clock Source controls" }
+        require(clockSourceEntityId in 1..255 && clockSourceControls in 1..255 && (clockSourceControls and 0x03) in setOf(1, 3)) { "Invalid UAC2 Clock Source controls" }
         require(clockPathEntities.isNotEmpty() && clockPathEntities.size <= 16 && clockPathEntities.last() == clockSourceEntityId && clockPathEntities.all { it in 1..255 } && clockPathEntities.distinct().size == clockPathEntities.size) { "Invalid UAC2 clock entity path" }
         require(synchronizationType != 1 || feedbackEndpointAddress != null) { "Implicit feedback requires an associated endpoint" }
         return this
