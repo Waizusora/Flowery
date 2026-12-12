@@ -244,6 +244,60 @@ class LibraryIndexStoreCategoryIntegrationTest {
         })
     }
 
+    @Test
+    fun folderSummariesAndSongPagesMatchTheCompletePlaybackQueue() {
+        store.save(
+            listOf(
+                track("content://music/z", "Alpha"),
+                track("content://music/a", "alpha"),
+                track("content://music/m", "ALPHA"),
+                track("content://music/b", "Beta"),
+                track("content://music/c", "Gamma"),
+                track("content://other/1", "Outside", folder = "/other"),
+                track("content://music/cue", "Cue entry", cuePlaylist = "disc.cue"),
+                track("content://music/playlist", "Playlist entry", playlistName = "Favorites"),
+            )
+        )
+
+        val summaries = store.loadFolderSummaries().associate { it.path to it.trackCount }
+        assertEquals(mapOf("/music" to 5, "/other" to 1), summaries)
+        assertEquals(5, store.countFolder("/music"))
+
+        val expectedQueue = store.loadFolderTracks("/music")
+        val collected = mutableListOf<AudioTrackItem>()
+        var afterTitle: String? = null
+        var afterUri: String? = null
+        while (true) {
+            val page = store.loadFolderPage(
+                folder = "/music",
+                afterTitle = afterTitle,
+                afterUri = afterUri,
+                limit = 2,
+            )
+            if (page.isEmpty()) break
+            collected += page
+            afterTitle = page.last().title
+            afterUri = page.last().uri.toString()
+        }
+
+        assertEquals(5, expectedQueue.size)
+        assertEquals(expectedQueue, collected)
+        assertEquals(5, collected.map { it.uri }.distinct().size)
+
+        val pagePlan = store.explainQueryPlan(
+            """
+            SELECT * FROM tracks
+            WHERE folder = ? AND cue_playlist IS NULL AND playlist_name IS NULL
+            ORDER BY title COLLATE NOCASE, uri LIMIT ?
+            """.trimIndent(),
+            arrayOf("/music", "3"),
+        )
+        assertTrue("Songs page should use folder/title index; plan=$pagePlan",
+            pagePlan.any { it.contains("idx_tracks_folder_title") })
+        assertTrue("Songs page should not need a temporary sort; plan=$pagePlan",
+            pagePlan.none { it.contains("USE TEMP B-TREE FOR ORDER BY") })
+    }
+
     private fun track(
         uri: String,
         title: String,
