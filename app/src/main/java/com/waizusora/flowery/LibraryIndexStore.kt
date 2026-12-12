@@ -261,10 +261,6 @@ internal class LibraryIndexStore(context: Context) {
                 """.trimIndent()
             )
             db.execSQL("CREATE INDEX idx_tracks_folder_title ON $TABLE_TRACKS(folder, title COLLATE NOCASE, uri)")
-            db.execSQL("CREATE INDEX idx_tracks_artist ON $TABLE_TRACKS(artist COLLATE NOCASE)")
-            db.execSQL("CREATE INDEX idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
-            db.execSQL("CREATE INDEX idx_tracks_album ON $TABLE_TRACKS(album COLLATE NOCASE)")
-            db.execSQL("CREATE INDEX idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
             createCategoryIndexes(db)
         }
 
@@ -276,11 +272,18 @@ internal class LibraryIndexStore(context: Context) {
                 ensureColumn(db, "album_artist", "TEXT NOT NULL DEFAULT ''")
                 ensureColumn(db, "genre", "TEXT NOT NULL DEFAULT ''")
                 ensureColumn(db, "metadata_version", "INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_album_artist ON $TABLE_TRACKS(album_artist COLLATE NOCASE)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_genre ON $TABLE_TRACKS(genre COLLATE NOCASE)")
             }
             if (oldVersion < 3) {
                 createCategoryIndexes(db)
+            }
+            if (oldVersion < 4) {
+                // These single-column indexes do not serve the catalog's current
+                // folder/category query shapes. Their composite replacements are
+                // created above and retain the required ordering and filtering.
+                db.execSQL("DROP INDEX IF EXISTS idx_tracks_artist")
+                db.execSQL("DROP INDEX IF EXISTS idx_tracks_album_artist")
+                db.execSQL("DROP INDEX IF EXISTS idx_tracks_album")
+                db.execSQL("DROP INDEX IF EXISTS idx_tracks_genre")
             }
         }
 
@@ -350,7 +353,7 @@ internal class LibraryIndexStore(context: Context) {
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
         private const val TABLE_TRACKS = "tracks"
 
         fun stableKey(track: AudioTrackItem): String =
