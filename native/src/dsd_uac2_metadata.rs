@@ -45,7 +45,7 @@ impl Uac2NativeDsdMetadata {
         if usize::from(self.subslot_bytes) % word_bytes != 0 { return Err("UAC2 subslot size is incompatible with packing word size".into()); }
         if !matches!(self.bit_order.as_str(), "MostSignificantBitFirst" | "LeastSignificantBitFirst") { return Err("Unsupported UAC2 Native DSD bit-order identifier".into()); }
         if self.clock_divisor == 0 || self.dsd_rate == 0 || self.transport_rate == 0 || self.dsd_rate % u32::from(self.clock_divisor) != 0 || self.dsd_rate / u32::from(self.clock_divisor) != self.transport_rate { return Err("UAC2 DSD and transport rates do not match the declared clock divisor".into()); }
-        if self.clock_source_entity_id == 0 || self.clock_source_controls & 0x03 == 0 { return Err("UAC2 Clock Source frequency control is absent or has an invalid entity ID".into()); }
+        if self.clock_source_entity_id == 0 || !matches!(self.clock_source_controls & 0x03, 1 | 3) { return Err("UAC2 Clock Source frequency control is absent or has an invalid entity ID".into()); }
         if self.clock_path_entities.is_empty() || self.clock_path_entities.len() > 16 || self.clock_path_entities.last() != Some(&self.clock_source_entity_id) || self.clock_path_entities.iter().any(|id| *id == 0) { return Err("UAC2 clock path is empty, oversized, or does not terminate at its Clock Source".into()); }
         let mut unique = self.clock_path_entities.clone(); unique.sort_unstable(); unique.dedup();
         if unique.len() != self.clock_path_entities.len() { return Err("UAC2 clock path contains duplicate entity IDs".into()); }
@@ -72,13 +72,13 @@ mod tests {
     fn valid() -> &'static str { r#"{"schema_version":1,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7]}"# }
     #[test] fn accepts_well_formed_metadata_contract() { assert!(validate_json(valid()).is_ok()); }
     #[test] fn rejects_unknown_fields_and_oversized_payloads() {
-        let malformed = format!("{},\\\"unexpected\\\":true}}", valid().trim_end_matches('}'));
+        let malformed = format!("{},\"unexpected\":true}", valid().trim_end_matches('}'));
         assert!(validate_json(&malformed).is_err());
         assert!(validate_json(&" ".repeat(16 * 1024 + 1)).is_err());
     }
     #[test] fn rejects_rate_divisor_mismatch() { assert!(validate_json(&valid().replace("88200", "96000")).is_err()); }
     #[test] fn rejects_invalid_endpoint_and_clock_path() {
-        assert!(validate_json(&valid().replace("\\\"endpoint_address\\\":1", "\\\"endpoint_address\\\":129")).is_err());
+        assert!(validate_json(&valid().replace("\"endpoint_address\":1", "\"endpoint_address\":129")).is_err());
         assert!(validate_json(&valid().replace("[7]", "[7,7]")).is_err());
     }
 }
