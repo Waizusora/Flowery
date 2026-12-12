@@ -66,6 +66,48 @@ pub(crate) fn validate_json(json: &str) -> Result<Uac2NativeDsdMetadata, String>
     metadata.validate()
 }
 
+/// Validate metadata against the exact raw USB configuration descriptor snapshot.
+/// This is structural validation only; it does not authorize a production profile.
+pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8]) -> Result<Uac2NativeDsdMetadata, String> {
+    if descriptors.len() < 9 || descriptors.len() > 65_535 {
+        return Err("USB descriptor snapshot must be between 9 and 65535 bytes".into());
+    }
+    let metadata = validate_json(json)?;
+    let parsed = crate::usb_audio::parse_configuration_descriptors(descriptors);
+    let format = parsed.formats.iter().find(|format| {
+        format.protocol == 0x20
+            && format.interface_number == metadata.streaming_interface_number
+            && format.alternate_setting == metadata.alternate_setting
+    }).ok_or_else(|| "No valid matching UAC2 playback alternate in descriptor snapshot".to_string())?;
+    if !format.raw_data || format.dsd_format || format.format_type != Some(1) {
+        return Err("Matched alternate is not UAC2 Type I RAW_DATA".into());
+    }
+    if format.endpoint_address != Some(metadata.endpoint_address)
+        || format.max_packet_size != Some(metadata.max_packet_size)
+        || format.interval != Some(metadata.interval)
+        || format.synchronization_type != Some(metadata.synchronization_type)
+        || format.feedback_endpoint_address != metadata.feedback_endpoint_address {
+        return Err("Metadata endpoint tuple does not match raw descriptors".into());
+    }
+    if format.channels != Some(metadata.channels)
+        || format.subslot_bytes != Some(metadata.subslot_bytes)
+        || format.bit_resolution != Some(metadata.bit_resolution) {
+        return Err("Metadata sample geometry does not match raw descriptors".into());
+    }
+    let clock = crate::usb_uac2::parse_playback_clock_info_for_interface(descriptors, Some(metadata.streaming_interface_number))?;
+    if clock.control_interface_number != metadata.control_interface_number {
+        return Err("Metadata control interface does not match raw descriptors".into());
+    }
+    let path_matches = clock.clock_paths.iter().any(|path| {
+        path.source_entity_id == metadata.clock_source_entity_id
+            && path.source_controls == metadata.clock_source_controls
+            && path.clock_entities == metadata.clock_path_entities
+    });
+    if !path_matches {
+        return Err("Metadata clock source/path does not match raw descriptors".into());
+    }
+    Ok(metadata)
+}
 #[cfg(test)]
 mod tests {
     use super::validate_json;
