@@ -284,6 +284,9 @@ internal class LibraryIndexStore(context: Context) {
                 db.execSQL("DROP INDEX IF EXISTS idx_tracks_album_artist")
                 db.execSQL("DROP INDEX IF EXISTS idx_tracks_album")
                 db.execSQL("DROP INDEX IF EXISTS idx_tracks_genre")
+                // The initial v1 schema used this placeholder instead of a
+                // real genre index. It is not part of any current query path.
+                db.execSQL("DROP INDEX IF EXISTS idx_tracks_genre_placeholder")
             }
         }
 
