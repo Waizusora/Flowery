@@ -1367,7 +1367,7 @@ mod tests {
             9, 4, 1, 1, 1, 1, 2, 0x20, 0, // interface 1 alt 1, 1 endpoint
             16, 0x24, 0x01, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, // AS_GENERAL PCM
             6, 0x24, 0x02, 1, 3, 24, // Type I 24-bit in 3-byte subslot
-            7, 5, 0x01, 0x05, 0x00, 0x04, 1, // isoc OUT async, wMaxPacketSize=1024
+            7, 5, 0x01, 0x09, 0x00, 0x04, 1, // isoc OUT adaptive, wMaxPacketSize=1024
             6, 0x30, 0x02, 0x00, 0x00, 0x0c, // companion: 3 packets/burst, 3072 bytes/interval
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
@@ -1452,8 +1452,8 @@ mod tests {
         as_general[18] = 3; // subslot
         as_general[19] = 24; // bit resolution
         descriptors.extend_from_slice(&as_general);
-        // Isochronous async OUT endpoint.
-        descriptors.extend_from_slice(&[7, 5, 0x01, 0x05, 0x00, 0x04, 1]);
+        // Adaptive isochronous OUT endpoint; this fixture tests format parsing only.
+        descriptors.extend_from_slice(&[7, 5, 0x01, 0x09, 0x00, 0x04, 1]);
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.uac_version, Some("UAC3"), "{:?}", parsed.warnings);
         assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
@@ -1600,7 +1600,7 @@ mod tests {
             9, 4, 1, 1, 1, 1, 2, 0x20, 0,
             16, 0x24, 1, 1, 0, 1, 0, 0, 0, 0x80, 2, 3, 0, 0, 0, 0,
             6, 0x24, 2, 1, 4, 32,
-            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 5, 0x01, 0x09, 0x00, 0x02, 1,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.formats.len(), 1);
@@ -1615,7 +1615,7 @@ mod tests {
             9, 4, 1, 1, 1, 1, 2, 0x30, 0,
             23, 0x24, 1, 1, 0, 0, 0, 0, 1, 0,
             0x20, 0, 0, 0, 0, 0, 0, 0, 8, 64, 0, 0, 0,
-            7, 5, 0x01, 0x05, 0x00, 0x02, 1,
+            7, 5, 0x01, 0x09, 0x00, 0x02, 1,
             7, 0, 0x24, 0x47, 1, 0, 2,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
