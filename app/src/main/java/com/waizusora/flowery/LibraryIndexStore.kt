@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import org.json.JSONArray
@@ -56,7 +57,15 @@ internal class LibraryIndexStore(context: Context) {
         try {
             database.delete(TABLE_TRACKS, null, null)
             tracks.forEach { track ->
-                database.insertWithOnConflict(TABLE_TRACKS, null, track.toContentValues(), SQLiteDatabase.CONFLICT_REPLACE)
+                val rowId = database.insertWithOnConflict(
+                    TABLE_TRACKS,
+                    null,
+                    track.toContentValues(),
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                if (rowId == -1L) {
+                    throw SQLiteException("Failed to persist catalog track: ${track.uri}")
+                }
             }
             database.setTransactionSuccessful()
         } finally {
