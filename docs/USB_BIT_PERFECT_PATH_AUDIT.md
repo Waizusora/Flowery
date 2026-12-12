@@ -311,7 +311,7 @@ fakes, JNI contract checks, and Android debug / release builds.
 This snapshot is software-CI evidence only. Stage 35 is not a hardware
 certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
 payload comparison, negotiated-clock observation, and Android host-controller
-stress testing remain outstanding. Implicit feedback is supported on Full- and High-Speed asynchronous alternates.
+stress testing remain outstanding. Implicit feedback is not implemented; asynchronous OUT alternates without a valid explicit feedback association are rejected.
 SuperSpeed uses the dedicated SuperSpeed schedule and companion interval budget when present.
 
 
