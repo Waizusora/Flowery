@@ -50,6 +50,7 @@ use jni::JNIEnv;
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
     mut env: JNIEnv, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
+    actual_vendor_id: jint, actual_product_id: jint,
 ) -> jstring {
     let json = match env.get_string(&metadata_json) {
         Ok(value) => value.to_string_lossy().into_owned(),
@@ -65,10 +66,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
             return std::ptr::null_mut();
         }
     };
-    let result = match crate::dsd_uac2_metadata::validate_json_against_descriptors(&json, &descriptors) {
+    let result = if !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+        || !(1..=u16::MAX as jint).contains(&actual_product_id) {
+        serde_json::json!({"ok": false, "error": "Invalid connected USB VID/PID"})
+    } else { match crate::dsd_uac2_metadata::validate_json_against_descriptors(
+        &json, &descriptors, actual_vendor_id as u16, actual_product_id as u16,
+    ) {
         Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version, "descriptor_validated": true}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
-    };
+    }};
     write_text_to_java(&mut env, &result.to_string())
 }
 #[cfg(target_os = "android")]
