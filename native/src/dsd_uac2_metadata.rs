@@ -142,7 +142,7 @@ mod tests {
     }
 
     fn matching_metadata_json() -> String {
-        valid().replace("\\"alternate_setting\\":2", "\\"alternate_setting\\":1")
+        valid().replace("\"alternate_setting\":2", "\"alternate_setting\":1")
     }
 
     #[test]
@@ -159,9 +159,9 @@ mod tests {
         let descriptors = matching_uac2_raw_descriptors();
         assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x4321, 0x5678).is_err());
         assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x1234, 0x8765).is_err());
-        let wrong_endpoint = metadata.replace("\\"endpoint_address\\":1", "\\"endpoint_address\\":2");
+        let wrong_endpoint = metadata.replace("\"endpoint_address\":1", "\"endpoint_address\":2");
         assert!(validate_json_against_descriptors(&wrong_endpoint, &descriptors, 0x1234, 0x5678).is_err());
-        let wrong_geometry = metadata.replace("\\"channels\\":2", "\\"channels\\":1");
+        let wrong_geometry = metadata.replace("\"channels\":2", "\"channels\":1");
         assert!(validate_json_against_descriptors(&wrong_geometry, &descriptors, 0x1234, 0x5678).is_err());
     }
 
