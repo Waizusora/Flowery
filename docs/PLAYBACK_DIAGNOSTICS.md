@@ -113,11 +113,12 @@ When USB Direct is active, Info Audio and `usbPlaybackStatusJson()` expose a str
 
 These fields describe Flowery-side negotiation and feedback observation. They do not certify DAC analog output or host-controller timing.
 
-### Implicit feedback
+### Unsupported implicit feedback
 
-When the USB plan sets `uses_implicit_feedback`, Info Audio reports
-`feedbackConfidence=implicit_nominal` and does not open a feedback endpoint.
-Isochronous scheduling uses the negotiated nominal sample rate.
+Asynchronous OUT alternates without a protocol-valid explicit feedback
+association are rejected during descriptor planning. The transport does not
+open a stream or report nominal-rate feedback confidence for such an alternate.
+A separate implicit-feedback IN data endpoint association is not implemented.
 
 
 ### USB compatibility rejection diagnostics
