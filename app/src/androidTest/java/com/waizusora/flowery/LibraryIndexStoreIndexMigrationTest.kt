@@ -141,6 +141,179 @@ class LibraryIndexStoreIndexMigrationTest {
         }
     }
 
+
+    @Test
+    fun versionOneCatalogAddsMetadataColumnsAndPreservesTracks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseFile = context.getDatabasePath(DATABASE_NAME)
+        context.deleteDatabase(DATABASE_NAME)
+        databaseFile.parentFile?.mkdirs()
+
+        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
+            database.execSQL(
+                """
+                CREATE TABLE tracks (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent(),
+            )
+            database.execSQL("CREATE INDEX idx_tracks_folder_title ON tracks(folder, title COLLATE NOCASE, uri)")
+            database.execSQL("CREATE INDEX idx_tracks_artist ON tracks(artist COLLATE NOCASE)")
+            database.execSQL("CREATE INDEX idx_tracks_album ON tracks(album COLLATE NOCASE)")
+            database.execSQL("CREATE INDEX idx_tracks_genre_placeholder ON tracks(artist, album)")
+            database.execSQL(
+                """
+                INSERT INTO tracks (stable_key, uri, title, artist, album, folder)
+                VALUES ('v1-key', 'content://music/v1', 'Version One', 'V1 Artist', 'V1 Album', '/v1')
+                """.trimIndent(),
+            )
+            database.execSQL("PRAGMA user_version = 1")
+        }
+
+        val store = LibraryIndexStore(context)
+        try {
+            assertEquals(1, store.countFolder("/v1"))
+            val artist = store.loadFolderCategorySummaries("/v1", "ARTISTS").single()
+            assertEquals("V1 Artist", artist.name)
+            assertEquals(1, artist.trackCount)
+            val genre = store.loadFolderCategorySummaries("/v1", "GENRES").single()
+            assertEquals("Unknown genre", genre.name)
+            assertEquals(1, genre.trackCount)
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
+    @Test
+    fun versionTwoCatalogRetainsMetadataAndTracksDuringUpgrade() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseFile = context.getDatabasePath(DATABASE_NAME)
+        context.deleteDatabase(DATABASE_NAME)
+        databaseFile.parentFile?.mkdirs()
+
+        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
+            database.execSQL(
+                """
+                CREATE TABLE tracks (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album_artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    genre TEXT NOT NULL,
+                    metadata_version INTEGER NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent(),
+            )
+            database.execSQL("CREATE INDEX idx_tracks_folder_title ON tracks(folder, title COLLATE NOCASE, uri)")
+            database.execSQL("CREATE INDEX idx_tracks_artist ON tracks(artist COLLATE NOCASE)")
+            database.execSQL("CREATE INDEX idx_tracks_album_artist ON tracks(album_artist COLLATE NOCASE)")
+            database.execSQL("CREATE INDEX idx_tracks_album ON tracks(album COLLATE NOCASE)")
+            database.execSQL("CREATE INDEX idx_tracks_genre ON tracks(genre COLLATE NOCASE)")
+            database.execSQL(
+                """
+                INSERT INTO tracks (
+                    stable_key, uri, title, artist, album_artist, album, genre, metadata_version, folder
+                ) VALUES (
+                    'v2-key', 'content://music/v2', 'Version Two', 'Track Artist',
+                    'Album Artist', 'V2 Album', 'Jazz', 7, '/v2'
+                )
+                """.trimIndent(),
+            )
+            database.execSQL("PRAGMA user_version = 2")
+        }
+
+        val store = LibraryIndexStore(context)
+        try {
+            assertEquals(1, store.countFolder("/v2"))
+            val artist = store.loadFolderCategorySummaries("/v2", "ARTISTS").single()
+            assertEquals("Album Artist", artist.name)
+            assertEquals(1, artist.trackCount)
+            val genre = store.loadFolderCategorySummaries("/v2", "GENRES").single()
+            assertEquals("Jazz", genre.name)
+            assertEquals(1, genre.trackCount)
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
+    @Test
+    fun emptyVersionOneCatalogUpgradesWithoutCreatingPhantomRows() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseFile = context.getDatabasePath(DATABASE_NAME)
+        context.deleteDatabase(DATABASE_NAME)
+        databaseFile.parentFile?.mkdirs()
+
+        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
+            database.execSQL(
+                """
+                CREATE TABLE tracks (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent(),
+            )
+            database.execSQL("PRAGMA user_version = 1")
+        }
+
+        val store = LibraryIndexStore(context)
+        try {
+            assertEquals(0, store.countFolder("/empty"))
+            assertTrue(store.loadFolderCategorySummaries("/empty", "ARTISTS").isEmpty())
+            assertTrue(store.loadFolderCategorySummaries("/empty", "ALBUMS").isEmpty())
+            assertTrue(store.loadFolderCategorySummaries("/empty", "GENRES").isEmpty())
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
     private companion object {
         const val DATABASE_NAME = "flowery_music_catalog.db"
     }
