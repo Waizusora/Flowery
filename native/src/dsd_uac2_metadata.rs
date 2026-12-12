@@ -68,12 +68,18 @@ pub(crate) fn validate_json(json: &str) -> Result<Uac2NativeDsdMetadata, String>
 
 /// Validate metadata against the exact raw USB configuration descriptor snapshot.
 /// This is structural validation only; it does not authorize a production profile.
-pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8]) -> Result<Uac2NativeDsdMetadata, String> {
+pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], actual_vendor_id: u16, actual_product_id: u16) -> Result<Uac2NativeDsdMetadata, String> {
     if descriptors.len() < 9 || descriptors.len() > 65_535 {
         return Err("USB descriptor snapshot must be between 9 and 65535 bytes".into());
     }
     let metadata = validate_json(json)?;
+    if metadata.vendor_id != actual_vendor_id || metadata.product_id != actual_product_id {
+        return Err("UAC2 metadata VID/PID does not match the connected USB device identity".into());
+    }
     let parsed = crate::usb_audio::parse_configuration_descriptors(descriptors);
+    if !parsed.warnings.is_empty() {
+        return Err(format!("USB descriptor snapshot contains parser warnings: {}", parsed.warnings.join("; ")));
+    }
     let format = parsed.formats.iter().find(|format| {
         format.protocol == 0x20
             && format.interface_number == metadata.streaming_interface_number
