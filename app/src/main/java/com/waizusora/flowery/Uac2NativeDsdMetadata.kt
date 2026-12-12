@@ -69,8 +69,8 @@ internal data class Uac2NativeDsdMetadata(
 
 
     /** Cross-check the versioned payload at the native boundary before later stages use it. */
-    fun validateWithNative(): Result<Unit> = try {
-        val response = JSONObject(NativeAudio.nativeValidateUac2NativeDsdMetadata(toJson()))
+    fun validateWithNative(descriptorSnapshot: ByteArray): Result<Unit> = try {
+        val response = JSONObject(NativeAudio.nativeValidateUac2NativeDsdMetadata(toJson(), descriptorSnapshot))
         if (response.optBoolean("ok") && response.optInt("schema_version", -1) == SCHEMA_VERSION) {
             Result.success(Unit)
         } else {
