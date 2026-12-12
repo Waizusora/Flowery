@@ -26,9 +26,11 @@ paths, ordering, counts, and selection behavior. Its folder and track rows use
 Compose `LazyColumn`, and the screen does not nest inside the app-wide vertical
 scroll container. Opening a physical folder loads Songs from SQLite in
 keyset-paginated batches of 50 rows (with one look-ahead row to detect another
-page); it does not ask SAF to enumerate the folder again. The playback queue
-continues to use the complete folder snapshot, not only the currently visible
-page, so reaching the end of a screen page does not truncate playback.
+page); it does not ask SAF to enumerate the folder again. Folder totals are
+read with a SQLite count query; the browser does not create an additional
+in-memory grouping of every playable track when a folder is opened. The complete
+folder playback queue is queried from SQLite only when playback is requested,
+so reaching the end of a screen page does not truncate playback.
 
 Within a selected physical folder, Library exposes virtual Songs, Artists,
 Albums, and Genres views. Artist grouping prefers album artist and falls back
