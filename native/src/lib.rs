@@ -20,6 +20,8 @@ mod dsd_pipeline;
 mod dsd_usb_transport;
 #[allow(dead_code)]
 mod dsd_uac2_profiles;
+#[allow(dead_code)]
+mod dsd_uac2_profile_manifest;
 mod dsd_uac2_metadata;
 #[allow(dead_code)]
 mod dsd_file_reader;
