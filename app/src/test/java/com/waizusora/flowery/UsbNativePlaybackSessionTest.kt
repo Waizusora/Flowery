@@ -7,6 +7,25 @@ import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
     @Test
+    fun permitsAutomaticPcmFallbackOnlyAfterRecoverableNativeDsdFailure() {
+        assertTrue(isSafeToFallbackToPcm(
+            true, 6, IllegalStateException("UAC2 GET_RANGE did not advertise the requested rate")
+        ))
+        assertTrue(isSafeToFallbackToPcm(
+            true, 4, IllegalStateException("Native UAC3 stream failed to start")
+        ))
+        assertFalse(isSafeToFallbackToPcm(
+            true, 6, IllegalStateException("FATAL: unable to restore UAC2 clock state")
+        ))
+        assertFalse(isSafeToFallbackToPcm(
+            false, 6, IllegalStateException("Native DSD start failed")
+        ))
+        assertFalse(isSafeToFallbackToPcm(
+            true, 5, IllegalStateException("DoP start failed")
+        ))
+    }
+
+    @Test
     fun rejectsStaleUsbDeviceAfterDetachAndReenumeration() {
         val original = UsbDeviceIdentity(
             deviceName = "/dev/bus/usb/001/004",
