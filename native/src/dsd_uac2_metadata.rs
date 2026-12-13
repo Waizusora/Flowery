@@ -285,7 +285,7 @@ mod tests {
         let selector = base
             .replace(r#""clock_path_entities":[7]"#, r#""clock_path_entities":[8,7]"#)
             .replace(
-                r#""clock_selector_steps":[] "#.trimEnd(),
+                "\"clock_selector_steps\":[]",
                 r#""clock_selector_steps":[{"entity_id":8,"controls":3,"input_sources":[7],"selected_pin":1}]"#,
             );
         assert!(validate_json_against_descriptors(
@@ -295,7 +295,7 @@ mod tests {
         let multiplier = base
             .replace(r#""clock_path_entities":[7]"#, r#""clock_path_entities":[8,7]"#)
             .replace(
-                r#""clock_multiplier_steps":[] "#.trimEnd(),
+                "\"clock_multiplier_steps\":[]",
                 r#""clock_multiplier_steps":[{"entity_id":8,"controls":5,"input_clock_id":7}]"#,
             );
         assert!(validate_json_against_descriptors(
