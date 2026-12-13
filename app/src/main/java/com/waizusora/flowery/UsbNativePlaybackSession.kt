@@ -1162,6 +1162,12 @@ internal class UsbNativePlaybackSession private constructor(
                     lastError = IllegalStateException("Native USB planner returned an incomplete playback plan")
                     continue
                 }
+                val expectedDataFormat = when (wireDataFormat) {
+                    1 -> "pcm"
+                    2 -> "pcm8"
+                    3 -> "ieee_float"
+                    else -> ""
+                }
                 if (selectedDsdMode != DsdUsbTransportMode.NativeDsd &&
                     !usbTransportPlanMatchesCompatibility(compatibilityJson, plan, expectedDataFormat)
                 ) {
@@ -1189,12 +1195,6 @@ internal class UsbNativePlaybackSession private constructor(
                 val subslot = plan.optInt("subslot_bytes", -1)
                 val bits = plan.optInt("bit_resolution", -1)
                 val planDataFormat = plan.optString("data_format", "")
-                val expectedDataFormat = when (wireDataFormat) {
-                    1 -> "pcm"
-                    2 -> "pcm8"
-                    3 -> "ieee_float"
-                    else -> ""
-                }
                 val feedbackEndpoint = plan.optInt("feedback_endpoint_address", 0)
                 val feedbackPacket = plan.optInt("feedback_max_packet_size", 0)
                 val feedbackInterval = plan.optInt("feedback_interval", 0)
