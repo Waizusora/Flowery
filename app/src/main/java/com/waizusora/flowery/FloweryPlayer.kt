@@ -255,7 +255,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         actualStartPositionMs,
                         applySafeStartupVolume = applySafeStartupVolume
                     )
-                    if (initialUsbStart.isFailure && directUsb.shouldFallbackToPcmOnStartFailure) {
+                    if (initialUsbStart.isFailure && directUsb.canFallbackToPcmOnStartFailure(initialUsbStart.exceptionOrNull())) {
                         val nativeDsdFailure = initialUsbStart.exceptionOrNull()
                         runCatching { directUsb.close() }
                         val resetPositionMs = NativeAudio.nativeSeekStreamDecoder(handle, actualStartPositionMs)
