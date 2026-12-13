@@ -501,4 +501,79 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn adaptive_usb_pipeline_matches_the_two_reference_dac_capabilities() {
+        use crate::pcm_format::{PcmFormat, UsbPcmOutputPipeline, UsbPcmSamples};
+
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let dac1 = [
+            format(44_100, 16, 2),
+            format(48_000, 16, 2),
+            format(44_100, 24, 3),
+            format(48_000, 24, 3),
+        ];
+        let dac2 = [format(48_000, 16, 2)];
+
+        let dac1_plan = plan_from_usb_formats(&dac1, Vec::new(), source);
+        assert!(dac1_plan.ok);
+        assert_eq!(dac1_plan.output_sample_rate, Some(48_000));
+        assert_eq!(dac1_plan.output_valid_bits, Some(24));
+        assert!(dac1_plan.requires_resampling);
+        assert!(!dac1_plan.requires_bit_depth_conversion);
+        assert_eq!(dac1_plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+
+        let dac2_plan = plan_from_usb_formats(&dac2, Vec::new(), source);
+        assert!(dac2_plan.ok);
+        assert_eq!(dac2_plan.output_sample_rate, Some(48_000));
+        assert_eq!(dac2_plan.output_valid_bits, Some(16));
+        assert!(dac2_plan.requires_resampling);
+        assert!(dac2_plan.requires_bit_depth_reduction);
+        assert_eq!(dac2_plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+
+        let source_samples = UsbPcmSamples::S24(
+            (0..4_096)
+                .flat_map(|frame| {
+                    let sample = if frame % 2 == 0 { 4_194_304 } else { -4_194_304 };
+                    [sample, -sample]
+                })
+                .collect(),
+        );
+
+        let render = |plan: &OutputCompatibilityPlan, seed: u64| {
+            let output_format = PcmFormat {
+                sample_rate: plan.output_sample_rate.unwrap(),
+                channels: u16::from(plan.output_channels.unwrap()),
+                valid_bits: plan.output_valid_bits.unwrap(),
+                subslot_bytes: plan.output_subslot_bytes.unwrap(),
+                little_endian: true,
+            };
+            let mut pipeline = UsbPcmOutputPipeline::new(
+                source.sample_rate,
+                source.valid_bits,
+                1,
+                output_format,
+                1,
+                seed,
+            )
+            .unwrap();
+            let mut bytes = pipeline.process(&source_samples).unwrap();
+            bytes.extend(pipeline.finish().unwrap());
+            bytes
+        };
+
+        let dac1_bytes = render(&dac1_plan, 0xD1);
+        let dac2_bytes = render(&dac2_plan, 0xD2);
+        let expected_output_frames = 2_048;
+        assert_eq!(dac1_bytes.len(), expected_output_frames * 2 * 3);
+        assert_eq!(dac2_bytes.len(), expected_output_frames * 2 * 2);
+        assert!(dac1_bytes.chunks_exact(6).count() == expected_output_frames);
+        assert!(dac2_bytes.chunks_exact(4).count() == expected_output_frames);
+    }
+
 }
