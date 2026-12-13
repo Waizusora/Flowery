@@ -127,6 +127,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     sample_rate: jint, channels: jint, valid_bits: jint, subslot_bytes: jint,
     data_format: jint, feedback_endpoint: jint, feedback_max_packet_size: jint,
     feedback_interval: jint, feedback_interval_mode: jint, initial_position_ms: jni::sys::jlong,
+    metadata_json: JString, descriptor_snapshot: JByteArray,
+    actual_vendor_id: jint, actual_product_id: jint,
 ) -> jint {
     if session <= 0 || decoder <= 0 || !(0..=255).contains(&endpoint)
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
@@ -139,6 +141,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 | (3, 32, 4)
                 | (4, 64, 8)
                 | (5, 24, 3 | 4)
+                | (6, 1..=64, 1..=8)
         )
         || !((feedback_endpoint == 0 && feedback_max_packet_size == 0 && feedback_interval == 0 && feedback_interval_mode == 0)
             || ((0x81..=0x8f).contains(&feedback_endpoint)
@@ -149,10 +152,77 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid native USB playback parameters");
         return -1;
     }
+
+    let uac2_profile = if data_format == 6 {
+        if metadata_json.is_null() || descriptor_snapshot.is_null()
+            || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+            || !(1..=u16::MAX as jint).contains(&actual_product_id)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "UAC2 Native DSD requires schema v2 metadata, a descriptor snapshot, and the connected VID/PID",
+            );
+            return -1;
+        }
+        let json = match env.get_string(&metadata_json) {
+            Ok(value) => value.to_string_lossy().into_owned(),
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        match crate::dsd_uac2_metadata::resolve_profile_for_transfer(
+            &json, &descriptors, actual_vendor_id as u16, actual_product_id as u16,
+        ) {
+            Ok((profile, metadata))
+                if metadata.endpoint_address == endpoint as u8
+                    && metadata.max_packet_size == raw_max_packet_size as u16
+                    && metadata.interval == interval as u8
+                    && metadata.transport_rate == sample_rate as u32
+                    && metadata.channels == channels as u8
+                    && metadata.bit_resolution == valid_bits as u8
+                    && metadata.subslot_bytes == subslot_bytes as u8
+                    && metadata.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8 =>
+            {
+                Some(profile)
+            }
+            Ok(_) => {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "UAC2 schema v2 metadata does not match the requested endpoint, sample geometry, or negotiated clock",
+                );
+                return -1;
+            }
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+                return -1;
+            }
+        }
+    } else {
+        if !metadata_json.is_null() || !descriptor_snapshot.is_null()
+            || actual_vendor_id != 0 || actual_product_id != 0
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "UAC2 metadata is only accepted for the profile-driven UAC2 Native DSD transport",
+            );
+            return -1;
+        }
+        None
+    };
+
     match crate::usb_stream::start(
         session, decoder, endpoint as u8, raw_max_packet_size as u16,
         interval as u8, sample_rate as u32,
         channels as u8, valid_bits as u8, subslot_bytes as u8, data_format as u8,
+        uac2_profile,
         feedback_endpoint as u8, feedback_max_packet_size as u16,
         feedback_interval as u8, feedback_interval_mode as u8, initial_position_ms as u64,
     ) {
