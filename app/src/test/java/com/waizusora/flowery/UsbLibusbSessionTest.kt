@@ -7,6 +7,47 @@ import org.junit.Test
 
 class UsbLibusbSessionTest {
     @Test
+    fun parsesUac2ClockFrequencyRangesAndChecksResolution() {
+        val payload = ByteArray(26)
+        payload[0] = 2
+        payload[1] = 0
+        fun putU32(offset: Int, value: Long) {
+            repeat(4) { index -> payload[offset + index] = (value ushr (index * 8)).toByte() }
+        }
+        putU32(2, 44_100); putU32(6, 48_000); putU32(10, 100)
+        putU32(14, 88_200); putU32(18, 96_000); putU32(22, 100)
+        val ranges = parseUac2ClockFrequencyRanges(payload, payload.size)
+        assertEquals(2, ranges?.size)
+        assertTrue(ranges!![0].supports(44_100))
+        assertTrue(ranges[0].supports(47_900))
+        assertFalse(ranges[0].supports(47_950))
+        assertTrue(ranges[1].supports(96_000))
+    }
+
+    @Test
+    fun rejectsMalformedOrTruncatedUac2ClockFrequencyRanges() {
+        val payload = ByteArray(26)
+        payload[0] = 2
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, 25))
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, 27))
+        payload[0] = 0
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, payload.size))
+        payload[0] = 1
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, payload.size))
+    }
+
+    @Test
+    fun selectsNearestClockRateOnAdvertisedResolutionGrid() {
+        val ranges = listOf(
+            Uac2ClockFrequencyRange(44_100, 48_000, 100),
+            Uac2ClockFrequencyRange(88_200, 96_000, 100)
+        )
+        assertEquals(48_000, selectNearestUac2ClockRate(ranges, 48_000))
+        assertEquals(47_900, selectNearestUac2ClockRate(ranges, 47_950))
+        assertEquals(96_000, selectNearestUac2ClockRate(ranges, 192_000))
+        assertEquals(null, selectNearestUac2ClockRate(ranges, 0))
+    }
+    @Test
     fun acceptsOnlyDefinedUac2ClockSelectorControlValues() {
         assertTrue(isValidUac2ClockSelectorControls(0x01))
         assertTrue(isValidUac2ClockSelectorControls(0x03))
