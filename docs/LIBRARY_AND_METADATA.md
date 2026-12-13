@@ -138,3 +138,10 @@ as the `flowery-sqlite-benchmark` workflow artifact at
 10k/50k/100k measurements available for review without relying on logcat
 capture. A missing or empty report fails the CI step rather than silently
 publishing a successful benchmark with no measurements.
+
+
+### Lyric-format golden fixtures and CI validation
+
+The enhanced LRC at `app/src/test/resources/lyrics/Idol.lrc` is copied from [Waizusora/log](https://github.com/Waizusora/log/blob/main/Idol.lrc) and is the authoritative golden source. It contains 87 timestamped lines and 597 word markers. Generated sidecars cover every supported sidecar extension: SRT, WebVTT, ASS, SSA, TTML, SAMI (`.sami` and its `.smi` alias), and plain text. Synchronized formats are checked against the LRC line timestamps and visible line text; plain text is checked for exact line content and intentionally has no timing. Enhanced per-word timestamps remain exclusive to LRC because the current normalized parsers for other sidecar formats expose line-level timing only.
+
+Run `python3 scripts/generate_lyrics_fixtures.py --check` to verify that generated fixtures have not drifted from the golden LRC. Android JVM tests parse every synchronized exported format and compare all lines against the expected LRC timeline. A Rust native unit test checks the source LRC itself, including all 597 word markers. Both checks run in the normal CI build.

@@ -71,6 +71,9 @@ jobs:
         working-directory: native
         run: cargo test --locked
 
+      - name: Verify generated lyric-format golden fixtures
+        run: python3 scripts/generate_lyrics_fixtures.py --check
+
       - name: Verify Kotlin and native JNI declarations
         run: python3 scripts/check_jni_contract.py
 
