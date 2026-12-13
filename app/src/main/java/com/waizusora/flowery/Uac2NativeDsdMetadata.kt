@@ -2,6 +2,14 @@ package com.waizusora.flowery
 
 import org.json.JSONObject
 
+internal data class Uac2DsdSelectorStep(
+    val entityId: Int, val controls: Int, val inputSources: List<Int>, val selectedPin: Int
+)
+
+internal data class Uac2DsdMultiplierStep(
+    val entityId: Int, val controls: Int, val inputClockId: Int
+)
+
 /**
  * Version 1 of the Kotlin -> JNI UAC2 Native DSD metadata contract.
  * This is descriptive metadata only: native descriptor/profile validation and
@@ -28,7 +36,9 @@ internal data class Uac2NativeDsdMetadata(
     val transportRate: Int,
     val clockSourceEntityId: Int,
     val clockSourceControls: Int,
-    val clockPathEntities: List<Int>
+    val clockPathEntities: List<Int>,
+    val clockSelectorSteps: List<Uac2DsdSelectorStep> = emptyList(),
+    val clockMultiplierSteps: List<Uac2DsdMultiplierStep> = emptyList()
 ) {
     fun validate(): Uac2NativeDsdMetadata {
         require(vendorId in 1..0xffff && productId in 1..0xffff) { "Invalid USB VID/PID" }
@@ -44,6 +54,16 @@ internal data class Uac2NativeDsdMetadata(
         require(clockDivisor in 1..255 && dsdRate > 0 && transportRate > 0 && dsdRate % clockDivisor == 0 && dsdRate / clockDivisor == transportRate) { "Invalid UAC2 DSD clock ratio" }
         require(clockSourceEntityId in 1..255 && clockSourceControls in 1..255 && (clockSourceControls and 0x03) in setOf(1, 3)) { "Invalid UAC2 Clock Source controls" }
         require(clockPathEntities.isNotEmpty() && clockPathEntities.size <= 16 && clockPathEntities.last() == clockSourceEntityId && clockPathEntities.all { it in 1..255 } && clockPathEntities.distinct().size == clockPathEntities.size) { "Invalid UAC2 clock entity path" }
+        require(clockSelectorSteps.size <= 16 && clockSelectorSteps.all { step ->
+            step.entityId in 1..255 && step.controls in 0..255 &&
+                step.inputSources.isNotEmpty() && step.inputSources.size <= 255 &&
+                step.inputSources.all { it in 1..255 } && step.selectedPin in 1..step.inputSources.size &&
+                (step.controls and 0x03) in setOf(1, 3)
+        }) { "Invalid UAC2 Clock Selector topology" }
+        require(clockMultiplierSteps.size <= 16 && clockMultiplierSteps.all { step ->
+            step.entityId in 1..255 && step.inputClockId in 1..255 && step.controls in 0..255 &&
+                (step.controls and 0x03) in setOf(1, 3) && ((step.controls shr 2) and 0x03) in setOf(1, 3)
+        }) { "Invalid UAC2 Clock Multiplier topology" }
         require(synchronizationType != 1 || feedbackEndpointAddress != null) { "Implicit feedback requires an associated endpoint" }
         return this
     }
@@ -64,6 +84,18 @@ internal data class Uac2NativeDsdMetadata(
             put("clock_divisor", clockDivisor); put("dsd_rate", dsdRate); put("transport_rate", transportRate)
             put("clock_source_entity_id", clockSourceEntityId); put("clock_source_controls", clockSourceControls)
             put("clock_path_entities", org.json.JSONArray(clockPathEntities))
+            put("clock_selector_steps", org.json.JSONArray().apply {
+                clockSelectorSteps.forEach { step -> put(JSONObject().apply {
+                    put("entity_id", step.entityId); put("controls", step.controls)
+                    put("input_sources", org.json.JSONArray(step.inputSources)); put("selected_pin", step.selectedPin)
+                }) }
+            })
+            put("clock_multiplier_steps", org.json.JSONArray().apply {
+                clockMultiplierSteps.forEach { step -> put(JSONObject().apply {
+                    put("entity_id", step.entityId); put("controls", step.controls)
+                    put("input_clock_id", step.inputClockId)
+                }) }
+            })
         }.toString()
     }
 
@@ -82,5 +114,5 @@ internal data class Uac2NativeDsdMetadata(
         Result.failure(error)
     }
 
-    companion object { const val SCHEMA_VERSION = 1 }
+    companion object { const val SCHEMA_VERSION = 2 }
 }
