@@ -628,7 +628,7 @@ impl StreamDecoder {
             || channels != profile.channels
             || valid_bits != profile.bit_resolution
             || subslot_bytes != profile.subslot_bytes
-            || endpoint_address != 0 && (endpoint_address & 0x80 != 0 || endpoint_address & 0x0f == 0)
+            || endpoint_address & 0x80 != 0 || endpoint_address & 0x0f == 0
         {
             return Err("UAC2 metadata profile does not match the active DSD source or USB transport tuple".into());
         }
