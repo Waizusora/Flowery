@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waizusora.github.io/Flowery/schemas/uac2-native-dsd-profile-v1.schema.json",
+  "title": "Flowery UAC2 Native DSD Device Profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "vendor_id", "product_id", "interface_number",
+    "alternate_setting", "channels", "subslot_bytes", "bit_resolution",
+    "packing", "bit_order", "clock_divisor", "qualification_status", "evidence"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "vendor_id": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "product_id": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "interface_number": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "alternate_setting": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "channels": { "type": "integer", "minimum": 1, "maximum": 8 },
+    "subslot_bytes": { "type": "integer", "minimum": 1, "maximum": 8 },
+    "bit_resolution": { "type": "integer", "minimum": 1, "maximum": 64 },
+    "packing": { "enum": ["ByteInterleaved", "Word16Le", "Word32Le", "Word32Be"] },
+    "bit_order": { "enum": ["MostSignificantBitFirst", "LeastSignificantBitFirst"] },
+    "clock_divisor": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "qualification_status": { "enum": ["bench_only", "physical_verified"] },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "descriptor_sha256", "packing_reference", "bit_order_reference",
+        "clock_ratio_reference", "physical_test_reference"
+      ],
+      "properties": {
+        "descriptor_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "packing_reference": { "type": "string", "minLength": 1 },
+        "bit_order_reference": { "type": "string", "minLength": 1 },
+        "clock_ratio_reference": { "type": "string", "minLength": 1 },
+        "physical_test_reference": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
