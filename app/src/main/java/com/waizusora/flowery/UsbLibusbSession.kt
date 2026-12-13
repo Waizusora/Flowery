@@ -231,6 +231,62 @@ internal fun parseUac2ClockFrequencyRanges(
     return ranges
 }
 
+internal data class Uac2ClockMultiplierRatio(
+    val numerator: Long,
+    val denominator: Long
+)
+
+/**
+ * Selects an output clock rate whose complete multiplier path maps to an
+ * advertised Clock Source frequency. Each ratio follows UAC2 multiplier
+ * semantics: sourceHz = outputHz * denominator / numerator.
+ */
+internal fun selectNearestUac2ClockOutputRate(
+    sourceRanges: List<Uac2ClockFrequencyRange>,
+    requestedOutputRateHz: Int,
+    multipliers: List<Uac2ClockMultiplierRatio>
+): Int? {
+    if (requestedOutputRateHz <= 0) return null
+    var numerator = 1L
+    var denominator = 1L
+    for (ratio in multipliers) {
+        if (ratio.numerator <= 0L || ratio.denominator <= 0L) return null
+        numerator = runCatching { Math.multiplyExact(numerator, ratio.numerator) }.getOrNull() ?: return null
+        denominator = runCatching { Math.multiplyExact(denominator, ratio.denominator) }.getOrNull() ?: return null
+    }
+    val requestedSourceNumerator = runCatching {
+        Math.multiplyExact(requestedOutputRateHz.toLong(), denominator)
+    }.getOrNull() ?: return null
+    val candidates = mutableSetOf<Int>()
+    for (range in sourceRanges) {
+        if (range.minimumHz <= 0L || range.minimumHz > range.maximumHz ||
+            range.maximumHz > Int.MAX_VALUE.toLong() || range.resolutionHz < 0L) continue
+        val resolution = range.resolutionHz
+        val idealFloor = requestedSourceNumerator / numerator
+        val bounded = idealFloor.coerceIn(range.minimumHz, range.maximumHz)
+        val baseSteps = if (resolution == 0L) 0L else (bounded - range.minimumHz) / resolution
+        val sourceCandidates = if (resolution == 0L) {
+            listOf(bounded)
+        } else {
+            (-2L..2L).mapNotNull { delta ->
+                val steps = baseSteps + delta
+                if (steps < 0L) null else runCatching {
+                    Math.addExact(range.minimumHz, Math.multiplyExact(steps, resolution))
+                }.getOrNull()?.takeIf { it in range.minimumHz..range.maximumHz }
+            }
+        }
+        for (sourceHz in sourceCandidates) {
+            val outputNumerator = runCatching { Math.multiplyExact(sourceHz, numerator) }.getOrNull() ?: continue
+            if (outputNumerator % denominator != 0L) continue
+            val outputHz = outputNumerator / denominator
+            if (outputHz in 1..Int.MAX_VALUE.toLong()) candidates += outputHz.toInt()
+        }
+    }
+    return candidates.minWithOrNull(
+        compareBy<Int> { kotlin.math.abs(it.toLong() - requestedOutputRateHz.toLong()) }.thenBy { it }
+    )
+}
+
 internal fun selectNearestUac2ClockRate(
     ranges: List<Uac2ClockFrequencyRange>,
     requestedRateHz: Int
