@@ -147,6 +147,50 @@ internal fun isSafeToFallbackToPcm(
     autoDsdFallbackAllowed && dataFormat in setOf(4, 6) &&
         startFailure?.message?.contains("FATAL", ignoreCase = true) != true
 
+/**
+ * The compatibility planner chooses the output tuple; the transport planner
+ * must realize that exact alternate and endpoint, not merely an equivalent
+ * rate/bit-depth format on a different interface alternate.
+ *
+ * DoP is represented as a 24-bit carrier by the compatibility planner while
+ * the USB AudioStreaming transport descriptor remains ordinary PCM.
+ */
+internal fun usbTransportPlanMatchesCompatibility(
+    compatibility: JSONObject,
+    transport: JSONObject,
+    expectedTransportDataFormat: String
+): Boolean {
+    val outputFormat = compatibility.optString("output_data_format", "")
+    val outputRate = compatibility.optInt("output_sample_rate", -1)
+    val outputChannels = compatibility.optInt("output_channels", -1)
+    val outputBits = compatibility.optInt("output_valid_bits", -1)
+    val outputSubslot = compatibility.optInt("output_subslot_bytes", -1)
+    val interfaceNumber = compatibility.optInt("interface_number", -1)
+    val alternateSetting = compatibility.optInt("alternate_setting", -1)
+    val endpointAddress = compatibility.optInt("endpoint_address", -1)
+
+    val formatCompatible = when (outputFormat) {
+        "pcm", "pcm8", "ieee_float" -> outputFormat == expectedTransportDataFormat
+        "dop" -> expectedTransportDataFormat == "pcm" &&
+            outputBits == 24 && outputSubslot in 3..4
+        else -> false
+    }
+    if (!formatCompatible || outputRate <= 0 || outputChannels !in 1..8 ||
+        outputBits !in 8..32 || outputSubslot !in 1..4 ||
+        interfaceNumber !in 0..255 || alternateSetting !in 1..255 ||
+        endpointAddress !in 1..127
+    ) return false
+
+    return transport.optInt("interface_number", -1) == interfaceNumber &&
+        transport.optInt("alternate_setting", -1) == alternateSetting &&
+        transport.optInt("endpoint_address", -1) == endpointAddress &&
+        transport.optInt("sample_rate", -1) == outputRate &&
+        transport.optInt("channels", -1) == outputChannels &&
+        transport.optInt("bit_resolution", -1) == outputBits &&
+        transport.optInt("subslot_bytes", -1) == outputSubslot &&
+        transport.optString("data_format", "") == expectedTransportDataFormat
+}
+
 internal fun usbFramesToMilliseconds(frames: Long, sampleRate: Int): Long {
     if (frames <= 0L || sampleRate <= 0) return 0L
     val rate = sampleRate.toLong()
@@ -1116,6 +1160,25 @@ internal class UsbNativePlaybackSession private constructor(
                 val plan = planJson.optJSONObject("plan")
                 if (plan == null) {
                     lastError = IllegalStateException("Native USB planner returned an incomplete playback plan")
+                    continue
+                }
+                if (selectedDsdMode != DsdUsbTransportMode.NativeDsd &&
+                    !usbTransportPlanMatchesCompatibility(compatibilityJson, plan, expectedDataFormat)
+                ) {
+                    lastError = IllegalStateException(
+                        "USB transport plan does not match the selected compatibility tuple"
+                    )
+                    Log.e(
+                        "FloweryUsbNative",
+                        "USB_PLAN_TUPLE_MISMATCH compatibilityRate=${compatibilityJson.optInt("output_sample_rate", -1)} " +
+                            "transportRate=${plan.optInt("sample_rate", -1)} " +
+                            "compatibilityInterface=${compatibilityJson.optInt("interface_number", -1)} " +
+                            "transportInterface=${plan.optInt("interface_number", -1)} " +
+                            "compatibilityAlternate=${compatibilityJson.optInt("alternate_setting", -1)} " +
+                            "transportAlternate=${plan.optInt("alternate_setting", -1)} " +
+                            "compatibilityEndpoint=${compatibilityJson.optInt("endpoint_address", -1)} " +
+                            "transportEndpoint=${plan.optInt("endpoint_address", -1)}"
+                    )
                     continue
                 }
                 val interfaceNumber = plan.optInt("interface_number", -1)
