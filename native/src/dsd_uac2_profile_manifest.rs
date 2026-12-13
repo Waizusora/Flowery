@@ -3,7 +3,6 @@
 //! A manifest is a qualification record, not an automatic registry entry.
 //! Only physically verified manifests may resolve a transport plan, and the
 //! existing descriptor/clock resolver remains the final compatibility gate.
-#![allow(dead_code)]
 
 use serde::Deserialize;
 
