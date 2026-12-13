@@ -420,20 +420,33 @@ fn start_pcm_producer(
         little_endian: true,
     };
     if is_dsd {
-        if matches!(config.data_format, 4 | 5) {
+        if matches!(config.data_format, 4 | 5 | 6) {
             {
                 let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
                     return Ok(None);
                 };
-                guard.configure_dsd_usb_output(
-                    config.data_format,
-                    config.sample_rate,
-                    config.channels,
-                    config.valid_bits,
-                    config.subslot_bytes,
-                )?;
+                if config.data_format == 6 {
+                    let profile = config.uac2_profile
+                        .ok_or("UAC2 Native DSD transfer is missing its validated device profile")?;
+                    guard.configure_dsd_usb_output_with_uac2_profile(
+                        config.sample_rate,
+                        config.channels,
+                        config.valid_bits,
+                        config.subslot_bytes,
+                        config.endpoint,
+                        profile,
+                    )?;
+                } else {
+                    guard.configure_dsd_usb_output(
+                        config.data_format,
+                        config.sample_rate,
+                        config.channels,
+                        config.valid_bits,
+                        config.subslot_bytes,
+                    )?;
+                }
             }
-            let transport = if config.data_format == 4 { "native-uac3" } else { "dop" };
+            let transport = match config.data_format { 4 => "native-uac3", 6 => "native-uac2-profile", _ => "dop" };
             log_usb_diagnostic(&format!(
                 "USB_DSD_DIRECT_PIPELINE mode={transport} sourceRate={source_rate} transportRate={} channels={} bits={} subslot={}",
                 config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
@@ -877,6 +890,7 @@ struct StreamConfig {
     valid_bits: u8,
     subslot_bytes: u8,
     data_format: u8,
+    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
     max_packet_bytes: u32,
     interval_us: u32,
     feedback_endpoint: Option<u8>,
@@ -2248,6 +2262,7 @@ pub(super) fn start(
     valid_bits: u8,
     subslot_bytes: u8,
     data_format: u8,
+    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
     feedback_endpoint: u8,
     feedback_max_packet_size: u16,
     feedback_interval: u8,
@@ -2271,9 +2286,15 @@ pub(super) fn start(
         3 => valid_bits == 32 && subslot_bytes == 4,
         4 => valid_bits == 64 && subslot_bytes == 8,
         5 => valid_bits == 24 && matches!(subslot_bytes, 3 | 4),
+        6 => uac2_profile.is_some_and(|profile| {
+            profile.channels == channels
+                && profile.bit_resolution == valid_bits
+                && profile.subslot_bytes == subslot_bytes
+                && profile.clock_divisor != 0
+        }),
         _ => false,
     };
-    if !valid_transport_format {
+    if !valid_transport_format || (data_format != 6 && uac2_profile.is_some()) {
         return Err("Invalid USB PCM/DSD subslot, precision, or transport mode combination".into());
     }
 
@@ -2364,7 +2385,7 @@ pub(super) fn start(
         ));
     }
     let config = StreamConfig {
-        endpoint, sample_rate, channels, valid_bits, subslot_bytes, data_format,
+        endpoint, sample_rate, channels, valid_bits, subslot_bytes, data_format, uac2_profile,
         max_packet_bytes, interval_us, feedback_endpoint, feedback_packet_bytes,
         feedback_interval_us, feedback_refresh_interval_us,
         feedback_speed: match speed {
