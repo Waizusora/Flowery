@@ -624,6 +624,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                             Ok(serde_json::json!({
                                 "ok": true,
                                 "plan": plan_value,
+                                "uac2_native_dsd_metadata": plan_value["uac2_native_dsd_metadata"].clone(),
                                 "output_sample_rate": profile_plan.transport_rate,
                                 "output_valid_bits": profile_plan.profile.bit_resolution,
                                 "output_subslot_bytes": profile_plan.profile.subslot_bytes,
