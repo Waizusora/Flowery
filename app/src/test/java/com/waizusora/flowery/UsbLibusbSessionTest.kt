@@ -272,7 +272,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -302,7 +302,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -329,8 +329,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -355,7 +355,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -377,8 +377,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -400,8 +400,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -422,7 +422,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -457,7 +457,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(8, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(8, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -483,7 +483,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(6, 7))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(6, 7))),
             multipliers = listOf(Uac2ClockMultiplierStep(6, 0x05, 9)),
             clockEntities = listOf(5, 6, 9)
         )
@@ -498,7 +498,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 8))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 8))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -518,7 +518,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 3, listOf(7, 8))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 3, listOf(7, 8))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -538,7 +538,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -643,8 +643,8 @@ class UsbLibusbSessionTest {
         )
         val session = UsbLibusbSession(null, 1L, fake)
         val paths = listOf(
-            Uac2ClockPath(7, 2, listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(7, 8))), emptyList(), listOf(5, 7)),
-            Uac2ClockPath(8, 2, listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 8))), emptyList(), listOf(5, 8))
+            Uac2ClockPath(7, 2, listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(7, 8))), emptyList(), listOf(5, 7)),
+            Uac2ClockPath(8, 2, listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 8))), emptyList(), listOf(5, 8))
         )
 
         val result = session.negotiateUac2Clock(0, 7, 2, 48_000, clockPaths = paths)
