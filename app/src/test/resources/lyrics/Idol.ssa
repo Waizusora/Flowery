@@ -1,0 +1,98 @@
+[Script Info]
+Title: Idol lyrics
+ScriptType: v4.00
+WrapStyle: 2
+
+[V4 Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding
+Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,1,2,0,2,10,10,10,0,1
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:00.71,0:00:03.60,Default,,0,0,0,,v1: Couldn't beat her smile, it stirred up all the media
+Dialogue: Marked=0,0:00:03.60,0:00:05.02,Default,,0,0,0,,v1: Secret side, I wanna know it
+Dialogue: Marked=0,0:00:05.02,0:00:06.18,Default,,0,0,0,,v1: So mysterious
+Dialogue: Marked=0,0:00:06.18,0:00:09.38,Default,,0,0,0,,v1: Even that elusive side, part of her controlled area
+Dialogue: Marked=0,0:00:09.38,0:00:10.47,Default,,0,0,0,,v1: Complete and perfect
+Dialogue: Marked=0,0:00:10.47,0:00:11.92,Default,,0,0,0,,v1: All you say is a bunch of lies
+Dialogue: Marked=0,0:00:11.92,0:00:17.34,Default,,0,0,0,,v1: Dear miss genius idol, unmatched
+Dialogue: Marked=0,0:00:17.34,0:00:18.94,Default,,0,0,0,,v1: What did you eat today?
+Dialogue: Marked=0,0:00:18.94,0:00:20.29,Default,,0,0,0,,v1: What book do you love?
+Dialogue: Marked=0,0:00:20.29,0:00:23.29,Default,,0,0,0,,v1: Whenever you go out for fun, tell me, where do you go?
+Dialogue: Marked=0,0:00:23.29,0:00:24.60,Default,,0,0,0,,v1: Haven't eaten anything
+Dialogue: Marked=0,0:00:24.60,0:00:26.15,Default,,0,0,0,,v1: It's a secret, unknown
+Dialogue: Marked=0,0:00:26.15,0:00:28.87,Default,,0,0,0,,v1: Any questions you're facing, always acting so vaguely
+Dialogue: Marked=0,0:00:28.87,0:00:31.59,Default,,0,0,0,,v1: So unconcerned, although you brightly glow
+Dialogue: Marked=0,0:00:31.59,0:00:34.55,Default,,0,0,0,,v1: Any seemingly unveiled secrets are as sweet as honey
+Dialogue: Marked=0,0:00:34.55,0:00:35.97,Default,,0,0,0,,v1: Confusing, why, why, why?
+Dialogue: Marked=0,0:00:35.97,0:00:37.32,Default,,0,0,0,,v1: Essential lie, lie, lie
+Dialogue: Marked=0,0:00:37.32,0:00:38.59,Default,,0,0,0,,v1: So, what is your type of guy?
+Dialogue: Marked=0,0:00:38.59,0:00:39.24,Default,,0,0,0,,v1: Any partner?
+Dialogue: Marked=0,0:00:39.24,0:00:40.37,Default,,0,0,0,,v1: So, now, answer this
+Dialogue: Marked=0,0:00:40.37,0:00:44.05,Default,,0,0,0,,v1: "I don't have any idea how I could love anyone"
+Dialogue: Marked=0,0:00:44.05,0:00:46.24,Default,,0,0,0,,v1: " I don't seem to know what it signifies"
+Dialogue: Marked=0,0:00:46.24,0:00:49.07,Default,,0,0,0,,v1: Cannot find out if it's true or it's a lie
+Dialogue: Marked=0,0:00:49.07,0:00:52.82,Default,,0,0,0,,v1: Once again, there's somebody who's fallen for the words and cues
+Dialogue: Marked=0,0:00:52.82,0:00:54.90,Default,,0,0,0,,v1: Made him lose his head over you
+Dialogue: Marked=0,0:00:54.90,0:00:57.77,Default,,0,0,0,,v1: That emotion melts all hearts, all eyes on you
+Dialogue: Marked=0,0:00:57.77,0:01:01.04,Default,,0,0,0,,v1: Cause you are perfect, the most ultimate idol
+Dialogue: Marked=0,0:01:01.04,0:01:03.54,Default,,0,0,0,,v1: Unrivaled, will not appear again
+Dialogue: Marked=0,0:01:03.54,0:01:07.29,Default,,0,0,0,,v1: It's the brightest star reborn, yes, indeed
+Dialogue: Marked=0,0:01:07.29,0:01:08.80,Default,,0,0,0,,v1: Using that smiling face
+Dialogue: Marked=0,0:01:08.80,0:01:10.07,Default,,0,0,0,,v1: That "I love you" again
+Dialogue: Marked=0,0:01:10.07,0:01:13.10,Default,,0,0,0,,v1: Now, everybody is lured and captivated by you
+Dialogue: Marked=0,0:01:13.10,0:01:14.55,Default,,0,0,0,,v1: The pupil that you got
+Dialogue: Marked=0,0:01:14.55,0:01:15.53,Default,,0,0,0,,v1: The words you vocalize
+Dialogue: Marked=0,0:01:15.53,0:01:18.82,Default,,0,0,0,,v1: Even when untrue, it's your perfected Ai
+Dialogue: Marked=0,0:01:18.82,0:01:21.63,Default,,0,0,0,,v1: Right, right, we all know she's very special, yes
+Dialogue: Marked=0,0:01:21.63,0:01:24.20,Default,,0,0,0,,v1: We had lost the fight before it started, so impressed
+Dialogue: Marked=0,0:01:24.20,0:01:25.09,Default,,0,0,0,,v1: Miss I'm such a star
+Dialogue: Marked=0,0:01:25.09,0:01:27.46,Default,,0,0,0,,v1: We're serving as support to her grace
+Dialogue: Marked=0,0:01:27.46,0:01:29.42,Default,,0,0,0,,v1: Cannot tell me everything was because of her
+Dialogue: Marked=0,0:01:29.42,0:01:30.35,Default,,0,0,0,,v1: No, it's not right
+Dialogue: Marked=0,0:01:30.35,0:01:31.09,Default,,0,0,0,,v1: Out of line
+Dialogue: Marked=0,0:01:31.09,0:01:33.30,Default,,0,0,0,,v1: How can we not feel jealous while being around
+Dialogue: Marked=0,0:01:33.30,0:01:34.17,Default,,0,0,0,,v1: It's not a joke, you know, right?
+Dialogue: Marked=0,0:01:34.17,0:01:35.46,Default,,0,0,0,,v1: So, I cannot forgive you for that
+Dialogue: Marked=0,0:01:35.46,0:01:36.46,Default,,0,0,0,,v1: Completely deny
+Dialogue: Marked=0,0:01:36.46,0:01:37.42,Default,,0,0,0,,v1: Imperfect you that I sight
+Dialogue: Marked=0,0:01:37.42,0:01:38.64,Default,,0,0,0,,v1: Myself, no pardon allowed
+Dialogue: Marked=0,0:01:38.64,0:01:41.21,Default,,0,0,0,,v1: I won't allow anyone if it's not you, strongest of all
+Dialogue: Marked=0,0:01:41.21,0:01:44.04,Default,,0,0,0,,v1: That emotion seized all hearts worshiping you
+Dialogue: Marked=0,0:01:44.04,0:01:44.76,Default,,0,0,0,,v1: Yes, indeed
+Dialogue: Marked=0,0:01:44.76,0:01:47.25,Default,,0,0,0,,v1: So strong, it's you, unrivaled idol
+Dialogue: Marked=0,0:01:47.25,0:01:49.83,Default,,0,0,0,,v1: There cannot be weaknesses to find
+Dialogue: Marked=0,0:01:49.83,0:01:52.82,Default,,0,0,0,,v1: The brightest star is residing in you
+Dialogue: Marked=0,0:01:52.82,0:01:55.29,Default,,0,0,0,,v1: The gaps and shortcomings, don't show'em
+Dialogue: Marked=0,0:01:55.29,0:01:56.04,Default,,0,0,0,,v1: Dammit, dammit
+Dialogue: Marked=0,0:01:56.04,0:01:58.91,Default,,0,0,0,,v1: Parts nobody wants to know should remain hidden
+Dialogue: Marked=0,0:01:58.91,0:02:00.17,Default,,0,0,0,,v1: One and only
+Dialogue: Marked=0,0:02:00.17,0:02:01.79,Default,,0,0,0,,v1: If it's different, no way, no way
+Dialogue: Marked=0,0:02:01.79,0:02:05.13,Default,,0,0,0,,v1: Such a true love, it's the realest Ai
+Dialogue: Marked=0,0:02:05.13,0:02:06.73,Default,,0,0,0,,v1: Showing this smile, my own weapon
+Dialogue: Marked=0,0:02:06.73,0:02:08.35,Default,,0,0,0,,v1: Boiling media
+Dialogue: Marked=0,0:02:08.35,0:02:11.09,Default,,0,0,0,,v1: Keeping everything about my secret deep inside
+Dialogue: Marked=0,0:02:11.09,0:02:14.72,Default,,0,0,0,,v1: "I'm in love with you," my career is built on such a lie
+Dialogue: Marked=0,0:02:14.72,0:02:17.91,Default,,0,0,0,,v1: It's the way I know to show my love, without a doubt
+Dialogue: Marked=0,0:02:17.91,0:02:19.57,Default,,0,0,0,,v1: Running down, my sweat is flowing
+Dialogue: Marked=0,0:02:19.57,0:02:21.17,Default,,0,0,0,,v1: Cleanest aqua, right?
+Dialogue: Marked=0,0:02:21.17,0:02:23.94,Default,,0,0,0,,v1: Ruby hidden under my eyelids where it resides
+Dialogue: Marked=0,0:02:23.94,0:02:25.54,Default,,0,0,0,,v1: I sing and dance around
+Dialogue: Marked=0,0:02:25.54,0:02:27.57,Default,,0,0,0,,v1: Look at me, I'm Maria
+Dialogue: Marked=0,0:02:27.57,0:02:31.51,Default,,0,0,0,,v1: So, lying surely is the greatest kind of love
+Dialogue: Marked=0,0:02:31.51,0:02:34.51,Default,,0,0,0,,v1: I recall no one that loved me whole before
+Dialogue: Marked=0,0:02:34.51,0:02:37.53,Default,,0,0,0,,v1: And I've not been in love with anybody before
+Dialogue: Marked=0,0:02:37.53,0:02:39.58,Default,,0,0,0,,v1: Now, the lies I'm making up
+Dialogue: Marked=0,0:02:39.58,0:02:43.06,Default,,0,0,0,,v1: I'm hoping that a day comes when they all become true
+Dialogue: Marked=0,0:02:43.06,0:02:44.95,Default,,0,0,0,,v1: And I keep wishing they do
+Dialogue: Marked=0,0:02:44.95,0:02:47.94,Default,,0,0,0,,v1: One day, I will hold everything that I pursue
+Dialogue: Marked=0,0:02:47.94,0:02:51.32,Default,,0,0,0,,v1: Yes, I am so greedy, true voracious idol
+Dialogue: Marked=0,0:02:51.32,0:02:56.74,Default,,0,0,0,,v1: So, sincerely, what I'm wishing for is to love each of you with all my heart
+Dialogue: Marked=0,0:02:56.74,0:02:58.95,Default,,0,0,0,,v1: And so, today, I lie again
+Dialogue: Marked=0,0:02:58.95,0:03:01.23,Default,,0,0,0,,v1: The words I vocalize inside of me
+Dialogue: Marked=0,0:03:01.23,0:03:03.38,Default,,0,0,0,,v1: I'm wishing that one day they come true
+Dialogue: Marked=0,0:03:03.38,0:03:05.78,Default,,0,0,0,,v1: Up to this day, I've not been able to let you
+Dialogue: Marked=0,0:03:05.78,0:03:09.15,Default,,0,0,0,,v1: And you hear me saying those meaningful words
+Dialogue: Marked=0,0:03:09.15,0:03:10.59,Default,,0,0,0,,v1: I said it at last
+Dialogue: Marked=0,0:03:10.59,0:03:13.20,Default,,0,0,0,,v1: I know it's not a lie as I'm voicing these words
+Dialogue: Marked=0,0:03:13.20,0:03:16.20,Default,,0,0,0,,v1: I love you
