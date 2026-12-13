@@ -217,12 +217,16 @@ internal class UsbNativePlaybackSession private constructor(
         ) {
             return Result.failure(SecurityException("UAC2 USB permission or VID/PID identity changed before transfer"))
         }
-        val probe = usbManager.openDevice(current)
-            ?: return Result.failure(IllegalStateException("Unable to reopen UAC2 device for pre-transfer descriptor validation"))
         val currentDescriptors = try {
-            probe.rawDescriptors.copyOf()
-        } finally {
-            probe.close()
+            val probe = usbManager.openDevice(current)
+                ?: return Result.failure(IllegalStateException("Unable to reopen UAC2 device for pre-transfer descriptor validation"))
+            try {
+                probe.rawDescriptors.copyOf()
+            } finally {
+                probe.close()
+            }
+        } catch (error: Throwable) {
+            return Result.failure(error)
         }
         if (!rawDescriptorSnapshot.contentEquals(currentDescriptors)) {
             return Result.failure(IllegalStateException("UAC2 descriptor snapshot changed before transfer; refusing stale metadata"))
@@ -1163,7 +1167,9 @@ internal class UsbNativePlaybackSession private constructor(
                     DsdUsbTransportMode.NativeDsd ->
                         planDataFormat == "native_dsd" && if (uac2NativeDsdMetadataJson != null) {
                             val metadata = plan.optJSONObject("uac2_native_dsd_metadata")
-                            metadata != null && subslot == metadata.optInt("subslot_bytes", -1) &&
+                            metadata != null && outputRate == metadata.optInt("transport_rate", -1) &&
+                                channels == metadata.optInt("channels", -1) &&
+                                subslot == metadata.optInt("subslot_bytes", -1) &&
                                 bits == metadata.optInt("bit_resolution", -1) &&
                                 endpoint == metadata.optInt("endpoint_address", -1) &&
                                 packet == metadata.optInt("max_packet_size", -1) &&
