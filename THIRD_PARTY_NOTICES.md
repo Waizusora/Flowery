@@ -22,7 +22,7 @@ The copyright attribution column identifies the upstream notice or project autho
 | libc | 0.2.x | Android native system bindings | The Rust Project Developers | MIT OR Apache-2.0 |
 | rtrb | 0.3.6 | Bounded SPSC PCM transport | Matthias Geier and rtrb contributors; retain upstream notices | MIT OR Apache-2.0 |
 | libusb1-sys | 0.7.x | Rust bindings for USB host transport | Copyright (c) 2015 David Cuddeback; 2019 Ilya Averyanov | MIT |
-| libusb | 1.0.27 (shared) | Native USB host transport implementation, packaged as `libusb-1.0.so` | libusb project contributors; retain upstream notices | LGPL-2.1-or-later |
+| libusb | 1.0.30 (shared) | Native USB host transport implementation, packaged as `libusb-1.0.so` | libusb project contributors; retain upstream notices | LGPL-2.1-or-later |
 | ureq | 2.12.x | HTTPS client for lyrics lookup | Sean McArthur and ureq contributors; retain upstream notices | MIT OR Apache-2.0 |
 | url | 2.x | URL parsing and form encoding | Servo Project Developers and contributors; retain upstream notices | MIT OR Apache-2.0 |
 
@@ -53,7 +53,7 @@ AAudio is provided by the Android NDK and is an Android platform API. It is not 
 
 ## libusb distribution requirements
 
-Flowery links **libusb 1.0.27** as a **shared** native library (`libusb-1.0.so`) for Android ABIs
+Flowery links **libusb 1.0.30** as a **shared** native library (`libusb-1.0.so`) for Android ABIs
 `arm64-v8a` and `x86_64`. The Rust crate `libusb1-sys` provides MIT-licensed bindings only; the
 LGPL-2.1-or-later obligations apply to the shared libusb binary.
 
@@ -62,7 +62,7 @@ Distribution checklist:
 1. Ship `LICENSES/LGPL-2.1.txt` with the application and repository.
 2. Keep the Open Source settings entry and this notice aligned with the packaged version.
 3. Corresponding source for the packaged libusb build is the upstream release
-   [libusb v1.0.27](https://github.com/libusb/libusb/releases/tag/v1.0.27). The Android shared
+   [libusb v1.0.30](https://github.com/libusb/libusb/releases/tag/v1.0.30). The Android shared
    objects are produced by `scripts/build_android_libusb_shared.sh` without Flowery-specific
    patches to libusb.
 4. Because libusb is a separate `.so`, recipients can replace or relink the LGPL library without
