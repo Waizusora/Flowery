@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIBUSB_VERSION="${LIBUSB_VERSION:-1.0.27}"
+LIBUSB_VERSION="${LIBUSB_VERSION:-1.0.30}"
 LIBUSB_TAG="v${LIBUSB_VERSION}"
 API_LEVEL="${ANDROID_API_LEVEL:-26}"
 PREBUILT_ROOT="${ROOT}/native/prebuilt/libusb"
