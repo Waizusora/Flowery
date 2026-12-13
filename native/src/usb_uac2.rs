@@ -9,7 +9,7 @@
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2ClockPath {
     pub source_entity_id: u8,
     pub source_controls: u8,
@@ -21,7 +21,7 @@ pub struct Uac2ClockPath {
     pub multipliers: Vec<Uac2MultiplierStep>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2SelectorStep {
     pub entity_id: u8,
     pub controls: u8,
@@ -29,7 +29,7 @@ pub struct Uac2SelectorStep {
     pub selected_pin: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2MultiplierStep {
     pub entity_id: u8,
     pub controls: u8,
