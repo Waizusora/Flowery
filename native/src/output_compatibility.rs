@@ -196,10 +196,11 @@ fn plan_score(
             != (data_format == UsbAudioDataFormat::IeeeFloat),
     );
     let depth_changed = u8::from(bits != source.valid_bits);
-    // Avoid precision loss first, then preserve source rate and sample representation.
+    // Preserve the source sample rate whenever the DAC supports it.
+    // Bit-depth conversion is preferable to unnecessary sample-rate conversion.
     (
-        precision_reduction,
         rate_changed,
+        precision_reduction,
         sample_format_changed,
         depth_changed,
         rate_distance(rate, source.sample_rate),
@@ -412,17 +413,18 @@ mod tests {
     }
 
     #[test]
-    fn avoids_precision_reduction_even_when_that_requires_resampling() {
-        let source = SourcePcm { sample_rate: 96_000, channels: 2, valid_bits: 24, sample_format: SourceSampleFormat::Integer };
+    fn preserves_supported_source_rate_instead_of_resampling_for_more_bit_depth() {
+        let source = SourcePcm { sample_rate: 48_000, channels: 2, valid_bits: 24, sample_format: SourceSampleFormat::Integer };
         let plan = plan_from_usb_formats(
-            &[format(96_000, 16, 2), format(48_000, 24, 3)],
+            &[format(44_100, 24, 3), format(48_000, 16, 2)],
             Vec::new(),
             source,
         );
         assert_eq!(plan.output_sample_rate, Some(48_000));
-        assert_eq!(plan.output_valid_bits, Some(24));
-        assert!(plan.requires_resampling);
-        assert!(!plan.requires_bit_depth_reduction);
+        assert_eq!(plan.output_valid_bits, Some(16));
+        assert!(!plan.requires_resampling);
+        assert!(plan.requires_bit_depth_conversion);
+        assert!(plan.requires_bit_depth_reduction);
     }
 
     #[test]
