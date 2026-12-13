@@ -6,7 +6,7 @@
 //! Resolves arbitrary Clock Selector / Clock Multiplier chains to Clock Sources.
 //! Cycles, duplicate entities, dangling references and unsupported controls fail closed.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
