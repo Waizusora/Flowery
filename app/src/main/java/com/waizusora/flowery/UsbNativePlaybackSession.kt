@@ -678,10 +678,12 @@ internal class UsbNativePlaybackSession private constructor(
             sourceBits: Int,
             sourceDataFormat: Int,
             dsdTransportMode: DsdUsbTransportMode = DsdUsbTransportMode.Auto,
-            allowDop: Boolean = false
+            allowDop: Boolean = false,
+            forcedUac2OutputRateHz: Int? = null
         ): Result<UsbNativePlaybackSession> {
             if (decoderHandle <= 0L || sampleRate <= 0 || channels !in 1..8 ||
                 sourceBits !in 1..32 || sourceDataFormat !in 1..3 ||
+                forcedUac2OutputRateHz?.let { it <= 0 } == true ||
                 (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)) {
                 return Result.failure(IllegalArgumentException(
                     if (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)
@@ -833,9 +835,16 @@ internal class UsbNativePlaybackSession private constructor(
                         validateDsdPcm: Boolean = true
                     ): JSONObject {
                         val plan = JSONObject(
-                            NativeAudio.nativePlanUsbOutputCompatibility(
-                                rawDescriptors, rate, channels, bits, format
-                            )
+                            if (forcedUac2OutputRateHz != null) {
+                                NativeAudio.nativePlanUsbOutputCompatibilityAtRate(
+                                    rawDescriptors, rate, channels, bits, format,
+                                    forcedUac2OutputRateHz
+                                )
+                            } else {
+                                NativeAudio.nativePlanUsbOutputCompatibility(
+                                    rawDescriptors, rate, channels, bits, format
+                                )
+                            }
                         )
                         if (validateDsdPcm && dsdSourceInfo != null && plan.optBoolean("ok")) {
                             val outputRate = plan.optInt("output_sample_rate", -1)
@@ -1031,6 +1040,13 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 val outputRate = compatibilityJson.optInt("output_sample_rate", -1)
+                if (forcedUac2OutputRateHz != null && outputRate != forcedUac2OutputRateHz) {
+                    probe.close()
+                    lastError = IllegalStateException(
+                        "Compatibility planner did not preserve the confirmed UAC2 output rate"
+                    )
+                    continue
+                }
                 val outputBits = compatibilityJson.optInt("output_valid_bits", -1)
                 val outputSubslot = compatibilityJson.optInt("output_subslot_bytes", -1)
                 val outputFormatName = compatibilityJson.optString("output_data_format", "")
@@ -1284,6 +1300,71 @@ internal class UsbNativePlaybackSession private constructor(
                     continue
                 }
                 Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=$busSpeed interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
+                if (isUac2 && selectedDsdMode != DsdUsbTransportMode.NativeDsd) {
+                    val probedRate = native.probeNearestUac2ClockOutputRate(
+                        clockControlInterface,
+                        clockPaths,
+                        outputRate
+                    )
+                    if (probedRate.isFailure) {
+                        native.close()
+                        lastError = probedRate.exceptionOrNull()
+                            ?: IllegalStateException("Unable to probe the active UAC2 clock path")
+                        Log.w(
+                            "FloweryUsbNative",
+                            "UAC2_CLOCK_PROBE_REJECTED device=${device.deviceName} requestedOutputRate=$outputRate",
+                            lastError
+                        )
+                        continue
+                    }
+                    val confirmedRate = probedRate.getOrThrow()
+                    if (forcedUac2OutputRateHz == null) {
+                        // This first transport plan resolves the active clock topology.
+                        // Re-enter planning so the final PCM and transport plans are
+                        // rebuilt from the clock-confirmed output rate.
+                        native.close()
+                        Log.i(
+                            "FloweryUsbNative",
+                            "UAC2_TRANSPORT_REPLAN sourceRate=$sampleRate provisionalRate=$outputRate confirmedRate=$confirmedRate"
+                        )
+                        val rebuilt = open(
+                            context,
+                            decoderHandle,
+                            sampleRate,
+                            channels,
+                            sourceBits,
+                            sourceDataFormat,
+                            dsdTransportMode,
+                            allowDop,
+                            confirmedRate
+                        )
+                        if (rebuilt.isSuccess) return rebuilt
+                        lastError = rebuilt.exceptionOrNull()
+                            ?: IllegalStateException("Unable to rebuild USB transport at the confirmed UAC2 clock rate")
+                        continue
+                    }
+                    if (confirmedRate != forcedUac2OutputRateHz || outputRate != forcedUac2OutputRateHz) {
+                        native.close()
+                        lastError = IllegalStateException(
+                            "Active UAC2 clock rate changed during final transport planning"
+                        )
+                        Log.w(
+                            "FloweryUsbNative",
+                            "UAC2_FINAL_RATE_MISMATCH plannedRate=$outputRate expectedRate=$forcedUac2OutputRateHz activeRate=$confirmedRate"
+                        )
+                        continue
+                    }
+                    Log.i(
+                        "FloweryUsbNative",
+                        "UAC2_FINAL_TRANSPORT_CONFIRMED outputRate=$outputRate interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)}"
+                    )
+                } else if (forcedUac2OutputRateHz != null) {
+                    native.close()
+                    lastError = IllegalStateException(
+                        "Confirmed UAC2 rate was supplied but the rebuilt plan no longer resolves to a UAC2 PCM transport"
+                    )
+                    continue
+                }
                 val rateAuthority = compatibilityJson.optString("rate_authority").ifBlank {
                     when {
                         isUac2 -> "provisional_uac2_clock"
