@@ -123,7 +123,7 @@ impl OutputCompatibilityPlan {
     }
 }
 
-fn candidate_rates(format: &UsbAudioFormat, source_rate: u32) -> Vec<u32> {
+fn candidate_rates(format: &UsbAudioFormat, source_rate: u32, forced_output_rate: Option<u32>) -> Vec<u32> {
     let mut rates = format.sample_rates.clone();
     if let Some((min, max)) = format.continuous_rate_range {
         rates.extend([min, max, source_rate.clamp(min, max)]);
@@ -132,7 +132,7 @@ fn candidate_rates(format: &UsbAudioFormat, source_rate: u32) -> Vec<u32> {
         // The authoritative range belongs to the Clock Source entity and is
         // queried later during USB clock negotiation. Keep the source rate as
         // a provisional candidate; start() must still verify it with GET_RANGE.
-        rates.push(source_rate);
+        rates.push(forced_output_rate.unwrap_or(source_rate));
     }
     rates.sort_unstable();
     rates.dedup();
@@ -213,8 +213,19 @@ pub fn plan_usb_output_compatibility(
     descriptors: &[u8],
     source: SourcePcm,
 ) -> OutputCompatibilityPlan {
+    plan_usb_output_compatibility_at_rate(descriptors, source, None)
+}
+
+/// Plans the source-to-output conversion against one clock-confirmed output rate.
+/// The source tuple remains unchanged so resampling and bit-depth conversion are
+/// still derived from the original decoded PCM signature.
+pub fn plan_usb_output_compatibility_at_rate(
+    descriptors: &[u8],
+    source: SourcePcm,
+    forced_output_rate: Option<u32>,
+) -> OutputCompatibilityPlan {
     let parsed = parse_configuration_descriptors(descriptors);
-    plan_from_usb_formats(&parsed.formats, parsed.warnings, source)
+    plan_from_usb_formats_with_rate(&parsed.formats, parsed.warnings, source, forced_output_rate)
 }
 
 /// Pure planner entry point used by descriptor parsing and deterministic tests.
@@ -222,6 +233,15 @@ fn plan_from_usb_formats(
     formats: &[UsbAudioFormat],
     parser_warnings: Vec<String>,
     source: SourcePcm,
+) -> OutputCompatibilityPlan {
+    plan_from_usb_formats_with_rate(formats, parser_warnings, source, None)
+}
+
+fn plan_from_usb_formats_with_rate(
+    formats: &[UsbAudioFormat],
+    parser_warnings: Vec<String>,
+    source: SourcePcm,
+    forced_output_rate: Option<u32>,
 ) -> OutputCompatibilityPlan {
     let source = match source.validate() {
         Ok(source) => source,
@@ -234,7 +254,10 @@ fn plan_from_usb_formats(
             continue;
         }
         let depths = candidate_depths(format, source);
-        for rate in candidate_rates(format, source.sample_rate) {
+        for rate in candidate_rates(format, source.sample_rate, forced_output_rate) {
+            if forced_output_rate.is_some_and(|forced| rate != forced) {
+                continue;
+            }
             for &(bits, subslot, data_format) in &depths {
                 choices.push((plan_score(source, rate, bits, data_format), format, rate, bits, subslot, data_format));
             }
@@ -272,7 +295,13 @@ fn plan_from_usb_formats(
         && !requires_sample_format_conversion
         && format.channels == Some(source.channels);
 
-    let rate_authority: &'static str = if format.protocol == 0x20
+    let rate_authority: &'static str = if forced_output_rate.is_some()
+        && format.protocol == 0x20
+        && format.sample_rates.is_empty()
+        && format.continuous_rate_range.is_none()
+    {
+        "uac2_clock_range"
+    } else if format.protocol == 0x20
         && format.sample_rates.is_empty()
         && format.continuous_rate_range.is_none()
     {
