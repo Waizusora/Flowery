@@ -620,6 +620,104 @@ internal class UsbLibusbSession internal constructor(
     }
 
     /**
+     * Reads the active UAC2 clock path capabilities without changing selector or
+     * source state. The returned rate is only a planning candidate: callers must
+     * rebuild the transport plan and PCM pipeline before starting playback.
+     */
+    @Synchronized
+    fun probeNearestUac2ClockOutputRate(
+        controlInterfaceNumber: Int,
+        paths: List<Uac2ClockPath>,
+        requestedOutputRateHz: Int
+    ): Result<Int> {
+        if (closed) return Result.failure(IllegalStateException("USB session is closed"))
+        if (controlInterfaceNumber !in 0..255 || requestedOutputRateHz <= 0 || paths.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Invalid UAC2 clock capability probe parameters"))
+        }
+        if (!ensureControlInterfaceClaimed(controlInterfaceNumber)) {
+            return Result.failure(IllegalStateException("Unable to claim USB AudioControl interface $controlInterfaceNumber"))
+        }
+        return try {
+            val candidates = mutableListOf<Int>()
+            val failures = mutableListOf<String>()
+            for (path in paths) {
+                if (!path.hasConsistentTopology() || path.sourceEntityId !in 1..255 ||
+                    !isUac2ControlPresent(path.sourceControls)) {
+                    failures += "invalid or uncontrollable clock source path"
+                    continue
+                }
+                var pathAvailable = true
+                for (selector in path.selectors) {
+                    if (selector.entityId !in 1..255 || selector.selectedPin !in 1..selector.inputSources.size ||
+                        !isValidUac2ClockSelectorControls(selector.controls)) {
+                        pathAvailable = false
+                        break
+                    }
+                    val selectorIndex = (selector.entityId shl 8) or controlInterfaceNumber
+                    val activePin = ByteArray(1)
+                    if (controlTransfer.transfer(0xA1, 0x01, 0x0100, selectorIndex, activePin, 1, 1_000) != 1 ||
+                        (activePin[0].toInt() and 0xff) != selector.selectedPin) {
+                        pathAvailable = false
+                        break
+                    }
+                }
+                if (!pathAvailable) {
+                    failures += "clock selector path is not currently active"
+                    continue
+                }
+                val ratios = mutableListOf<Uac2ClockMultiplierRatio>()
+                for (multiplier in path.multipliers) {
+                    if (multiplier.entityId !in 1..255 ||
+                        !isValidUac2ClockMultiplierControls(multiplier.controls)) {
+                        pathAvailable = false
+                        break
+                    }
+                    val index = (multiplier.entityId shl 8) or controlInterfaceNumber
+                    fun readRatio(control: Int): Long? {
+                        val bytes = ByteArray(4)
+                        val length = controlTransfer.transfer(
+                            0xA1, 0x01, control shl 8, index, bytes, bytes.size, 1_000
+                        )
+                        return if (length == 4) readU32(bytes, 0) else null
+                    }
+                    val numerator = readRatio(1)
+                    val denominator = readRatio(2)
+                    if (numerator == null || denominator == null || numerator <= 0L || denominator <= 0L) {
+                        pathAvailable = false
+                        break
+                    }
+                    ratios += Uac2ClockMultiplierRatio(numerator, denominator)
+                }
+                if (!pathAvailable) {
+                    failures += "unable to read a valid clock multiplier ratio"
+                    continue
+                }
+                val rangeBuffer = ByteArray(2 + 12 * 32)
+                val sourceIndex = (path.sourceEntityId shl 8) or controlInterfaceNumber
+                val transferred = controlTransfer.transfer(
+                    0xA1, 0x02, 0x0100, sourceIndex, rangeBuffer, rangeBuffer.size, 1_000
+                )
+                val ranges = parseUac2ClockFrequencyRanges(rangeBuffer, transferred)
+                if (ranges == null) {
+                    failures += "Clock Source GET_RANGE returned an invalid response"
+                    continue
+                }
+                selectNearestUac2ClockOutputRate(ranges, requestedOutputRateHz, ratios)
+                    ?.let(candidates::add)
+            }
+            val selected = candidates.minWithOrNull(
+                compareBy<Int> { kotlin.math.abs(it.toLong() - requestedOutputRateHz.toLong()) }.thenBy { it }
+            )
+            if (selected != null) Result.success(selected)
+            else Result.failure(IllegalStateException(
+                failures.firstOrNull() ?: "No active UAC2 clock path advertises a compatible output rate"
+            ))
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    /**
      * Negotiates a UAC2 Clock Source frequency using the entity ID resolved
      * from AudioControl descriptors. The advertised GET_RANGE is authoritative.
      */
