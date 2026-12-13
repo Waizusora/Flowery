@@ -102,7 +102,9 @@ def generate():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--write", action="store_true", help="rewrite generated fixtures")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="rewrite generated fixtures")
+    mode.add_argument("--check", action="store_true", help="verify generated fixtures without modifying files")
     args = parser.parse_args()
     failed = []
     generated = generate()
