@@ -283,15 +283,21 @@ mod tests {
     fn rejects_selector_or_multiplier_topology_not_present_in_descriptor_graph() {
         let base = matching_metadata_json();
         let selector = base
-            .replace("\\"clock_path_entities\\":[7]", "\\"clock_path_entities\\":[8,7]")
-            .replace("\\"clock_selector_steps\\":[]", "\\"clock_selector_steps\\":[{\\"entity_id\\":8,\\"controls\\":3,\\"input_sources\\":[7],\\"selected_pin\\":1}]");
+            .replace(r#""clock_path_entities":[7]"#, r#""clock_path_entities":[8,7]"#)
+            .replace(
+                r#""clock_selector_steps":[] "#.trimEnd(),
+                r#""clock_selector_steps":[{"entity_id":8,"controls":3,"input_sources":[7],"selected_pin":1}]"#,
+            );
         assert!(validate_json_against_descriptors(
             &selector, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
         ).is_err());
 
         let multiplier = base
-            .replace("\\"clock_path_entities\\":[7]", "\\"clock_path_entities\\":[8,7]")
-            .replace("\\"clock_multiplier_steps\\":[]", "\\"clock_multiplier_steps\\":[{\\"entity_id\\":8,\\"controls\\":5,\\"input_clock_id\\":7}]");
+            .replace(r#""clock_path_entities":[7]"#, r#""clock_path_entities":[8,7]"#)
+            .replace(
+                r#""clock_multiplier_steps":[] "#.trimEnd(),
+                r#""clock_multiplier_steps":[{"entity_id":8,"controls":5,"input_clock_id":7}]"#,
+            );
         assert!(validate_json_against_descriptors(
             &multiplier, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
         ).is_err());
