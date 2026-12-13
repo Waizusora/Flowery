@@ -571,38 +571,79 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                         "error": format!("{uac3_error}; UAC2 profile resolution: {profile_error}")
                     }),
                     Ok(profile_plan) => {
-                        // This is a validation candidate only. The profile-specific
-                        // serializer and UAC2 live transfer path remain disabled.
-                        let format = parsed.formats.iter().find(|format| {
-                            format.interface_number == profile_plan.profile.interface_number
-                                && format.alternate_setting == profile_plan.profile.alternate_setting
-                        });
-                        let candidate = format
-                            .ok_or_else(|| "Resolved UAC2 profile alternate is absent from parsed descriptors".to_string())
-                            .and_then(|format| {
-                                crate::usb_uac2::parse_playback_clock_info_for_interface(
-                                    &bytes, Some(profile_plan.profile.interface_number),
-                                ).and_then(|clock| {
-                                    crate::dsd_uac2_metadata::candidate_json(&profile_plan, format, &clock)
-                                })
+                        let candidate = (|| -> Result<serde_json::Value, String> {
+                            let format = parsed.formats.iter().find(|format| {
+                                format.interface_number == profile_plan.profile.interface_number
+                                    && format.alternate_setting == profile_plan.profile.alternate_setting
+                            }).ok_or_else(|| {
+                                "Resolved UAC2 profile alternate is absent from parsed descriptors".to_string()
+                            })?;
+                            let clock = crate::usb_uac2::parse_playback_clock_info_for_interface(
+                                &bytes, Some(profile_plan.profile.interface_number),
+                            )?;
+                            let metadata_json = crate::dsd_uac2_metadata::candidate_json(
+                                &profile_plan, format, &clock,
+                            )?;
+                            crate::dsd_uac2_metadata::validate_json_against_descriptors(
+                                &metadata_json, &bytes, vendor_id as u16, product_id as u16,
+                            )?;
+                            let metadata_value: serde_json::Value = serde_json::from_str(&metadata_json)
+                                .map_err(|error| format!("Unable to decode UAC2 schema v2 candidate: {error}"))?;
+                            let plan_value = serde_json::json!({
+                                "interface_number": profile_plan.profile.interface_number,
+                                "alternate_setting": profile_plan.profile.alternate_setting,
+                                "endpoint_address": profile_plan.endpoint_address,
+                                "max_packet_size": format.max_packet_size.unwrap_or(0),
+                                "interval": format.interval.unwrap_or(0),
+                                "synchronization_type": format.synchronization_type.unwrap_or(0),
+                                "sample_rate": profile_plan.transport_rate,
+                                "channels": profile_plan.profile.channels,
+                                "subslot_bytes": profile_plan.profile.subslot_bytes,
+                                "bit_resolution": profile_plan.profile.bit_resolution,
+                                "data_format": "native_dsd",
+                                "feedback_endpoint_address": format.feedback_endpoint_address.unwrap_or(0),
+                                "feedback_max_packet_size": format.feedback_max_packet_size.unwrap_or(0),
+                                "feedback_interval": format.feedback_interval.unwrap_or(0),
+                                "ss_max_burst": format.ss_max_burst,
+                                "ss_mult": format.ss_mult,
+                                "requires_uac2_clock_negotiation": true,
+                                "requires_uac1_sample_rate_control": false,
+                                "uac2_control_interface_number": clock.control_interface_number,
+                                "uac2_clock_source_entity_id": clock.clock_source_entity_id,
+                                "uac2_clock_controls": clock.clock_controls,
+                                "uac2_clock_selector_entity_id": clock.clock_selector_entity_id,
+                                "uac2_clock_selector_controls": clock.clock_selector_controls,
+                                "uac2_selector_clock_sources": clock.selector_clock_sources,
+                                "uac2_selector_source_controls": clock.selector_source_controls,
+                                "uac2_clock_multiplier_entity_id": clock.clock_multiplier_entity_id,
+                                "uac2_clock_multiplier_controls": clock.clock_multiplier_controls,
+                                "uac2_clock_paths": clock.clock_paths,
+                                "uac2_terminal_link": clock.terminal_link,
+                                "uac2_native_dsd_metadata": metadata_value
                             });
+                            Ok(serde_json::json!({
+                                "ok": true,
+                                "plan": plan_value,
+                                "output_sample_rate": profile_plan.transport_rate,
+                                "output_valid_bits": profile_plan.profile.bit_resolution,
+                                "output_subslot_bytes": profile_plan.profile.subslot_bytes,
+                                "output_data_format": "native_dsd",
+                                "requires_uac2_clock_negotiation": true,
+                                "requires_uac1_sample_rate_control": false,
+                                "rate_authority": "uac2_clock_source_get_range_pending",
+                                "requires_resampling": false,
+                                "requires_bit_depth_conversion": false,
+                                "requires_sample_format_conversion": false,
+                                "bit_perfect_candidate": true,
+                                "bit_perfect": "candidate",
+                                "bit_perfect_reason": "Exact UAC2 Native DSD profile, descriptor tuple, packing and bit order validated"
+                            }))
+                        })();
                         match candidate {
-                            Ok(metadata_json) => serde_json::json!({
-                                "ok": false,
-                                "error": "UAC2 profile and descriptor metadata validated as a candidate, but its profile-specific USB serializer and live transfer path are not integrated; refusing transport activation",
-                                "uac2_profile_candidate": {
-                                    "interface_number": profile_plan.profile.interface_number,
-                                    "alternate_setting": profile_plan.profile.alternate_setting,
-                                    "transport_rate": profile_plan.transport_rate,
-                                    "endpoint_address": profile_plan.endpoint_address,
-                                    "packing": format!("{:?}", profile_plan.profile.packing),
-                                    "bit_order": format!("{:?}", profile_plan.profile.bit_order)
-                                },
-                                "uac2_native_dsd_metadata": serde_json::from_str::<serde_json::Value>(&metadata_json).unwrap_or(serde_json::Value::Null)
-                            }),
+                            Ok(value) => value,
                             Err(error) => serde_json::json!({
                                 "ok": false,
-                                "error": format!("UAC2 profile matched but complete metadata candidate construction failed: {error}; refusing transport activation")
+                                "error": format!("UAC2 profile candidate validation failed: {error}")
                             })
                         }
                     }
