@@ -507,13 +507,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                             format.interface_number == profile_plan.profile.interface_number
                                 && format.alternate_setting == profile_plan.profile.alternate_setting
                         });
-                        let candidate = format.and_then(|format| {
-                            crate::usb_uac2::parse_playback_clock_info_for_interface(
-                                &bytes, Some(profile_plan.profile.interface_number),
-                            ).and_then(|clock| {
-                                crate::dsd_uac2_metadata::candidate_json(&profile_plan, format, &clock)
-                            })
-                        });
+                        let candidate = format
+                            .ok_or_else(|| "Resolved UAC2 profile alternate is absent from parsed descriptors".to_string())
+                            .and_then(|format| {
+                                crate::usb_uac2::parse_playback_clock_info_for_interface(
+                                    &bytes, Some(profile_plan.profile.interface_number),
+                                ).and_then(|clock| {
+                                    crate::dsd_uac2_metadata::candidate_json(&profile_plan, format, &clock)
+                                })
+                            });
                         match candidate {
                             Ok(metadata_json) => serde_json::json!({
                                 "ok": false,
