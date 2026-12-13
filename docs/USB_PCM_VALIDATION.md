@@ -155,6 +155,30 @@ insufficient. SuperSpeed companion-descriptor parsing and runtime admission vali
 implemented (Stage 37). This does not by itself establish end-to-end SuperSpeed
 isochronous scheduling or physical controller/DAC behavior.
 
+## Compatibility and finalized transport tuple identity
+
+The adaptive USB planner has two distinct decisions: select a DAC-compatible
+output PCM tuple, then finalize the USB AudioStreaming transport at the
+clock-confirmed UAC2 rate. Before opening the native session, Flowery now
+requires the finalized transport plan to match the compatibility plan in all
+of these fields:
+
+- AudioStreaming interface number, alternate setting, and OUT endpoint address;
+- sample rate and channel count;
+- valid bit depth and subslot byte width;
+- wire data format.
+
+This prevents a transport planner from silently selecting a different
+alternate or endpoint that happens to support the same nominal PCM geometry.
+DoP is checked as a 24-bit PCM carrier at the transport boundary while its
+compatibility plan remains labelled DoP. Native DSD has its own descriptor and
+metadata validation path and is not passed through this PCM invariant.
+
+Kotlin regression tests reject mismatched interface, alternate, endpoint,
+sample rate, channel count, bit depth, subslot, and wire format. These tests
+validate the software planning contract; they do not prove that a physical DAC
+accepts the selected alternate or that the active clock remains stable.
+
 ## USB packet payload path
 
 The native worker now routes each decoded PCM chunk through `copy_pcm_into_packet` before submitting the libusb isochronous transfer. The helper validates whole-frame alignment, rejects chunks larger than the remaining packet capacity, and zero-pads a short final packet.
