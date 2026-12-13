@@ -7,6 +7,84 @@ import org.json.JSONObject
 import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
+    private fun compatibilityPlan(
+        rate: Int = 48_000,
+        channels: Int = 2,
+        bits: Int = 24,
+        subslot: Int = 3,
+        format: String = "pcm",
+        interfaceNumber: Int = 1,
+        alternate: Int = 2,
+        endpoint: Int = 0x01
+    ) = JSONObject(
+        """{"output_sample_rate":$rate,"output_channels":$channels,"output_valid_bits":$bits,"output_subslot_bytes":$subslot,"output_data_format":"$format","interface_number":$interfaceNumber,"alternate_setting":$alternate,"endpoint_address":$endpoint}"""
+    )
+
+    private fun transportPlan(
+        rate: Int = 48_000,
+        channels: Int = 2,
+        bits: Int = 24,
+        subslot: Int = 3,
+        format: String = "pcm",
+        interfaceNumber: Int = 1,
+        alternate: Int = 2,
+        endpoint: Int = 0x01
+    ) = JSONObject(
+        """{"sample_rate":$rate,"channels":$channels,"bit_resolution":$bits,"subslot_bytes":$subslot,"data_format":"$format","interface_number":$interfaceNumber,"alternate_setting":$alternate,"endpoint_address":$endpoint}"""
+    )
+
+    @Test
+    fun requiresTransportToUseTheExactCompatibilityAlternateAndEndpointTuple() {
+        assertTrue(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(alternate = 3), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(interfaceNumber = 2), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(endpoint = 0x02), "pcm"
+        ))
+    }
+
+    @Test
+    fun requiresTransportRateAndPcmGeometryToMatchTheCompatibilityPlan() {
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(rate = 44_100), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(channels = 1), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(bits = 16, subslot = 2), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(subslot = 4), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(), transportPlan(format = "ieee_float"), "pcm"
+        ))
+    }
+
+    @Test
+    fun validatesDopCarrierAgainstPcmTransportRepresentation() {
+        assertTrue(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(bits = 24, subslot = 3, format = "dop"),
+            transportPlan(bits = 24, subslot = 3, format = "pcm"),
+            "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(bits = 16, subslot = 2, format = "dop"),
+            transportPlan(bits = 16, subslot = 2, format = "pcm"),
+            "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(format = "pcm"), transportPlan(), "ieee_float"
+        ))
+    }
+
     @Test
     fun permitsAutomaticPcmFallbackOnlyAfterRecoverableNativeDsdFailure() {
         assertTrue(isSafeToFallbackToPcm(
