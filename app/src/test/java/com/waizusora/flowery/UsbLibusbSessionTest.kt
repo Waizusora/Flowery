@@ -42,7 +42,7 @@ class UsbLibusbSessionTest {
         val doubleRate = listOf(Uac2ClockMultiplierRatio(2, 1))
         assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 96_000, doubleRate))
         assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 192_000, doubleRate))
-        assertEquals(null, selectNearestUac2ClockOutputRate(
+        assertEquals(88_200, selectNearestUac2ClockOutputRate(
             listOf(Uac2ClockFrequencyRange(44_100, 44_100, 0)), 96_000, doubleRate
         ))
     }
