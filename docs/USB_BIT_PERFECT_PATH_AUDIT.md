@@ -328,10 +328,12 @@ cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
 negotiation tests, native stream lifecycle tests, Kotlin control-transfer
 fakes, JNI contract checks, and Android debug / release builds.
 
-This snapshot is software-CI evidence only. Stage 35 is not a hardware
-certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
-payload comparison, negotiated-clock observation, and Android host-controller
-stress testing remain outstanding. Implicit feedback is not implemented; asynchronous OUT alternates without a valid explicit feedback association are rejected.
+This snapshot is software-CI evidence only. It is not a hardware certification:
+physical UAC1 testing, UAC2 Native DSD testing, USB bus capture and PCM payload
+comparison, negotiated-clock observation, and Android host-controller stress
+testing remain outstanding. The previously recorded UAC2 PCM playback tests do
+not certify UAC2 Native DSD. Implicit feedback is not implemented; asynchronous
+OUT alternates without a valid explicit feedback association are rejected.
 SuperSpeed uses the dedicated SuperSpeed schedule and companion interval budget when present.
 
 
@@ -358,10 +360,16 @@ readback/selection remains a separate control-transfer operation.
 
 Rust deserializes these topology records and compares the complete selector
 and multiplier sequences against the exact parsed descriptor snapshot. The
-Kotlin metadata DTO mirrors schema version 2 and validates the topology field
-ranges before serialization. A metadata mismatch rejects the candidate.
-This is metadata/descriptor validation only: the UAC2 Native DSD serializer,
-clock negotiation for that transport, and dedicated live transfer path remain
-unimplemented, so the planner continues to refuse UAC2 Native DSD activation.
-The production VID/PID profile registry remains empty pending physical DAC
-validation.
+Android session requires the metadata path to match the exact path used for
+GET_RANGE/GET_CUR/SET_CUR negotiation. The native start boundary revalidates
+the descriptor snapshot, VID/PID, endpoint/feedback tuple, transport geometry,
+and exact profile before enabling the profile-selected UAC2 serializer.
+Producer setup is synchronized with worker startup; any submitted transfers
+are drained before a failed startup returns to clock rollback. Fatal rollback
+failure blocks automatic PCM fallback.
+
+This completes the software session-to-transfer integration, but not device
+authorization: the production VID/PID profile registry remains empty until a
+physical DAC's packing, bit order, clock divisor, and descriptor behavior have
+been independently validated. See
+[UAC2_NATIVE_DSD_INTEGRATION.md](UAC2_NATIVE_DSD_INTEGRATION.md).
