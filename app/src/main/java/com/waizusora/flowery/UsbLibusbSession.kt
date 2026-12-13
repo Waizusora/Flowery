@@ -925,7 +925,11 @@ internal class UsbLibusbSession internal constructor(
         feedbackMaxPacketSize: Int,
         feedbackInterval: Int,
         feedbackIntervalMode: Int,
-        initialPositionMs: Long = 0L
+        initialPositionMs: Long = 0L,
+        uac2MetadataJson: String? = null,
+        descriptorSnapshot: ByteArray? = null,
+        vendorId: Int = 0,
+        productId: Int = 0
     ): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
         return try {
@@ -933,7 +937,8 @@ internal class UsbLibusbSession internal constructor(
                 nativeHandle, decoderHandle, endpointAddress, rawMaxPacketSize,
                 interval, sampleRate, channels,
                 validBits, subslotBytes, dataFormat, feedbackEndpointAddress,
-                feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
+                feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs,
+                uac2MetadataJson, descriptorSnapshot, vendorId, productId
             )
             safeUsbLogI("FloweryUsbNative", "NATIVE_START result=$result sampleRate=$sampleRate channels=$channels validBits=$validBits subslotBytes=$subslotBytes dataFormat=$dataFormat endpoint=0x${endpointAddress.toString(16)} rawMaxPacketSize=$rawMaxPacketSize interval=$interval feedbackEndpoint=0x${feedbackEndpointAddress.toString(16)} feedbackPacketBytes=$feedbackMaxPacketSize feedbackInterval=$feedbackInterval feedbackIntervalMode=$feedbackIntervalMode initialPositionMs=$initialPositionMs")
             if (result == 0) Result.success(Unit)
