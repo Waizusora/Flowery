@@ -612,6 +612,43 @@ impl StreamDecoder {
         self.configure_dsd_usb_plan(plan)
     }
 
+    pub(super) fn configure_dsd_usb_output_with_uac2_profile(
+        &mut self,
+        output_rate: u32,
+        channels: u8,
+        valid_bits: u8,
+        subslot_bytes: u8,
+        endpoint_address: u8,
+        profile: crate::dsd_uac2_profiles::Uac2NativeDsdProfile,
+    ) -> Result<(), String> {
+        if self.dsd_source.is_none() {
+            return Err("Direct DSD USB transport requires a DSF or DFF source".into());
+        }
+        if usize::from(channels) != self.channels
+            || channels != profile.channels
+            || valid_bits != profile.bit_resolution
+            || subslot_bytes != profile.subslot_bytes
+            || endpoint_address != 0 && (endpoint_address & 0x80 != 0 || endpoint_address & 0x0f == 0)
+        {
+            return Err("UAC2 metadata profile does not match the active DSD source or USB transport tuple".into());
+        }
+        let divisor = u32::from(profile.clock_divisor);
+        if divisor == 0 || self.dsd_rate == 0 || self.dsd_rate % divisor != 0
+            || output_rate != self.dsd_rate / divisor
+        {
+            return Err("UAC2 profile clock divisor does not match the DSD source and negotiated transport rate".into());
+        }
+        let plan = crate::dsd_pipeline::DsdUsbOutputPlan::NativeUac2(
+            crate::dsd_uac2_profiles::Uac2NativeDsdPlan {
+                profile,
+                dsd_rate: self.dsd_rate,
+                transport_rate: output_rate,
+                endpoint_address,
+            },
+        );
+        self.configure_dsd_usb_plan(plan)
+    }
+
     fn configure_dsd_usb_plan(
         &mut self,
         plan: crate::dsd_pipeline::DsdUsbOutputPlan,
