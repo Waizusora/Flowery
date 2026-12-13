@@ -7,6 +7,30 @@ import org.junit.Test
 
 class UsbLibusbSessionTest {
     @Test
+    fun probesNearestActiveUac2ClockRateWithoutMutatingClockState() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 1,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.probeNearestUac2ClockOutputRate(
+            controlInterfaceNumber = 0,
+            paths = listOf(path),
+            requestedOutputRateHz = 44_100
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(48_000, result.getOrNull())
+        assertTrue(fake.writes.isEmpty())
+        assertTrue(fake.requests.any { it.startsWith("161:2:256:9") })
+    }
+
+    @Test
     fun parsesUac2ClockFrequencyRangesAndChecksResolution() {
         val payload = ByteArray(26)
         payload[0] = 2
