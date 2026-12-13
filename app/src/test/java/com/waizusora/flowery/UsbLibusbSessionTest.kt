@@ -12,6 +12,7 @@ class UsbLibusbSessionTest {
         assertTrue(isValidUac2ClockSelectorControls(0x03))
         assertFalse(isValidUac2ClockSelectorControls(0x00))
         assertFalse(isValidUac2ClockSelectorControls(0x02))
+        assertFalse(isValidUac2ClockSelectorControls(0x05))
     }
 
     @Test
@@ -22,6 +23,7 @@ class UsbLibusbSessionTest {
         assertFalse(isValidUac2ClockMultiplierControls(0x00)) // absent / absent
         assertFalse(isValidUac2ClockMultiplierControls(0x06)) // reserved numerator encoding
         assertFalse(isValidUac2ClockMultiplierControls(0x09)) // reserved denominator encoding
+        assertFalse(isValidUac2ClockMultiplierControls(0x15)) // reserved upper bits
     }
 
     private class FakeUsbControl : UsbControlTransfer {
