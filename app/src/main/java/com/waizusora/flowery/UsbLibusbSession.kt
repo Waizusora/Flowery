@@ -97,12 +97,13 @@ internal fun isUac2ControlPresent(controls: Int): Boolean = (controls and 0x03) 
 
 /** Selector frequency/source controls must use a defined UAC2 bit-pair value. */
 internal fun isValidUac2ClockSelectorControls(controls: Int): Boolean =
-    (controls and 0x03) == 0x01 || (controls and 0x03) == 0x03
+    controls == 0x01 || controls == 0x03
 
 internal fun isValidUac2ClockMultiplierControls(controls: Int): Boolean {
     val numeratorControl = controls and 0x03
     val denominatorControl = (controls shr 2) and 0x03
-    return (numeratorControl == 1 || numeratorControl == 3) &&
+    return (controls and 0xF0) == 0 &&
+        (numeratorControl == 1 || numeratorControl == 3) &&
         (denominatorControl == 1 || denominatorControl == 3)
 }
 
