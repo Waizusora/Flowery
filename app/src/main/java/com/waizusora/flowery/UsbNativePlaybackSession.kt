@@ -1138,7 +1138,7 @@ internal class UsbNativePlaybackSession private constructor(
                                 it.inputSources.isEmpty() ||
                                 it.inputSources.any { sourceId -> sourceId !in 1..255 } ||
                                 it.selectedPin !in 1..it.inputSources.size ||
-                                (it.controls and 0x03) !in 1..2
+                                !isValidUac2ClockSelectorControls(it.controls)
                         } ||
                         path.multipliers.any {
                             it.entityId !in 1..255 || it.inputClockId !in 1..255 ||
