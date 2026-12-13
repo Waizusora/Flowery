@@ -151,8 +151,6 @@ do not disturb the caller's Android document descriptor offset.
 - [ ] Populate and validate a real device-specific UAC2 Native DSD profile.
       UAC2 RAW_DATA alone does not define DSD word packing, bit order, or clock
       ratio.
-- [ ] Populate and validate a real device-specific UAC2 Native DSD profile. UAC2
-      RAW_DATA alone does not define DSD word packing, bit order, or clock ratio.
 - [ ] Run hardware validation on real UAC2 Native DSD, UAC3 Native DSD, and
       explicitly authorized DoP DACs. Existing USB Direct UAC2 PCM playback
       results do not validate UAC2 Native DSD. No physical Native DSD DAC test
