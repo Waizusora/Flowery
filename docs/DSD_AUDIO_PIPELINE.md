@@ -202,5 +202,14 @@ resampling stage.
 - [x] Complete UAC2 schema-v2 Android session-to-native transport integration,
       including descriptor/identity revalidation, clock-path binding, profile
       serializer selection, startup synchronization, and safe rollback/fallback.
+- [x] Add the strict UAC2 Native DSD profile qualification manifest schema
+      and Rust validator. It rejects unknown fields, oversized input, invalid
+      descriptor digests, unsupported packing/bit-order values, incomplete
+      evidence references, and bench-only qualification status. Resolution
+      compares the manifest digest with the caller-supplied digest of the live
+      raw descriptor snapshot before delegating to the descriptor/clock resolver.
+      This is qualification infrastructure only: it is not connected to the
+      production planner, does not itself verify the evidence artifacts, and
+      does not populate the production profile registry.
 - [ ] Run physical DAC verification for Native DSD and DoP, including a real
       device-specific UAC2 profile before enabling any UAC2 Native DSD device.
