@@ -1237,7 +1237,9 @@ internal class UsbNativePlaybackSession private constructor(
                 }
                 return Result.success(
                     UsbNativePlaybackSession(
-                        native, decoderHandle, outputRate, endpoint, packet,
+                        native, manager, currentDevice, rawDescriptors.copyOf(),
+                        device.vendorId, device.productId, uac2NativeDsdMetadataJson,
+                        decoderHandle, outputRate, endpoint, packet,
                         interval, channels, bits, subslot, outputDataFormat, feedbackEndpoint, feedbackPacket, feedbackInterval,
                         if (feedbackEndpoint == 0) 0 else if (isUac2) 2 else 1,
                         synchronizationType,
