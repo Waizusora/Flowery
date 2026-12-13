@@ -7,6 +7,14 @@ import org.junit.Test
 
 class UsbLibusbSessionTest {
     @Test
+    fun acceptsOnlyDefinedUac2ClockSelectorControlValues() {
+        assertTrue(isValidUac2ClockSelectorControls(0x01))
+        assertTrue(isValidUac2ClockSelectorControls(0x03))
+        assertFalse(isValidUac2ClockSelectorControls(0x00))
+        assertFalse(isValidUac2ClockSelectorControls(0x02))
+    }
+
+    @Test
     fun acceptsOnlyReadableUac2ClockMultiplierControlEncodings() {
         assertTrue(isValidUac2ClockMultiplierControls(0x05)) // read-only / read-only
         assertTrue(isValidUac2ClockMultiplierControls(0x0F)) // read-write / read-write
