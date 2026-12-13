@@ -1796,9 +1796,8 @@ mod tests {
     #[test]
     fn direct_uac2_dsd_usb_mode_preserves_clock_geometry_across_seek_and_eof() {
         use std::os::fd::AsRawFd;
-        use crate::dsd_pipeline::DsdUsbOutputPlan;
         use crate::dsd_uac2_profiles::{
-            Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdPlan, Uac2NativeDsdProfile,
+            Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile,
         };
 
         let raw: Vec<u8> = (0usize..2 * 65_536)
@@ -1824,13 +1823,15 @@ mod tests {
             bit_order: Uac2DsdBitOrder::MostSignificantBitFirst,
             clock_divisor: 32,
         };
-        let plan = DsdUsbOutputPlan::NativeUac2(Uac2NativeDsdPlan {
-            profile,
-            dsd_rate: 2_822_400,
-            transport_rate: 88_200,
-            endpoint_address: 0x01,
-        });
-        decoder.configure_dsd_usb_plan(plan).unwrap();
+        assert!(decoder.configure_dsd_usb_output_with_uac2_profile(
+            96_000, 2, 32, 4, 0x01, profile,
+        ).is_err());
+        assert!(decoder.configure_dsd_usb_output_with_uac2_profile(
+            88_200, 2, 32, 4, 0x81, profile,
+        ).is_err());
+        decoder.configure_dsd_usb_output_with_uac2_profile(
+            88_200, 2, 32, 4, 0x01, profile,
+        ).unwrap();
 
         let first = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
         assert_eq!(first.len(), 64 * 2 * 4);
