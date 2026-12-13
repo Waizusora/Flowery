@@ -133,6 +133,60 @@ pub(crate) fn candidate_json(
     Ok(json)
 }
 
+fn profile_matches_metadata(
+    metadata: &Uac2NativeDsdMetadata,
+    profile: &crate::dsd_uac2_profiles::Uac2NativeDsdProfile,
+) -> Result<(), String> {
+    use crate::dsd_uac2_profiles::{Uac2DsdBitOrder, Uac2DsdPacking};
+    let packing = match profile.packing {
+        Uac2DsdPacking::ByteInterleaved => "ByteInterleaved",
+        Uac2DsdPacking::Word16Le => "Word16Le",
+        Uac2DsdPacking::Word32Le => "Word32Le",
+        Uac2DsdPacking::Word32Be => "Word32Be",
+    };
+    let bit_order = match profile.bit_order {
+        Uac2DsdBitOrder::MostSignificantBitFirst => "MostSignificantBitFirst",
+        Uac2DsdBitOrder::LeastSignificantBitFirst => "LeastSignificantBitFirst",
+    };
+    if metadata.vendor_id != profile.vendor_id
+        || metadata.product_id != profile.product_id
+        || metadata.streaming_interface_number != profile.interface_number
+        || metadata.alternate_setting != profile.alternate_setting
+        || metadata.channels != profile.channels
+        || metadata.subslot_bytes != profile.subslot_bytes
+        || metadata.bit_resolution != profile.bit_resolution
+        || metadata.packing != packing
+        || metadata.bit_order != bit_order
+        || metadata.clock_divisor != profile.clock_divisor
+    {
+        return Err("UAC2 schema v2 transport metadata does not match the exact validated device profile".into());
+    }
+    Ok(())
+}
+
+/// Revalidate the versioned contract at the native transfer boundary and
+/// authorize its packing only through the exact production VID/PID profile.
+pub(crate) fn resolve_profile_for_transfer(
+    json: &str,
+    descriptors: &[u8],
+    actual_vendor_id: u16,
+    actual_product_id: u16,
+) -> Result<crate::dsd_uac2_profiles::Uac2NativeDsdProfile, String> {
+    let metadata = validate_json_against_descriptors(
+        json, descriptors, actual_vendor_id, actual_product_id,
+    )?;
+    let profile = crate::dsd_uac2_profiles::find_profile(
+        actual_vendor_id,
+        actual_product_id,
+        metadata.streaming_interface_number,
+        metadata.alternate_setting,
+    ).copied().ok_or_else(|| {
+        "No production-validated UAC2 Native DSD profile authorizes this USB alternate".to_string()
+    })?;
+    profile_matches_metadata(&metadata, &profile)?;
+    Ok(profile)
+}
+
 /// Validate metadata against the exact raw USB configuration descriptor snapshot.
 /// This is structural validation only; it does not authorize a production profile.
 pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], actual_vendor_id: u16, actual_product_id: u16) -> Result<Uac2NativeDsdMetadata, String> {
@@ -187,6 +241,30 @@ pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], 
 mod tests {
     use super::{candidate_json, validate_json, validate_json_against_descriptors};
     fn valid() -> &'static str { r#"{"schema_version":2,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7],"clock_selector_steps":[],"clock_multiplier_steps":[]}"# }
+    #[test]
+    fn schema_v2_transport_tuple_must_match_exact_profile() {
+        use crate::dsd_uac2_profiles::{Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdProfile};
+        let metadata: super::Uac2NativeDsdMetadata = serde_json::from_str(valid()).unwrap();
+        let profile = Uac2NativeDsdProfile {
+            vendor_id: 0x1234, product_id: 0x5678,
+            interface_number: 1, alternate_setting: 2,
+            channels: 2, subslot_bytes: 4, bit_resolution: 32,
+            packing: Uac2DsdPacking::Word32Le,
+            bit_order: Uac2DsdBitOrder::MostSignificantBitFirst,
+            clock_divisor: 32,
+        };
+        assert!(super::profile_matches_metadata(&metadata, &profile).is_ok());
+        let mut wrong_packing = profile;
+        wrong_packing.packing = Uac2DsdPacking::Word32Be;
+        assert!(super::profile_matches_metadata(&metadata, &wrong_packing).is_err());
+        let mut wrong_order = profile;
+        wrong_order.bit_order = Uac2DsdBitOrder::LeastSignificantBitFirst;
+        assert!(super::profile_matches_metadata(&metadata, &wrong_order).is_err());
+        let mut wrong_clock = profile;
+        wrong_clock.clock_divisor = 64;
+        assert!(super::profile_matches_metadata(&metadata, &wrong_clock).is_err());
+    }
+
     #[test] fn accepts_well_formed_metadata_contract() { assert!(validate_json(valid()).is_ok()); }
     #[test] fn rejects_unknown_fields_and_oversized_payloads() {
         let malformed = format!("{},\"unexpected\":true}}", valid().trim_end_matches('}'));
