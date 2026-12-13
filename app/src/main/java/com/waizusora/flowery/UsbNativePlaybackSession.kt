@@ -367,10 +367,10 @@ internal class UsbNativePlaybackSession private constructor(
         }
     }
     /** True only when descriptors expose a readable Feature Unit volume control. */
-    fun hasHardwareVolumeControl(): Boolean = dataFormat !in 4..5 && uacVolumeControl?.supportsRead == true
+    fun hasHardwareVolumeControl(): Boolean = dataFormat !in 4..6 && uacVolumeControl?.supportsRead == true
 
     /** True only when at least one Feature Unit channel advertises host-writable volume. */
-    fun hasWritableHardwareVolumeControl(): Boolean = dataFormat !in 4..5 && uacVolumeControl?.supportsWrite == true
+    fun hasWritableHardwareVolumeControl(): Boolean = dataFormat !in 4..6 && uacVolumeControl?.supportsWrite == true
 
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
@@ -385,7 +385,7 @@ internal class UsbNativePlaybackSession private constructor(
     @Synchronized
     fun setVolumeFraction(fraction: Float): Result<UacVolumeSnapshot> {
         volumeWriteVerified = false
-        if (dataFormat in 4..5) {
+        if (dataFormat in 4..6) {
             return Result.failure(IllegalStateException("Volume changes are disabled for bit-preserving DSD transport"))
         }
         val control = uacVolumeControl
