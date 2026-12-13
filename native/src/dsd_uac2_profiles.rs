@@ -164,12 +164,18 @@ pub(crate) fn resolve(
         return Err("DSD rate is not divisible by the profile transport clock ratio".into());
     }
     let transport_rate = dsd_rate / u32::from(profile.clock_divisor);
+    // UAC2 sampling frequencies are advertised by the Clock Source GET_RANGE
+    // control, not by the Type I RAW_DATA alternate. Preserve explicit parser
+    // constraints when present; otherwise defer the authoritative rate check
+    // to Android's live Clock Source GET_RANGE negotiation before transfer.
+    let has_descriptor_rate_constraint =
+        !format.sample_rates.is_empty() || format.continuous_rate_range.is_some();
     let rate_advertised = format.sample_rates.contains(&transport_rate)
         || format.continuous_rate_range.is_some_and(|(min, max)| {
             transport_rate >= min && transport_rate <= max
         });
-    if !rate_advertised {
-        return Err("Profile transport clock is outside the alternate's advertised rate range".into());
+    if has_descriptor_rate_constraint && !rate_advertised {
+        return Err("Profile transport clock is outside the alternate's explicit rate constraints".into());
     }
     if negotiated_clock_rate != transport_rate {
         return Err(format!(
