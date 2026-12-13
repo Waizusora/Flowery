@@ -17,7 +17,7 @@ class Uac2NativeDsdMetadataTest {
 
     @Test fun serializesVersionedContract() {
         val json = org.json.JSONObject(valid().toJson())
-        assertEquals(1, json.getInt("schema_version"))
+        assertEquals(Uac2NativeDsdMetadata.SCHEMA_VERSION, json.getInt("schema_version"))
         assertEquals(0x1234, json.getInt("vendor_id"))
         assertEquals(88_200, json.getInt("transport_rate"))
         assertEquals(7, json.getJSONArray("clock_path_entities").getInt(0))
