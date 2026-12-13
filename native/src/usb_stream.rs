@@ -1479,6 +1479,27 @@ fn run_worker(
         }
     }
 
+    // Complete all deterministic scheduler sizing before submitting feedback
+    // or audio transfers, so a setup error cannot return with live callbacks.
+    let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
+        config.sample_rate,
+        u64::from(config.interval_us),
+    ).and_then(|frames| usize::try_from(frames)
+        .map_err(|_| String::from("USB recovery packet frame bound exceeds platform limits"))) {
+        Ok(frames) => frames,
+        Err(message) => {
+            startup_signal.failed(format!("Unable to size USB recovery prebuffer: {message}"));
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, format!("Unable to size USB recovery prebuffer: {message}"));
+            return;
+        }
+    };
+
+    let recovery_prebuffer_frames = recovery_packet_frames
+        .saturating_mul(PACKETS_PER_TRANSFER)
+        .saturating_mul(2);
+
     let mut feedback_slot = match (config.feedback_endpoint, config.feedback_packet_bytes) {
         (Some(endpoint), Some(packet_bytes)) => match create_feedback_slot(Arc::clone(&session), endpoint, packet_bytes) {
             Ok(mut slot) => {
@@ -1546,23 +1567,6 @@ fn run_worker(
     let mut feedback_fresh_epoch_started_at: Option<Instant> = None;
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
-    let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
-        config.sample_rate,
-        u64::from(config.interval_us),
-    ).and_then(|frames| usize::try_from(frames)
-        .map_err(|_| String::from("USB recovery packet frame bound exceeds platform limits"))) {
-        Ok(frames) => frames,
-        Err(message) => {
-            startup_signal.failed(format!("Unable to size USB recovery prebuffer: {message}"));
-            producer_stop.store(true, Ordering::Release);
-            let _ = producer_thread.join();
-            set_error(&error, &status, format!("Unable to size USB recovery prebuffer: {message}"));
-            return;
-        }
-    };
-    let recovery_prebuffer_frames = recovery_packet_frames
-        .saturating_mul(PACKETS_PER_TRANSFER)
-        .saturating_mul(2);
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
         && crate::usb_feedback::audio_clock_is_ready_with_lock(
@@ -1597,11 +1601,12 @@ fn run_worker(
         } else {
             message
         });
-        producer_stop.store(true, Ordering::Release);
-        let _ = producer_thread.join();
-        return;
+        // Do not return here: earlier slots or the feedback endpoint may
+        // already be submitted. The normal worker loop must cancel and drain
+        // every callback-owned transfer before the thread exits.
+    } else {
+        startup_signal.ready();
     }
-    startup_signal.ready();
 
     let mut cancelling = false;
     let mut drain_started_at: Option<Instant> = None;
