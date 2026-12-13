@@ -171,7 +171,7 @@ pub(crate) fn resolve_profile_for_transfer(
     descriptors: &[u8],
     actual_vendor_id: u16,
     actual_product_id: u16,
-) -> Result<crate::dsd_uac2_profiles::Uac2NativeDsdProfile, String> {
+) -> Result<(crate::dsd_uac2_profiles::Uac2NativeDsdProfile, Uac2NativeDsdMetadata), String> {
     let metadata = validate_json_against_descriptors(
         json, descriptors, actual_vendor_id, actual_product_id,
     )?;
@@ -184,7 +184,7 @@ pub(crate) fn resolve_profile_for_transfer(
         "No production-validated UAC2 Native DSD profile authorizes this USB alternate".to_string()
     })?;
     profile_matches_metadata(&metadata, &profile)?;
-    Ok(profile)
+    Ok((profile, metadata))
 }
 
 /// Validate metadata against the exact raw USB configuration descriptor snapshot.
