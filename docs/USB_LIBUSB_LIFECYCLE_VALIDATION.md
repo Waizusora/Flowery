@@ -49,3 +49,16 @@ The `native/src/usb_isochronous.rs` tests cover:
 - Exact underrun behavior under real host-controller load and all DAC feedback implementations remains hardware-unverified.
 
 Acceptance requires Android device tests for repeated play/pause/resume/seek/stop, unplug during active transfers, forced transfer errors, and confirmation that every submitted transfer completes or is safely retained before any buffer/user-data/session memory is released.
+
+## libusb 1.0.30 upgrade audit
+
+- Android runtime library source is the official upstream libusb release archive, built by `scripts/build_android_libusb_shared.sh`; the default release is pinned to `1.0.30`.
+- The Android build produces shared `libusb-1.0.so` libraries for `arm64-v8a` and `x86_64`. The Rust `libusb1-sys 0.7` crate supplies FFI bindings; it does not replace the separately packaged Android shared library.
+- Android USB access continues to use the permission-authorized file descriptor owned by `UsbDeviceConnection`. Flowery sets `LIBUSB_OPTION_NO_DEVICE_DISCOVERY` before initialization and wraps the supplied descriptor with `libusb_wrap_sys_device()`. The Java connection must remain open until native transfers are drained and the libusb session is closed.
+- No Rust FFI signatures or UAC transport semantics are changed by this version bump. UAC1/UAC2 descriptor interpretation, clock negotiation, alternate-setting selection, isochronous scheduling, feedback handling, and PCM conversion remain Flowery responsibilities.
+- Upstream 1.0.30 includes an Android fix for intermittent `get_usbfs_fd()` failures and improved descriptor-parsing memory safety. These release notes do not establish that Flowery's supplied-fd path or every Android vendor kernel is free of access failures; device testing remains required.
+- CI verifies the pkg-config version, shared-object SONAME, and ELF machine for both Android ABIs, then compiles the Rust native targets and packages the libraries in the APK.
+
+## Remaining validation after the version bump
+
+Host unit tests and Android emulator tests cannot establish physical USB host-controller behavior. On real Android hardware, validate permission grant/revoke, open and close using the supplied descriptor, repeated reconnects, UAC1/UAC2 enumeration, active-stream unplug, cancellation callback draining, and sustained isochronous playback with feedback-enabled DACs. Record Android model, OS build, DAC identity, ABI, and logs for every result.
