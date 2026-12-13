@@ -101,6 +101,38 @@ to PCM path after the source position is restored. A fatal clock rollback
 failure never falls back. Explicit Native DSD selection and explicit DoP
 selection do not silently change transport modes.
 
+## Device-specific profile qualification manifest (Stage 38)
+
+Stage 38 adds a strict JSON manifest contract in
+`schemas/uac2-native-dsd-profile-v1.schema.json` and the Rust validator in
+`native/src/dsd_uac2_profile_manifest.rs`. The manifest records the exact
+VID/PID, AudioStreaming interface and alternate, channel/subslot/bit geometry,
+packing, bit order, clock divisor, qualification status, and evidence
+references. Unknown fields are rejected, the input is bounded to 16 KiB, and
+the descriptor digest must be a lowercase 64-character SHA-256 value.
+
+Only `physical_verified` manifests are eligible for resolution;
+`bench_only` manifests are rejected. The resolver compares the manifest
+digest with the live descriptor digest supplied by its caller, then delegates
+to the existing descriptor/clock profile resolver. The caller must calculate
+that digest from the exact raw configuration-descriptor snapshot being
+validated; a digest copied from manifest input is not sufficient. Evidence
+references are identifiers for the qualification artifacts and still require
+independent human review—they are not cryptographic proof of the packing,
+bit-order, clock-ratio, or physical-test claims.
+
+This validator is qualification infrastructure, not a production profile
+registry entry or a device authorization mechanism. It is not yet wired into
+the production planner, and the production UAC2 Native DSD registry remains
+empty. No device is enabled merely by supplying a manifest.
+
+Regression tests cover successful matching resolution, bench-only and missing
+evidence rejection, invalid schema/digest/packing and unknown-field rejection,
+descriptor and live-clock mismatch, and the 16 KiB input bound. CI run
+[#49096820739](https://github.com/Waizusora/Flowery/actions/runs/49096820739)
+passed on branch `try` at commit
+`7d88aafed4c39722c553c52f800c8094eafe649d`.
+
 ## Regression coverage
 
 Synthetic tests cover:
