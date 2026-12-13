@@ -324,3 +324,24 @@ UAC1 AudioStreaming class-specific endpoint descriptors (EP_GENERAL) are
 required to use their canonical seven-byte length; oversized descriptors are
 rejected instead of being partially interpreted. These are host-side software
 regressions and do not replace testing against physical DAC descriptors.
+
+## Stage 37 UAC2 Native DSD clock-topology metadata
+
+The UAC2 Native DSD candidate metadata contract is schema version 2. In
+addition to the ordered clock entity IDs and terminal Clock Source controls,
+it carries every Clock Selector step (entity ID, control bits, input clock
+IDs, and the one-based input pin represented by that candidate path) and every
+Clock Multiplier step (entity ID, control bits, and upstream clock ID).
+The selector pin is a path candidate derived from the descriptor graph; it is
+not asserted to be the device's currently selected pin. Runtime selector
+readback/selection remains a separate control-transfer operation.
+
+Rust deserializes these topology records and compares the complete selector
+and multiplier sequences against the exact parsed descriptor snapshot. The
+Kotlin metadata DTO mirrors schema version 2 and validates the topology field
+ranges before serialization. A metadata mismatch rejects the candidate.
+This is metadata/descriptor validation only: the UAC2 Native DSD serializer,
+clock negotiation for that transport, and dedicated live transfer path remain
+unimplemented, so the planner continues to refuse UAC2 Native DSD activation.
+The production VID/PID profile registry remains empty pending physical DAC
+validation.
