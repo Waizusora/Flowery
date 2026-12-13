@@ -501,20 +501,38 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                         "error": format!("{uac3_error}; UAC2 profile resolution: {profile_error}")
                     }),
                     Ok(profile_plan) => {
-                        // Never route profile-specific UAC2 bytes through the
-                        // unrelated UAC3 64-bit serializer.
-                        serde_json::json!({
-                            "ok": false,
-                            "error": "A matching UAC2 Native DSD profile was found, but its profile-specific USB serializer is not yet integrated; refusing unsafe transport activation",
-                            "uac2_profile_candidate": {
-                                "interface_number": profile_plan.profile.interface_number,
-                                "alternate_setting": profile_plan.profile.alternate_setting,
-                                "transport_rate": profile_plan.transport_rate,
-                                "endpoint_address": profile_plan.endpoint_address,
-                                "packing": format!("{:?}", profile_plan.profile.packing),
-                                "bit_order": format!("{:?}", profile_plan.profile.bit_order)
-                            }
-                        })
+                        // This is a validation candidate only. The profile-specific
+                        // serializer and UAC2 live transfer path remain disabled.
+                        let format = parsed.formats.iter().find(|format| {
+                            format.interface_number == profile_plan.profile.interface_number
+                                && format.alternate_setting == profile_plan.profile.alternate_setting
+                        });
+                        let candidate = format.and_then(|format| {
+                            crate::usb_uac2::parse_playback_clock_info_for_interface(
+                                &bytes, Some(profile_plan.profile.interface_number),
+                            ).and_then(|clock| {
+                                crate::dsd_uac2_metadata::candidate_json(&profile_plan, format, &clock)
+                            })
+                        });
+                        match candidate {
+                            Ok(metadata_json) => serde_json::json!({
+                                "ok": false,
+                                "error": "UAC2 profile and descriptor metadata validated as a candidate, but its profile-specific USB serializer and live transfer path are not integrated; refusing transport activation",
+                                "uac2_profile_candidate": {
+                                    "interface_number": profile_plan.profile.interface_number,
+                                    "alternate_setting": profile_plan.profile.alternate_setting,
+                                    "transport_rate": profile_plan.transport_rate,
+                                    "endpoint_address": profile_plan.endpoint_address,
+                                    "packing": format!("{:?}", profile_plan.profile.packing),
+                                    "bit_order": format!("{:?}", profile_plan.profile.bit_order)
+                                },
+                                "uac2_native_dsd_metadata": serde_json::from_str::<serde_json::Value>(&metadata_json).unwrap_or(serde_json::Value::Null)
+                            }),
+                            Err(error) => serde_json::json!({
+                                "ok": false,
+                                "error": format!("UAC2 profile matched but complete metadata candidate construction failed: {error}; refusing transport activation")
+                            })
+                        }
                     }
                 }
             }
