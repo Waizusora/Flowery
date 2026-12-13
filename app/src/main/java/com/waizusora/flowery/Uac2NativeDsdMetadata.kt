@@ -11,7 +11,7 @@ internal data class Uac2DsdMultiplierStep(
 )
 
 /**
- * Version 1 of the Kotlin -> JNI UAC2 Native DSD metadata contract.
+ * Version 2 of the Kotlin -> JNI UAC2 Native DSD metadata contract.
  * This is descriptive metadata only: native descriptor/profile validation and
  * clock readback are separate gates. Construct only from a native planner result.
  */
