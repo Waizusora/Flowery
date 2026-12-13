@@ -1363,6 +1363,29 @@ fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
 }
 
 #[cfg(target_os = "android")]
+struct WorkerStartupSignal(Option<std::sync::mpsc::SyncSender<Result<(), String>>>);
+
+#[cfg(target_os = "android")]
+impl WorkerStartupSignal {
+    fn ready(&mut self) {
+        if let Some(sender) = self.0.take() { let _ = sender.send(Ok(())); }
+    }
+
+    fn failed(&mut self, message: impl Into<String>) {
+        if let Some(sender) = self.0.take() { let _ = sender.send(Err(message.into())); }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for WorkerStartupSignal {
+    fn drop(&mut self) {
+        if let Some(sender) = self.0.take() {
+            let _ = sender.send(Err("USB worker exited before startup validation completed".into()));
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
 fn run_worker(
     session: Arc<crate::usb_libusb::UsbSession>,
     decoder_handle: i64,
@@ -1376,7 +1399,9 @@ fn run_worker(
     pause_ack_generation: Arc<AtomicU64>,
     error: Arc<Mutex<String>>,
     feedback_telemetry: Arc<FeedbackTelemetry>,
+    startup_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) {
+    let mut startup_signal = WorkerStartupSignal(Some(startup_tx));
     // Initialize the monotonic callback clock before any transfer can complete.
     let _ = CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now);
     let mut performance_hint = crate::performance_hint::WorkerHint::for_current_thread();
@@ -1391,6 +1416,7 @@ fn run_worker(
     let mut feedback_tracker = match FeedbackRateTracker::new(0.25) {
         Ok(tracker) => tracker,
         Err(message) => {
+            startup_signal.failed(format!("Unable to initialize USB feedback tracker: {message}"));
             set_error(&error, &status, format!("Unable to initialize USB feedback tracker: {message}"));
             return;
         }
@@ -1400,6 +1426,7 @@ fn run_worker(
     let mut feedback_outlier_guard = match FeedbackOutlierGuard::new(3) {
         Ok(guard) => guard,
         Err(message) => {
+            startup_signal.failed(format!("Unable to initialize USB feedback outlier guard: {message}"));
             set_error(&error, &status, format!("Unable to initialize USB feedback outlier guard: {message}"));
             return;
         }
@@ -1412,10 +1439,12 @@ fn run_worker(
         Ok(None) => {
             // Stop may arrive while startup waits for the decoder lock.
             // Treat this as an orderly worker stop, not a decoder failure.
+            startup_signal.failed("USB worker stopped before the decoder producer was ready");
             status.store(2, Ordering::Release);
             return;
         }
         Err(message) => {
+            startup_signal.failed(format!("Unable to start USB PCM decoder producer: {message}"));
             set_error(&error, &status, format!("Unable to start USB PCM decoder producer: {message}"));
             return;
         }
@@ -1423,6 +1452,7 @@ fn run_worker(
     let ring_size = match transfer_ring_size(config.sample_rate, config.interval_us) {
         Ok(size) => size,
         Err(message) => {
+            startup_signal.failed(format!("Unable to size USB transfer ring: {message}"));
             producer_stop.store(true, Ordering::Release);
             let _ = producer_thread.join();
             set_error(&error, &status, format!("Unable to size USB transfer ring: {message}"));
@@ -1439,6 +1469,7 @@ fn run_worker(
         match create_slot(Arc::clone(&session), config.endpoint, config.max_packet_bytes) {
             Ok(slot) => slots.push(slot),
             Err(message) => {
+                startup_signal.failed(message.clone());
                 producer_stop.store(true, Ordering::Release);
                 let _ = producer_thread.join();
                 set_error(&error, &status, message);
@@ -1452,6 +1483,7 @@ fn run_worker(
         (Some(endpoint), Some(packet_bytes)) => match create_feedback_slot(Arc::clone(&session), endpoint, packet_bytes) {
             Ok(mut slot) => {
                 if let Err(message) = submit_feedback(&mut slot, config) {
+                    startup_signal.failed(message.clone());
                     producer_stop.store(true, Ordering::Release);
                     let _ = producer_thread.join();
                     set_error(&error, &status, message);
@@ -1462,6 +1494,7 @@ fn run_worker(
                 Some(slot)
             }
             Err(message) => {
+                startup_signal.failed(message.clone());
                 producer_stop.store(true, Ordering::Release);
                 let _ = producer_thread.join();
                 set_error(&error, &status, message);
@@ -1520,6 +1553,7 @@ fn run_worker(
         .map_err(|_| String::from("USB recovery packet frame bound exceeds platform limits"))) {
         Ok(frames) => frames,
         Err(message) => {
+            startup_signal.failed(format!("Unable to size USB recovery prebuffer: {message}"));
             producer_stop.store(true, Ordering::Release);
             let _ = producer_thread.join();
             set_error(&error, &status, format!("Unable to size USB recovery prebuffer: {message}"));
@@ -1555,6 +1589,19 @@ fn run_worker(
             last_submit_at = Some(submitted_at);
         }
     }
+
+    if status.load(Ordering::Acquire) < 0 {
+        let message = error.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        startup_signal.failed(if message.is_empty() {
+            "USB worker failed while preparing its initial isochronous transfer ring".into()
+        } else {
+            message
+        });
+        producer_stop.store(true, Ordering::Release);
+        let _ = producer_thread.join();
+        return;
+    }
+    startup_signal.ready();
 
     let mut cancelling = false;
     let mut drain_started_at: Option<Instant> = None;
@@ -2229,6 +2276,7 @@ fn spawn_worker(
     let thread_error = Arc::clone(&error);
     let feedback_telemetry = Arc::new(FeedbackTelemetry::default());
     let thread_feedback_telemetry = Arc::clone(&feedback_telemetry);
+    let (startup_tx, startup_rx) = std::sync::mpsc::sync_channel(1);
     let worker_thread = thread::Builder::new()
         .name("flowery-usb-iso-out".into())
         .spawn(move || {
@@ -2237,10 +2285,28 @@ fn spawn_worker(
                 session, decoder_handle, config, thread_stop, thread_status,
                 thread_played_frames, thread_paused, thread_pause_drained,
                 thread_pause_request_generation, thread_pause_ack_generation, thread_error,
-                thread_feedback_telemetry,
+                thread_feedback_telemetry, startup_tx,
             )
         })
         .map_err(|e| e.to_string())?;
+    match startup_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(())) => {}
+        Ok(Err(message)) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err(message);
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err("Timed out waiting for USB decoder/serializer startup validation".into());
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err("USB worker exited before reporting startup validation".into());
+        }
+    }
     workers().lock().unwrap_or_else(|e| e.into_inner()).insert(
         session_handle,
         UsbStreamWorker {
