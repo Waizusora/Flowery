@@ -517,8 +517,11 @@ fn start_pcm_producer(
             ).map_err(|error| error.to_string())?;
             return Ok(Some((queue, worker)));
         }
+        if matches!(config.data_format, 4 | 5 | 6) {
+            return Err("Native DSD and DoP USB transports require a DSD source".into());
+        }
         if config.data_format != 1 {
-            return Err("DSD output mode must be PCM fallback, DoP, or negotiated UAC3 Native DSD".into());
+            return Err("DSD PCM fallback requires a signed PCM USB output tuple".into());
         }
         let output_format = output_format.validate().map_err(str::to_string)?;
         let dither_seed = (decoder_handle as u64)
