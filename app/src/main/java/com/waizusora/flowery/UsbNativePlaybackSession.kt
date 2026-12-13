@@ -122,6 +122,12 @@ internal fun usbFramesToMilliseconds(frames: Long, sampleRate: Int): Long {
 
 internal class UsbNativePlaybackSession private constructor(
     private val usb: UsbLibusbSession,
+    private val usbManager: UsbManager,
+    private val expectedUsbDevice: UsbDevice,
+    private val rawDescriptorSnapshot: ByteArray,
+    private val actualVendorId: Int,
+    private val actualProductId: Int,
+    private val uac2NativeDsdMetadataJson: String?,
     private val decoderHandle: Long,
     private val sampleRate: Int,
     private val endpoint: Int,
@@ -159,7 +165,7 @@ internal class UsbNativePlaybackSession private constructor(
     private val autoDsdFallbackAllowed: Boolean
 ) : Closeable {
     internal val shouldFallbackToPcmOnStartFailure: Boolean
-        get() = autoDsdFallbackAllowed && dataFormat == 4
+        get() = autoDsdFallbackAllowed && dataFormat in setOf(4, 6)
     internal val outputSampleRateHz: Int get() = sampleRate
     internal val outputBitDepth: Int get() = validBits
     internal val outputFormatLabel: String
@@ -169,6 +175,7 @@ internal class UsbNativePlaybackSession private constructor(
             3 -> "IEEE Float32"
             4 -> "Native DSD · UAC3 64-bit"
             5 -> "DoP 1.1 · 24-bit carrier"
+            6 -> "Native DSD · UAC2 profile"
             else -> "Unknown USB format"
         }
     internal val resamplingRequired: Boolean get() = requiresResampling
@@ -178,6 +185,7 @@ internal class UsbNativePlaybackSession private constructor(
     internal val clockNegotiationMode: String
         get() = when {
             dataFormat == 4 && uac2ClockSourceEntity != null -> "UAC3_GET_CUR_SET_CUR_VERIFIED"
+            dataFormat == 6 && uac2ClockSourceEntity != null -> "UAC2_NATIVE_DSD_GET_CUR_SET_CUR_VERIFIED"
             uac2ClockSourceEntity != null -> "UAC2/UAC3_GET_CUR_SET_CUR_VERIFIED"
             uac1SampleRateControlAdvertised -> "UAC1_SET_CUR"
             else -> "UAC1_FIXED_RATE_DESCRIPTOR"
@@ -190,9 +198,50 @@ internal class UsbNativePlaybackSession private constructor(
     @Volatile private var cachedVolumeSnapshot: UacVolumeSnapshot? = null
     @Volatile private var volumeWriteVerified = false
 
+    private fun revalidateUac2SessionBeforeTransfer(): Result<Unit> {
+        if (dataFormat != 6) return Result.success(Unit)
+        val metadata = uac2NativeDsdMetadataJson
+            ?: return Result.failure(IllegalStateException("UAC2 Native DSD session is missing schema v2 metadata"))
+        val current = currentConnectedUsbDevice(usbManager, expectedUsbDevice)
+            ?: return Result.failure(IllegalStateException("UAC2 device detached or identity changed before transfer"))
+        if (!usbManager.hasPermission(current) ||
+            current.vendorId != actualVendorId || current.productId != actualProductId
+        ) {
+            return Result.failure(SecurityException("UAC2 USB permission or VID/PID identity changed before transfer"))
+        }
+        val probe = usbManager.openDevice(current)
+            ?: return Result.failure(IllegalStateException("Unable to reopen UAC2 device for pre-transfer descriptor validation"))
+        val currentDescriptors = try {
+            probe.rawDescriptors.copyOf()
+        } finally {
+            probe.close()
+        }
+        if (!rawDescriptorSnapshot.contentEquals(currentDescriptors)) {
+            return Result.failure(IllegalStateException("UAC2 descriptor snapshot changed before transfer; refusing stale metadata"))
+        }
+        return try {
+            val validation = JSONObject(
+                NativeAudio.nativeValidateUac2NativeDsdMetadata(
+                    metadata, currentDescriptors, current.vendorId, current.productId
+                )
+            )
+            if (validation.optBoolean("ok") &&
+                validation.optBoolean("descriptor_validated") &&
+                validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
+            ) Result.success(Unit)
+            else Result.failure(IllegalStateException(
+                validation.optString("error", "UAC2 schema v2 pre-transfer validation failed")
+            ))
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+    }
+
     @Synchronized
     fun start(initialPositionMs: Long = 0L, applySafeStartupVolume: Boolean = true): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB playback session is closed"))
+        val metadataValidation = revalidateUac2SessionBeforeTransfer()
+        if (metadataValidation.isFailure) return metadataValidation
         Log.i("FloweryUsbNative", "PLAYBACK_START_BEGIN sampleRate=$sampleRate channels=$channels validBits=$validBits subslotBytes=$subslotBytes dataFormat=$dataFormat endpoint=0x${endpoint.toString(16)} maxPacketSize=$maxPacketSize interval=$interval uac2=${uac2ClockSourceEntity != null} feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackMaxPacketSize")
         val negotiateClock: () -> Result<Unit> = if (uac2ClockSourceEntity != null) {
             val controlInterface = uac2ControlInterface
@@ -226,11 +275,15 @@ internal class UsbNativePlaybackSession private constructor(
         val result = startUsbPlaybackTransaction(
             negotiateClock = negotiateClock,
             startNativePlayback = {
-                if (dataFormat !in 4..5) prepareFeatureUnitVolume(applySafeStartupVolume)
+                if (dataFormat !in 4..6) prepareFeatureUnitVolume(applySafeStartupVolume)
                 usb.startPlayback(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
-                    feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
+                    feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs,
+                    uac2NativeDsdMetadataJson?.takeIf { dataFormat == 6 },
+                    rawDescriptorSnapshot.takeIf { dataFormat == 6 }?.copyOf(),
+                    if (dataFormat == 6) actualVendorId else 0,
+                    if (dataFormat == 6) actualProductId else 0
                 )
             },
             rollbackClock = { usb.rollbackClockNegotiation() },
@@ -321,7 +374,7 @@ internal class UsbNativePlaybackSession private constructor(
 
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
-        if (dataFormat in 4..5) {
+        if (dataFormat in 4..6) {
             return Result.failure(IllegalStateException("Hardware volume control is disabled for bit-preserving DSD transport"))
         }
         val control = uacVolumeControl
