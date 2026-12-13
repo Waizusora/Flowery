@@ -178,11 +178,22 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
+        let feedback_descriptor_matches = crate::usb_audio::parse_configuration_descriptors(&descriptors)
+            .formats.iter().any(|format| {
+                format.protocol == 0x20
+                    && format.endpoint_address == Some(endpoint as u8)
+                    && format.max_packet_size == Some(raw_max_packet_size as u16)
+                    && format.interval == Some(interval as u8)
+                    && format.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8
+                    && format.feedback_max_packet_size.unwrap_or(0) == feedback_max_packet_size as u16
+                    && format.feedback_interval.unwrap_or(0) == feedback_interval as u8
+            });
         match crate::dsd_uac2_metadata::resolve_profile_for_transfer(
             &json, &descriptors, actual_vendor_id as u16, actual_product_id as u16,
         ) {
             Ok((profile, metadata))
-                if metadata.endpoint_address == endpoint as u8
+                if feedback_descriptor_matches
+                    && metadata.endpoint_address == endpoint as u8
                     && metadata.max_packet_size == raw_max_packet_size as u16
                     && metadata.interval == interval as u8
                     && metadata.transport_rate == sample_rate as u32
@@ -623,7 +634,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                             });
                             Ok(serde_json::json!({
                                 "ok": true,
-                                "plan": plan_value,
+                                "plan": plan_value.clone(),
                                 "uac2_native_dsd_metadata": plan_value["uac2_native_dsd_metadata"].clone(),
                                 "output_sample_rate": profile_plan.transport_rate,
                                 "output_valid_bits": profile_plan.profile.bit_resolution,
