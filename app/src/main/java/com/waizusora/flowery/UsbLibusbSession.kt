@@ -95,6 +95,10 @@ internal fun isUac2ControlWritable(controls: Int): Boolean = (controls and 0x02)
 /** True when a UAC2 bit pair is present (read-only or programmable). */
 internal fun isUac2ControlPresent(controls: Int): Boolean = (controls and 0x03) != 0
 
+/** Selector frequency/source controls must use a defined UAC2 bit-pair value. */
+internal fun isValidUac2ClockSelectorControls(controls: Int): Boolean =
+    (controls and 0x03) == 0x01 || (controls and 0x03) == 0x03
+
 internal fun isValidUac2ClockMultiplierControls(controls: Int): Boolean {
     val numeratorControl = controls and 0x03
     val denominatorControl = (controls shr 2) and 0x03
@@ -626,7 +630,7 @@ internal class UsbLibusbSession internal constructor(
                         if (selector.entityId !in 1..255 || selector.inputSources.isEmpty() ||
                             selector.inputSources.any { it !in 1..255 } ||
                             selector.selectedPin !in 1..selector.inputSources.size ||
-                            !isUac2ControlPresent(selector.controls)) {
+                            !isValidUac2ClockSelectorControls(selector.controls)) {
                             failures += "invalid selector descriptor controls"; valid = false; break
                         }
                         val selectorIndex = (selector.entityId shl 8) or controlInterfaceNumber
