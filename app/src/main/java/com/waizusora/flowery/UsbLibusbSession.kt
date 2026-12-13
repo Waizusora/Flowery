@@ -172,6 +172,74 @@ internal data class Uac2ClockMultiplierStep(val entityId: Int, val controls: Int
  * - descriptor_fixed: alternate advertises a fixed rate; no control transfer
  * - incomplete: negotiation has not completed
  */
+internal data class Uac2ClockFrequencyRange(
+    val minimumHz: Long,
+    val maximumHz: Long,
+    val resolutionHz: Long
+) {
+    fun supports(rateHz: Int): Boolean {
+        val rate = rateHz.toLong()
+        return rate in minimumHz..maximumHz &&
+            (resolutionHz == 0L || (rate - minimumHz) % resolutionHz == 0L)
+    }
+
+    fun nearestSupportedRate(rateHz: Int): Int? {
+        if (rateHz <= 0 || minimumHz <= 0L || maximumHz > Int.MAX_VALUE.toLong() ||
+            minimumHz > maximumHz || resolutionHz < 0L) return null
+        val requested = rateHz.toLong().coerceIn(minimumHz, maximumHz)
+        val candidate = if (resolutionHz == 0L) {
+            requested
+        } else {
+            val steps = (requested - minimumHz) / resolutionHz
+            val lower = minimumHz + steps * resolutionHz
+            val upper = if (lower <= maximumHz - resolutionHz) lower + resolutionHz else lower
+            if (requested - lower <= upper - requested) lower else upper
+        }
+        return candidate.takeIf { it in minimumHz..maximumHz && it <= Int.MAX_VALUE }?.toInt()
+    }
+}
+
+/**
+ * Parses the UAC2 Clock Source RANGE payload (wNumSubRanges followed by
+ * MIN/MAX/RES 32-bit little-endian triplets). Invalid, truncated, empty, or
+ * oversized responses are rejected rather than treated as capabilities.
+ */
+internal fun parseUac2ClockFrequencyRanges(
+    payload: ByteArray,
+    transferredLength: Int
+): List<Uac2ClockFrequencyRange>? {
+    if (transferredLength < 2 || transferredLength > payload.size) return null
+    val count = (payload[0].toInt() and 0xff) or ((payload[1].toInt() and 0xff) shl 8)
+    if (count !in 1..32) return null
+    val requiredLength = 2 + count * 12
+    if (transferredLength != requiredLength) return null
+    fun readU32(offset: Int): Long =
+        (payload[offset].toLong() and 0xff) or
+            ((payload[offset + 1].toLong() and 0xff) shl 8) or
+            ((payload[offset + 2].toLong() and 0xff) shl 16) or
+            ((payload[offset + 3].toLong() and 0xff) shl 24)
+    val ranges = (0 until count).map { index ->
+        val offset = 2 + index * 12
+        Uac2ClockFrequencyRange(
+            readU32(offset), readU32(offset + 4), readU32(offset + 8)
+        )
+    }
+    if (ranges.any {
+            it.minimumHz <= 0L || it.minimumHz > it.maximumHz ||
+                it.maximumHz > Int.MAX_VALUE.toLong()
+        }) return null
+    return ranges
+}
+
+internal fun selectNearestUac2ClockRate(
+    ranges: List<Uac2ClockFrequencyRange>,
+    requestedRateHz: Int
+): Int? {
+    if (requestedRateHz <= 0) return null
+    return ranges.mapNotNull { it.nearestSupportedRate(requestedRateHz) }
+        .minWithOrNull(compareBy<Int> { kotlin.math.abs(it.toLong() - requestedRateHz.toLong()) }.thenBy { it })
+}
+
 internal data class UacClockNegotiationSnapshot(
     val requiredOutputHz: Int,
     val requiredSourceHz: Int,
@@ -539,18 +607,8 @@ internal class UsbLibusbSession internal constructor(
                 val range = ByteArray(2 + 12 * 32)
                 val length = controlTransfer.transfer(0xA1, 0x02, 0x0100, entityIndex, range, range.size, 1_000)
                 lastRangeLength = length
-                if (length < 2) return false
-                val count = (range[0].toInt() and 0xFF) or ((range[1].toInt() and 0xFF) shl 8)
-                if (count !in 1..32 || length < 2 + count * 12) return false
-                for (i in 0 until count) {
-                    val offset = 2 + i * 12
-                    val minimum = readU32(range, offset)
-                    val maximum = readU32(range, offset + 4)
-                    val resolution = readU32(range, offset + 8)
-                    if (minimum <= rate.toLong() && rate.toLong() <= maximum &&
-                        (resolution == 0L || (rate.toLong() - minimum) % resolution == 0L)) return true
-                }
-                return false
+                val parsedRanges = parseUac2ClockFrequencyRanges(range, length) ?: return false
+                return parsedRanges.any { it.supports(rate) }
             }
 
             fun canNegotiateSource(sourceId: Int, controls: Int, rate: Int): Boolean {
