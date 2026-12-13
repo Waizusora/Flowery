@@ -74,10 +74,13 @@ verification occurs before the frame enters any output encoder.
 
 The planned resolver order is:
 
-1. In Auto mode, Native DSD only when a standard UAC3 DSD alternate, complete
-   writable Clock Source path, and compatible feedback mode are verified.
-2. If Native DSD is unavailable or its runtime clock negotiation fails, convert
-   DSD to PCM and use the negotiated USB PCM output.
+1. In Auto mode, Native DSD is eligible only for a standard UAC3 DSD alternate
+   or an exact device-specific UAC2 profile whose RAW_DATA tuple, packing, bit
+   order, clock path, and feedback mode are validated. UAC2's production profile
+   registry is currently empty, so no UAC2 Native DSD DAC is enabled.
+2. If Native DSD is unavailable or a recoverable runtime clock/startup failure
+   occurs, convert DSD to PCM and use the negotiated USB PCM output. A fatal
+   clock rollback failure blocks fallback.
 3. DoP 1.1 is available only after the user explicitly selects DoP in Settings
    > Audio > DSD USB Output. It requires an exact DSD/16 PCM Type I alternate.
 4. AAudio receives only Flowery-converted PCM; Android's normal PCM mixer is
@@ -132,28 +135,47 @@ do not disturb the caller's Android document descriptor offset.
       incomplete subslot groups across producer chunks, and rejects truncated
       subslots at EOF. Host tests cover the serializer and StreamDecoder path,
       including pause/resume state retention, seek geometry, and EOF drain.
-- [ ] Wire the validated UAC2 plan through the Android USB session start path.
-      The live USB stream must receive the exact profile identity, endpoint,
-      packing, bit order, and clock ratio; it must revalidate those values before
-      enabling UAC2 transport. Until then, UAC2 remains unavailable for live
-      playback even if a profile candidate is resolved.
+- [x] Wire schema-v2 metadata through the Android USB session and JNI start
+      boundary. Android rechecks device identity and raw descriptors before
+      clock negotiation; JNI revalidates VID/PID, descriptor endpoint/packet/
+      interval, feedback association, transport geometry, and exact profile.
+      The metadata clock path must equal the path used for GET_RANGE/GET_CUR/
+      SET_CUR negotiation.
+- [x] Route UAC2 Native DSD through the profile-selected transport serializer
+      using a separate internal transport discriminator. Native worker startup
+      waits for producer/serializer and transfer-ring validation. Startup errors
+      drain any submitted transfers before returning to the clock rollback
+      transaction.
+- [x] Make Auto PCM fallback conditional on a recoverable startup failure.
+      Fatal clock rollback failure never falls through to PCM.
+- [ ] Populate and validate a real device-specific UAC2 Native DSD profile.
+      UAC2 RAW_DATA alone does not define DSD word packing, bit order, or clock
+      ratio.
 - [ ] Populate and validate a real device-specific UAC2 Native DSD profile. UAC2
       RAW_DATA alone does not define DSD word packing, bit order, or clock ratio.
-- [ ] Run hardware validation on real UAC3 Native DSD and explicitly authorized
-      DoP DACs. No physical DAC test is claimed by host CI.
+- [ ] Run hardware validation on real UAC2 Native DSD, UAC3 Native DSD, and
+      explicitly authorized DoP DACs. Existing USB Direct UAC2 PCM playback
+      results do not validate UAC2 Native DSD. No physical Native DSD DAC test
+      is claimed by host CI.
+
+See [UAC2_NATIVE_DSD_INTEGRATION.md](UAC2_NATIVE_DSD_INTEGRATION.md) for the
+Android session contract, clock-path binding, startup/rollback behavior, and
+synthetic test coverage.
 
 UAC3 Native DSD is selected only from the distinct Type I DSD format bit D5,
 with 8-byte/64-bit subslots and a verified Clock Source rate at DSD rate / 64.
 UAC3 RAW_DATA bit D6 is a different format and is not treated as DSD. DoP
 remains PCM Type I on the wire and is selected only when explicitly authorized
-and when the negotiated clock equals DSD rate / 16. Settings exposes Auto,
-DoP, and PCM modes. Auto prefers validated UAC3 Native DSD and otherwise falls
-back to DSD-to-PCM. If the Native DSD descriptor plan is valid but the device's
-actual Clock Source GET_RANGE/SET_CUR/GET_CUR negotiation fails at start, Auto
-mode closes that session, restores the source position, and retries through the
-USB PCM producer. DSD-to-PCM USB fallback is accepted only when the decimator
-can generate the negotiated output rate exactly; otherwise the route fails
-closed rather than adding an unverified resampling stage.
+and when the negotiated clock equals DSD rate / 16. Settings exposes Auto, DoP, and PCM modes. Auto prefers validated UAC3 Native
+DSD or an explicitly profile-authorized UAC2 Native DSD path. Because the
+production UAC2 profile registry is empty, current Auto selection cannot
+activate UAC2 Native DSD. If a Native DSD descriptor/profile plan is valid but
+recoverable Clock Source negotiation or producer startup fails, Auto mode
+closes that session, restores the source position, and retries through the USB
+PCM producer. A fatal clock rollback failure blocks fallback. DSD-to-PCM USB
+fallback is accepted only when the decimator can generate the negotiated output
+rate exactly; otherwise the route fails closed rather than adding an unverified
+resampling stage.
 
 ## Current implementation status
 
@@ -179,6 +201,8 @@ closed rather than adding an unverified resampling stage.
 - [x] Integrate and test seeking, pause/resume state retention, EOF drain, and
       route changes across Native DSD, DoP, and PCM output; UAC2 serializer and
       decoder-path behavior are covered with synthetic validated profiles.
-- [ ] Complete UAC2 Android session-to-native live transport integration.
+- [x] Complete UAC2 schema-v2 Android session-to-native transport integration,
+      including descriptor/identity revalidation, clock-path binding, profile
+      serializer selection, startup synchronization, and safe rollback/fallback.
 - [ ] Run physical DAC verification for Native DSD and DoP, including a real
       device-specific UAC2 profile before enabling any UAC2 Native DSD device.
