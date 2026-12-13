@@ -38,7 +38,7 @@ pub(crate) struct Uac2NativeDsdMetadata {
 
 impl Uac2NativeDsdMetadata {
     pub(crate) fn validate(self) -> Result<Self, String> {
-        if self.schema_version != 1 { return Err("Unsupported UAC2 Native DSD metadata schema version".into()); }
+        if self.schema_version != 2 { return Err("Unsupported UAC2 Native DSD metadata schema version".into()); }
         if self.vendor_id == 0 || self.product_id == 0 { return Err("UAC2 metadata requires non-zero VID/PID".into()); }
         if self.control_interface_number == self.streaming_interface_number { return Err("UAC2 control and streaming interfaces must be distinct".into()); }
         if self.endpoint_address & 0x80 != 0 || self.endpoint_address & 0x0f == 0 { return Err("UAC2 data endpoint must be a non-zero OUT endpoint".into()); }
@@ -103,7 +103,7 @@ pub(crate) fn candidate_json(
         crate::dsd_uac2_profiles::Uac2DsdBitOrder::LeastSignificantBitFirst => "LeastSignificantBitFirst",
     };
     let metadata = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "vendor_id": profile.vendor_id,
         "product_id": profile.product_id,
         "control_interface_number": clock.control_interface_number,
@@ -186,7 +186,7 @@ pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], 
 #[cfg(test)]
 mod tests {
     use super::{candidate_json, validate_json, validate_json_against_descriptors};
-    fn valid() -> &'static str { r#"{"schema_version":1,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7],"clock_selector_steps":[],"clock_multiplier_steps":[]}"# }
+    fn valid() -> &'static str { r#"{"schema_version":2,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7],"clock_selector_steps":[],"clock_multiplier_steps":[]}"# }
     #[test] fn accepts_well_formed_metadata_contract() { assert!(validate_json(valid()).is_ok()); }
     #[test] fn rejects_unknown_fields_and_oversized_payloads() {
         let malformed = format!("{},\"unexpected\":true}}", valid().trim_end_matches('}'));
