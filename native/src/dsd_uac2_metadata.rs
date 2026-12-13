@@ -243,6 +243,11 @@ mod tests {
             endpoint_address: 1,
         };
         let metadata = candidate_json(&plan, format, &clock).expect("candidate metadata");
+        let value: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+        assert_eq!(value["schema_version"], 2);
+        assert_eq!(value["clock_path_entities"], serde_json::json!([7]));
+        assert_eq!(value["clock_selector_steps"], serde_json::json!([]));
+        assert_eq!(value["clock_multiplier_steps"], serde_json::json!([]));
         assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x1234, 0x5678).is_ok());
     }
 
@@ -271,6 +276,24 @@ mod tests {
         let wrong_path = matching_metadata_json().replace("\"clock_path_entities\":[7]", "\"clock_path_entities\":[8]");
         assert!(validate_json_against_descriptors(
             &wrong_path, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_selector_or_multiplier_topology_not_present_in_descriptor_graph() {
+        let base = matching_metadata_json();
+        let selector = base
+            .replace("\\"clock_path_entities\\":[7]", "\\"clock_path_entities\\":[8,7]")
+            .replace("\\"clock_selector_steps\\":[]", "\\"clock_selector_steps\\":[{\\"entity_id\\":8,\\"controls\\":3,\\"input_sources\\":[7],\\"selected_pin\\":1}]");
+        assert!(validate_json_against_descriptors(
+            &selector, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
+        ).is_err());
+
+        let multiplier = base
+            .replace("\\"clock_path_entities\\":[7]", "\\"clock_path_entities\\":[8,7]")
+            .replace("\\"clock_multiplier_steps\\":[]", "\\"clock_multiplier_steps\\":[{\\"entity_id\\":8,\\"controls\\":5,\\"input_clock_id\\":7}]");
+        assert!(validate_json_against_descriptors(
+            &multiplier, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
         ).is_err());
     }
 
