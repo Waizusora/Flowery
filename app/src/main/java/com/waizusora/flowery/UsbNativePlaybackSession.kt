@@ -775,6 +775,7 @@ internal class UsbNativePlaybackSession private constructor(
                         "writable=${volumeControl?.writableChannels?.joinToString(separator = ",") ?: "none"}"
                 )
                 var selectedDsdMode = DsdUsbTransportMode.Pcm
+                var uac2NativeDsdMetadataJson: String? = null
                 val compatibilityJson = try {
                     fun pcmPlan(
                         rate: Int = sampleRate,
@@ -814,6 +815,31 @@ internal class UsbNativePlaybackSession private constructor(
                         return plan
                     }
                     val dsdRate = dsdSourceInfo?.getOrNull(0)?.toInt()
+                    fun validateUac2NativeDsdCandidate(plan: JSONObject): Boolean {
+                        val metadata = plan.optJSONObject("uac2_native_dsd_metadata") ?: return true
+                        val validation = JSONObject(
+                            NativeAudio.nativeValidateUac2NativeDsdMetadata(
+                                metadata.toString(), rawDescriptors.copyOf(),
+                                device.vendorId, device.productId
+                            )
+                        )
+                        plan.put("uac2_metadata_validation", validation)
+                        val valid = validation.optBoolean("ok") &&
+                            validation.optBoolean("descriptor_validated") &&
+                            validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
+                        plan.put("uac2_metadata_descriptor_validated", valid)
+                        if (valid) {
+                            uac2NativeDsdMetadataJson = metadata.toString()
+                        } else {
+                            plan.put("ok", false)
+                            plan.put(
+                                "error",
+                                "UAC2 candidate metadata failed native descriptor/VID/PID validation: " +
+                                    validation.optString("error", "unknown validation failure")
+                            )
+                        }
+                        return valid
+                    }
                     when (requestedDsdMode) {
                         DsdUsbTransportMode.Pcm -> pcmPlan()
                         DsdUsbTransportMode.NativeDsd -> {
@@ -827,33 +853,7 @@ internal class UsbNativePlaybackSession private constructor(
                                     channels
                                 )
                             )
-                            val candidateMetadata = nativePlan.optJSONObject("uac2_native_dsd_metadata")
-                            if (candidateMetadata != null) {
-                                val validation = JSONObject(
-                                    NativeAudio.nativeValidateUac2NativeDsdMetadata(
-                                        candidateMetadata.toString(),
-                                        rawDescriptors.copyOf(),
-                                        device.vendorId,
-                                        device.productId
-                                    )
-                                )
-                                nativePlan.put("uac2_metadata_validation", validation)
-                                if (validation.optBoolean("ok") &&
-                                    validation.optBoolean("descriptor_validated") &&
-                                    validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
-                                ) {
-                                    nativePlan.put("uac2_metadata_descriptor_validated", true)
-                                } else {
-                                    nativePlan.put("uac2_metadata_descriptor_validated", false)
-                                    nativePlan.put(
-                                        "error",
-                                        "UAC2 candidate metadata failed native descriptor/VID/PID validation: " +
-                                            validation.optString("error", "unknown validation failure")
-                                    )
-                                }
-                            }
-                            // Keep ok=false from the Rust planner until the UAC2
-                            // serializer and transfer implementation are complete.
+                            validateUac2NativeDsdCandidate(nativePlan)
                             nativePlan
                         }
                         DsdUsbTransportMode.Dop -> {
@@ -891,7 +891,9 @@ internal class UsbNativePlaybackSession private constructor(
                                 val nativePlan = JSONObject(
                                     NativeAudio.nativePlanUsbNativeDsd(rawDescriptors, device.vendorId, device.productId, dsdRate, channels)
                                 )
-                                if (nativePlan.optBoolean("ok")) {
+                                if (nativePlan.optBoolean("ok") &&
+                                    validateUac2NativeDsdCandidate(nativePlan)
+                                ) {
                                     selectedDsdMode = DsdUsbTransportMode.NativeDsd
                                     nativePlan
                                 } else {
@@ -991,14 +993,18 @@ internal class UsbNativePlaybackSession private constructor(
                     else -> 0
                 }
                 val outputDataFormat = when (selectedDsdMode) {
-                    DsdUsbTransportMode.NativeDsd -> 4
+                    DsdUsbTransportMode.NativeDsd -> if (uac2NativeDsdMetadataJson != null) 6 else 4
                     DsdUsbTransportMode.Dop -> 5
                     else -> wireDataFormat
                 }
                 val outputTupleValid = when (selectedDsdMode) {
                     DsdUsbTransportMode.NativeDsd ->
-                        outputRate in 1_000..3_072_000 && outputBits == 64 &&
-                            outputSubslot == 8 && outputFormatName == "native_dsd"
+                        outputRate in 1_000..3_072_000 && outputFormatName == "native_dsd" &&
+                            if (uac2NativeDsdMetadataJson != null) {
+                                outputBits in 1..64 && outputSubslot in 1..8
+                            } else {
+                                outputBits == 64 && outputSubslot == 8
+                            }
                     DsdUsbTransportMode.Dop ->
                         outputRate in 1_000..3_072_000 && outputBits == 24 &&
                             outputSubslot in 3..4 && outputFormatName == "dop"
@@ -1147,7 +1153,16 @@ internal class UsbNativePlaybackSession private constructor(
                 Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
                 val transportTupleMatches = when (selectedDsdMode) {
                     DsdUsbTransportMode.NativeDsd ->
-                        subslot == 8 && bits == 64 && planDataFormat == "native_dsd"
+                        planDataFormat == "native_dsd" && if (uac2NativeDsdMetadataJson != null) {
+                            val metadata = plan.optJSONObject("uac2_native_dsd_metadata")
+                            metadata != null && subslot == metadata.optInt("subslot_bytes", -1) &&
+                                bits == metadata.optInt("bit_resolution", -1) &&
+                                endpoint == metadata.optInt("endpoint_address", -1) &&
+                                packet == metadata.optInt("max_packet_size", -1) &&
+                                interval == metadata.optInt("interval", -1)
+                        } else {
+                            subslot == 8 && bits == 64
+                        }
                     DsdUsbTransportMode.Dop ->
                         subslot in 3..4 && bits == 24 && planDataFormat == "pcm"
                     else ->
