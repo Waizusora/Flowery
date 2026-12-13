@@ -5,6 +5,7 @@
 //! transfers; those checks belong to the subsequent integration stages.
 
 use serde::Deserialize;
+use crate::usb_uac2::{Uac2MultiplierStep, Uac2SelectorStep};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +32,8 @@ pub(crate) struct Uac2NativeDsdMetadata {
     pub clock_source_entity_id: u8,
     pub clock_source_controls: u8,
     pub clock_path_entities: Vec<u8>,
+    pub clock_selector_steps: Vec<Uac2SelectorStep>,
+    pub clock_multiplier_steps: Vec<Uac2MultiplierStep>,
 }
 
 impl Uac2NativeDsdMetadata {
@@ -121,7 +124,9 @@ pub(crate) fn candidate_json(
         "transport_rate": plan.transport_rate,
         "clock_source_entity_id": path.source_entity_id,
         "clock_source_controls": path.source_controls,
-        "clock_path_entities": path.clock_entities
+        "clock_path_entities": path.clock_entities,
+        "clock_selector_steps": path.selectors,
+        "clock_multiplier_steps": path.multipliers
     });
     let json = metadata.to_string();
     validate_json(&json)?;
@@ -170,6 +175,8 @@ pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], 
         path.source_entity_id == metadata.clock_source_entity_id
             && path.source_controls == metadata.clock_source_controls
             && path.clock_entities == metadata.clock_path_entities
+            && path.selectors == metadata.clock_selector_steps
+            && path.multipliers == metadata.clock_multiplier_steps
     });
     if !path_matches {
         return Err("Metadata clock source/path does not match raw descriptors".into());
@@ -179,7 +186,7 @@ pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], 
 #[cfg(test)]
 mod tests {
     use super::{candidate_json, validate_json, validate_json_against_descriptors};
-    fn valid() -> &'static str { r#"{"schema_version":1,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7]}"# }
+    fn valid() -> &'static str { r#"{"schema_version":1,"vendor_id":4660,"product_id":22136,"control_interface_number":0,"streaming_interface_number":1,"alternate_setting":2,"endpoint_address":1,"max_packet_size":512,"interval":1,"synchronization_type":2,"feedback_endpoint_address":null,"channels":2,"subslot_bytes":4,"bit_resolution":32,"packing":"Word32Le","bit_order":"MostSignificantBitFirst","clock_divisor":32,"dsd_rate":2822400,"transport_rate":88200,"clock_source_entity_id":7,"clock_source_controls":3,"clock_path_entities":[7],"clock_selector_steps":[],"clock_multiplier_steps":[]}"# }
     #[test] fn accepts_well_formed_metadata_contract() { assert!(validate_json(valid()).is_ok()); }
     #[test] fn rejects_unknown_fields_and_oversized_payloads() {
         let malformed = format!("{},\"unexpected\":true}}", valid().trim_end_matches('}'));
