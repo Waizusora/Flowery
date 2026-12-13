@@ -3,6 +3,7 @@ package com.waizusora.flowery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
@@ -23,6 +24,24 @@ class UsbNativePlaybackSessionTest {
         assertFalse(isSafeToFallbackToPcm(
             true, 5, IllegalStateException("DoP start failed")
         ))
+    }
+
+    @Test
+    fun requiresSchemaV2ClockPathToMatchTheNegotiatedTopology() {
+        val metadata = JSONObject(
+            """{"schema_version":2,"clock_source_entity_id":9,"clock_source_controls":3,"clock_path_entities":[5,6,9],"clock_selector_steps":[{"entity_id":5,"controls":3,"selected_pin":2,"input_sources":[7,8]}],"clock_multiplier_steps":[{"entity_id":6,"controls":5,"input_clock_id":9}]}"""
+        )
+        val matching = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 3,
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 8))),
+            multipliers = listOf(Uac2ClockMultiplierStep(6, 5, 9)),
+            clockEntities = listOf(5, 6, 9)
+        )
+        assertTrue(uac2MetadataMatchesClockNegotiationPath(metadata, listOf(matching)))
+        val mismatched = matching.copy(clockEntities = listOf(5, 7, 9))
+        assertFalse(uac2MetadataMatchesClockNegotiationPath(metadata, listOf(mismatched)))
+        assertFalse(uac2MetadataMatchesClockNegotiationPath(metadata, emptyList()))
     }
 
     @Test
