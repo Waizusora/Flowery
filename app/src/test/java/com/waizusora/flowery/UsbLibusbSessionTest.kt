@@ -37,6 +37,28 @@ class UsbLibusbSessionTest {
     }
 
     @Test
+    fun mapsAdvertisedClockSourceRatesThroughUac2MultiplierRatios() {
+        val sourceRanges = listOf(Uac2ClockFrequencyRange(44_100, 48_000, 100))
+        val doubleRate = listOf(Uac2ClockMultiplierRatio(2, 1))
+        assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 96_000, doubleRate))
+        assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 192_000, doubleRate))
+        assertEquals(null, selectNearestUac2ClockOutputRate(
+            listOf(Uac2ClockFrequencyRange(44_100, 44_100, 0)), 96_000, doubleRate
+        ))
+    }
+
+    @Test
+    fun rejectsInvalidOrOverflowingUac2ClockMultiplierRatios() {
+        val ranges = listOf(Uac2ClockFrequencyRange(44_100, 48_000, 0))
+        assertEquals(null, selectNearestUac2ClockOutputRate(
+            ranges, 48_000, listOf(Uac2ClockMultiplierRatio(0, 1))
+        ))
+        assertEquals(null, selectNearestUac2ClockOutputRate(
+            ranges, Int.MAX_VALUE, listOf(Uac2ClockMultiplierRatio(Long.MAX_VALUE, 1))
+        ))
+    }
+
+    @Test
     fun selectsNearestClockRateOnAdvertisedResolutionGrid() {
         val ranges = listOf(
             Uac2ClockFrequencyRange(44_100, 48_000, 100),
