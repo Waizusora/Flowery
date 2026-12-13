@@ -35,6 +35,26 @@ only 24-bit/48 kHz produces an output target of 24-bit/48 kHz and sets
 `requires_resampling=true`. Against a 16-bit/48 kHz-only DAC, it also sets
 `requires_bit_depth_conversion=true`.
 
+## Preserve the source sample rate before converting precision
+
+USB DSP Adaptive must not resample merely because a DAC supports a different
+bit depth at another sample rate. The planner ranks a source-rate match ahead
+of bit-depth preservation. If the DAC accepts the source sample rate and channel
+count but only offers a lower PCM precision, Flowery keeps the source rate and
+performs only the required bit-depth conversion (with TPDF dither for integer
+precision reduction).
+
+For example, a 24-bit/48 kHz source sent to a DAC offering 16-bit/48 kHz and
+24-bit/44.1 kHz is planned as 16-bit/48 kHz. No sample-rate conversion is
+performed. Resampling is selected only when no compatible DAC alternate or
+confirmed clock range accepts the source sample rate.
+
+UAC2 rates omitted from AudioStreaming descriptors remain provisional. The
+Clock Source range/clock negotiation is authoritative: if it does not confirm
+the source rate, startup must select a confirmed supported rate and rebuild the
+output pipeline before USB transfer. A provisional descriptor candidate must
+never be treated as final hardware capability.
+
 ## Bit-perfect assessment
 
 The planner reports `candidate` only when sample rate, channel count, sample
