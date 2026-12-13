@@ -49,7 +49,7 @@ impl Uac2NativeDsdMetadata {
         if !matches!(self.bit_order.as_str(), "MostSignificantBitFirst" | "LeastSignificantBitFirst") { return Err("Unsupported UAC2 Native DSD bit-order identifier".into()); }
         if self.clock_divisor == 0 || self.dsd_rate == 0 || self.transport_rate == 0 || self.dsd_rate % u32::from(self.clock_divisor) != 0 || self.dsd_rate / u32::from(self.clock_divisor) != self.transport_rate { return Err("UAC2 DSD and transport rates do not match the declared clock divisor".into()); }
         if self.clock_source_entity_id == 0 || !matches!(self.clock_source_controls & 0x03, 1 | 3) { return Err("UAC2 Clock Source frequency control is absent or has an invalid entity ID".into()); }
-        if self.clock_path_entities.is_empty() || self.clock_path_entities.len() > 16 || self.clock_path_entities.last() != Some(&self.clock_source_entity_id) || self.clock_path_entities.iter().any(|id| *id == 0) { return Err("UAC2 clock path is empty, oversized, or does not terminate at its Clock Source".into()); }
+        if self.clock_path_entities.is_empty() || self.clock_path_entities.len() > 16 || self.clock_path_entities.last() != Some(&self.clock_source_entity_id) || self.clock_path_entities.contains(&0) { return Err("UAC2 clock path is empty, oversized, or does not terminate at its Clock Source".into()); }
         let mut unique = self.clock_path_entities.clone(); unique.sort_unstable(); unique.dedup();
         if unique.len() != self.clock_path_entities.len() { return Err("UAC2 clock path contains duplicate entity IDs".into()); }
         if self.synchronization_type > 3 { return Err("Invalid UAC2 endpoint synchronization type".into()); }
