@@ -2904,7 +2904,7 @@ mod pcm_queue_tests {
 
         // One additional frame reaches the watermark. The first recovered
         // transfer must contain only newly queued PCM, never the old ring data.
-        queue.push(&vec![0x5a; 4]).unwrap();
+        queue.push(&[0x5a; 4]).unwrap();
         assert!(underrun.try_resume(queue.occupancy().0, 128));
         let recovered = submit_simulated_transfer(
             &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
@@ -3102,7 +3102,7 @@ mod pcm_queue_tests {
 
         // A second recovery again rejects 127 and accepts exactly 128 frames.
         recovery.begin_rebuffering();
-        queue.push(&vec![0x7b; 48 * 4]).unwrap();
+        queue.push(&[0x7b; 48 * 4]).unwrap();
         assert_eq!(queue.occupancy().0, watermark - 1);
         assert!(!recovery.try_resume(queue.occupancy().0, watermark));
         queue.push(&[0x7b; 4]).unwrap();
