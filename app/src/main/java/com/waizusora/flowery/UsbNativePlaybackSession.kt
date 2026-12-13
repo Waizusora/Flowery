@@ -102,6 +102,43 @@ internal fun startUsbPlaybackTransaction(
     return started
 }
 
+internal fun uac2MetadataMatchesClockNegotiationPath(
+    metadata: JSONObject,
+    paths: List<Uac2ClockPath>
+): Boolean {
+    if (metadata.optInt("schema_version", -1) != Uac2NativeDsdMetadata.SCHEMA_VERSION) return false
+    val entitiesJson = metadata.optJSONArray("clock_path_entities") ?: return false
+    val entities = (0 until entitiesJson.length()).map { entitiesJson.optInt(it, -1) }
+    val selectorsJson = metadata.optJSONArray("clock_selector_steps") ?: return false
+    val multipliersJson = metadata.optJSONArray("clock_multiplier_steps") ?: return false
+    return paths.any { path ->
+        val selectorsMatch = path.selectors.size == selectorsJson.length() &&
+            path.selectors.indices.all { index ->
+                val item = selectorsJson.optJSONObject(index) ?: return@all false
+                val inputs = item.optJSONArray("input_sources") ?: return@all false
+                path.selectors[index].let { selector ->
+                    selector.entityId == item.optInt("entity_id", -1) &&
+                        selector.controls == item.optInt("controls", -1) &&
+                        selector.selectedPin == item.optInt("selected_pin", -1) &&
+                        selector.inputSources == (0 until inputs.length()).map { inputs.optInt(it, -1) }
+                }
+            }
+        val multipliersMatch = path.multipliers.size == multipliersJson.length() &&
+            path.multipliers.indices.all { index ->
+                val item = multipliersJson.optJSONObject(index) ?: return@all false
+                path.multipliers[index].let { multiplier ->
+                    multiplier.entityId == item.optInt("entity_id", -1) &&
+                        multiplier.controls == item.optInt("controls", -1) &&
+                        multiplier.inputClockId == item.optInt("input_clock_id", -1)
+                }
+            }
+        path.clockEntities == entities &&
+            path.sourceEntityId == metadata.optInt("clock_source_entity_id", -1) &&
+            path.sourceControls == metadata.optInt("clock_source_controls", -1) &&
+            selectorsMatch && multipliersMatch
+    }
+}
+
 internal fun isSafeToFallbackToPcm(
     autoDsdFallbackAllowed: Boolean,
     dataFormat: Int,
@@ -1157,10 +1194,15 @@ internal class UsbNativePlaybackSession private constructor(
                                 !isValidUac2ClockMultiplierControls(it.controls)
                         }
                 })
+                val uac2MetadataPlan = plan.optJSONObject("uac2_native_dsd_metadata")
+                val invalidUac2MetadataClockPath = uac2NativeDsdMetadataJson != null &&
+                    (uac2MetadataPlan == null ||
+                        !uac2MetadataMatchesClockNegotiationPath(uac2MetadataPlan, clockPaths))
                 val invalidUac2ClockPlan = isUac2 && (
                     clockControlInterface !in 0..255 ||
                         clockPaths.isEmpty() ||
-                        invalidClockPaths
+                        invalidClockPaths ||
+                        invalidUac2MetadataClockPath
                     )
                 Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
                 val transportTupleMatches = when (selectedDsdMode) {
