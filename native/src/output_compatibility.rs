@@ -482,6 +482,66 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_uac2_clock_rate_forces_48khz_without_losing_source_conversion_metadata() {
+        let mut only_48k = format(48_000, 16, 2);
+        only_48k.sample_rates.clear();
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats_with_rate(
+            &[only_48k],
+            Vec::new(),
+            source,
+            Some(48_000),
+        );
+        assert!(plan.ok);
+        assert_eq!(plan.source_sample_rate, 96_000);
+        assert_eq!(plan.output_sample_rate, Some(48_000));
+        assert_eq!(plan.output_valid_bits, Some(16));
+        assert!(plan.requires_resampling);
+        assert!(plan.requires_bit_depth_reduction);
+        assert_eq!(plan.rate_authority, Some("uac2_clock_range"));
+    }
+
+    #[test]
+    fn confirmed_uac2_rate_selects_best_precision_at_that_rate_for_reference_dacs() {
+        let mut dac1 = [
+            format(44_100, 16, 2),
+            format(48_000, 16, 2),
+            format(44_100, 24, 3),
+            format(48_000, 24, 3),
+        ];
+        for alternate in &mut dac1 {
+            alternate.sample_rates.clear();
+        }
+        let mut dac2 = [format(48_000, 16, 2)];
+        dac2[0].sample_rates.clear();
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+
+        let first = plan_from_usb_formats_with_rate(&dac1, Vec::new(), source, Some(48_000));
+        assert!(first.ok);
+        assert_eq!(first.output_sample_rate, Some(48_000));
+        assert_eq!(first.output_valid_bits, Some(24));
+        assert!(first.requires_resampling);
+        assert!(!first.requires_bit_depth_conversion);
+
+        let second = plan_from_usb_formats_with_rate(&dac2, Vec::new(), source, Some(48_000));
+        assert!(second.ok);
+        assert_eq!(second.output_sample_rate, Some(48_000));
+        assert_eq!(second.output_valid_bits, Some(16));
+        assert!(second.requires_resampling);
+        assert!(second.requires_bit_depth_reduction);
+    }
+
+    #[test]
     fn rejects_invalid_source_tuple() {
         let source = SourcePcm { sample_rate: 0, channels: 2, valid_bits: 24, sample_format: SourceSampleFormat::Integer };
         let plan = plan_from_usb_formats(&[], Vec::new(), source);
