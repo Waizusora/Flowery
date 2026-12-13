@@ -74,6 +74,10 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 
 ### Not tested
 
+- UAC2 Native DSD — not tested. The production device-profile registry is
+  intentionally empty; the existing USB Direct UAC2 PASS above covers the
+  tested UAC2 playback path, not Native DSD packing, bit order, or clock-divisor
+  compatibility.
 - USB DAC UAC1 — not tested because compatible hardware was unavailable.
 - SuperSpeed USB — not tested because compatible hardware was unavailable.
 - UAC3 DAC — not tested because compatible hardware was unavailable.
