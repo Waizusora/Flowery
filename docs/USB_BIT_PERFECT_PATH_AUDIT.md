@@ -91,6 +91,26 @@ packing.
 - These control-transfer checks are covered by Kotlin fake-control tests;
   actual DAC behavior and host-controller timing still require hardware tests.
 
+## UAC2 Native DSD profile boundary
+
+UAC2 RAW_DATA is not a complete Native DSD transport contract. Flowery requires
+an exact device-specific VID/PID/interface/alternate profile for channels,
+subslot width, valid bits, word packing, bit order, and DSD-to-transport clock
+divisor. The profile must match the descriptor-validated schema-v2 metadata and
+the clock topology used by Android negotiation.
+
+Before transfer, the Android session rechecks the connected identity and raw
+descriptor snapshot. The native JNI boundary repeats schema/descriptor/profile
+validation, compares endpoint, packet size, interval, feedback association,
+transport rate, and sample geometry, and libusb checks the opened device's
+VID/PID. The UAC2 serializer then applies only the profile-declared packing and
+bit order; it does not infer either from RAW_DATA.
+
+The production profile registry is currently empty. The software integration
+and synthetic tests therefore do not authorize a physical DAC for UAC2 Native
+DSD. Existing physical USB Direct UAC2 playback results cover the previously
+tested playback path, not UAC2 Native DSD packing.
+
 ## Isochronous service interval
 
 - The runtime and pure packet scheduler share one USB 2.0 `bInterval`
