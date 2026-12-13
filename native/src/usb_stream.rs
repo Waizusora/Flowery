@@ -2311,6 +2311,16 @@ pub(super) fn start(
     if device.is_null() {
         return Err("libusb could not resolve the opened USB device".into());
     }
+    if let Some(profile) = uac2_profile {
+        let mut descriptor: libusb1_sys::libusb_device_descriptor = unsafe { std::mem::zeroed() };
+        let result = unsafe { libusb1_sys::libusb_get_device_descriptor(device, &mut descriptor) };
+        if result != 0 {
+            return Err(format!("Unable to revalidate USB device descriptor before UAC2 transfer: libusb error {result}"));
+        }
+        if descriptor.idVendor != profile.vendor_id || descriptor.idProduct != profile.product_id {
+            return Err("Opened libusb device VID/PID does not match the validated UAC2 Native DSD profile".into());
+        }
+    }
     let negotiated_speed = unsafe { libusb1_sys::libusb_get_device_speed(device) };
     let speed = match negotiated_speed {
         2 => UsbBusSpeed::Full,
