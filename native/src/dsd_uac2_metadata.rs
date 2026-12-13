@@ -208,6 +208,38 @@ mod tests {
     }
 
     #[test]
+    fn builds_candidate_from_profile_and_parsed_descriptor_clock_path() {
+        use crate::dsd_uac2_profiles::{Uac2DsdBitOrder, Uac2DsdPacking, Uac2NativeDsdPlan, Uac2NativeDsdProfile};
+        let descriptors = matching_uac2_raw_descriptors();
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let format = parsed.formats.iter().find(|format| {
+            format.interface_number == 1 && format.alternate_setting == 1
+        }).expect("matching RAW_DATA alternate");
+        let clock = crate::usb_uac2::parse_playback_clock_info_for_interface(&descriptors, Some(1)).unwrap();
+        let profile = Uac2NativeDsdProfile {
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            interface_number: 1,
+            alternate_setting: 1,
+            channels: 2,
+            subslot_bytes: 4,
+            bit_resolution: 32,
+            packing: Uac2DsdPacking::Word32Le,
+            bit_order: Uac2DsdBitOrder::MostSignificantBitFirst,
+            clock_divisor: 32,
+        };
+        let plan = Uac2NativeDsdPlan {
+            profile,
+            dsd_rate: 2_822_400,
+            transport_rate: 88_200,
+            endpoint_address: 1,
+        };
+        let metadata = candidate_json(&plan, format, &clock).expect("candidate metadata");
+        assert!(validate_json_against_descriptors(&metadata, &descriptors, 0x1234, 0x5678).is_ok());
+    }
+
+    #[test]
     fn accepts_metadata_only_when_raw_uac2_descriptor_tuple_matches() {
         let result = validate_json_against_descriptors(
             &matching_metadata_json(), &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
