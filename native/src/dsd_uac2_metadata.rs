@@ -66,6 +66,68 @@ pub(crate) fn validate_json(json: &str) -> Result<Uac2NativeDsdMetadata, String>
     metadata.validate()
 }
 
+
+
+/// Construct the versioned candidate contract exclusively from a resolved profile,
+/// the matching parsed alternate, and a descriptor-derived clock path.
+pub(crate) fn candidate_json(
+    plan: &crate::dsd_uac2_profiles::Uac2NativeDsdPlan,
+    format: &crate::usb_audio::UsbAudioFormat,
+    clock: &crate::usb_uac2::Uac2ClockInfo,
+) -> Result<String, String> {
+    let profile = plan.profile;
+    if format.protocol != 0x20 || !format.raw_data || format.dsd_format || format.format_type != Some(1)
+        || format.interface_number != profile.interface_number
+        || format.alternate_setting != profile.alternate_setting
+        || format.endpoint_address != Some(plan.endpoint_address)
+        || format.channels != Some(profile.channels)
+        || format.subslot_bytes != Some(profile.subslot_bytes)
+        || format.bit_resolution != Some(profile.bit_resolution)
+        || clock.streaming_interface_number != profile.interface_number
+    {
+        return Err("UAC2 profile candidate does not match its parsed descriptor alternate".into());
+    }
+    let path = clock.clock_paths.first()
+        .ok_or_else(|| "UAC2 profile candidate has no descriptor-derived Clock Source path".to_string())?;
+    let packing = match profile.packing {
+        crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved => "ByteInterleaved",
+        crate::dsd_uac2_profiles::Uac2DsdPacking::Word16Le => "Word16Le",
+        crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Le => "Word32Le",
+        crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => "Word32Be",
+    };
+    let bit_order = match profile.bit_order {
+        crate::dsd_uac2_profiles::Uac2DsdBitOrder::MostSignificantBitFirst => "MostSignificantBitFirst",
+        crate::dsd_uac2_profiles::Uac2DsdBitOrder::LeastSignificantBitFirst => "LeastSignificantBitFirst",
+    };
+    let metadata = serde_json::json!({
+        "schema_version": 1,
+        "vendor_id": profile.vendor_id,
+        "product_id": profile.product_id,
+        "control_interface_number": clock.control_interface_number,
+        "streaming_interface_number": profile.interface_number,
+        "alternate_setting": profile.alternate_setting,
+        "endpoint_address": plan.endpoint_address,
+        "max_packet_size": format.max_packet_size.ok_or("UAC2 alternate has no max packet size")?,
+        "interval": format.interval.ok_or("UAC2 alternate has no service interval")?,
+        "synchronization_type": format.synchronization_type.ok_or("UAC2 alternate has no synchronization type")?,
+        "feedback_endpoint_address": format.feedback_endpoint_address,
+        "channels": profile.channels,
+        "subslot_bytes": profile.subslot_bytes,
+        "bit_resolution": profile.bit_resolution,
+        "packing": packing,
+        "bit_order": bit_order,
+        "clock_divisor": profile.clock_divisor,
+        "dsd_rate": plan.dsd_rate,
+        "transport_rate": plan.transport_rate,
+        "clock_source_entity_id": path.source_entity_id,
+        "clock_source_controls": path.source_controls,
+        "clock_path_entities": path.clock_entities
+    });
+    let json = metadata.to_string();
+    validate_json(&json)?;
+    Ok(json)
+}
+
 /// Validate metadata against the exact raw USB configuration descriptor snapshot.
 /// This is structural validation only; it does not authorize a production profile.
 pub(crate) fn validate_json_against_descriptors(json: &str, descriptors: &[u8], actual_vendor_id: u16, actual_product_id: u16) -> Result<Uac2NativeDsdMetadata, String> {
@@ -163,6 +225,25 @@ mod tests {
         assert!(validate_json_against_descriptors(&wrong_endpoint, &descriptors, 0x1234, 0x5678).is_err());
         let wrong_geometry = metadata.replace("\"channels\":2", "\"channels\":1");
         assert!(validate_json_against_descriptors(&wrong_geometry, &descriptors, 0x1234, 0x5678).is_err());
+    }
+
+    #[test]
+    fn rejects_metadata_with_wrong_clock_path() {
+        let wrong_path = matching_metadata_json().replace("\"clock_path_entities\":[7]", "\"clock_path_entities\":[8]");
+        assert!(validate_json_against_descriptors(
+            &wrong_path, &matching_uac2_raw_descriptors(), 0x1234, 0x5678,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_metadata_when_descriptor_snapshot_changes_after_planning() {
+        let metadata = matching_metadata_json();
+        let mut changed = matching_uac2_raw_descriptors();
+        let endpoint_address_offset = changed.len() - 5;
+        changed[endpoint_address_offset] = 0x02;
+        assert!(validate_json_against_descriptors(
+            &metadata, &changed, 0x1234, 0x5678,
+        ).is_err());
     }
 
     #[test]
