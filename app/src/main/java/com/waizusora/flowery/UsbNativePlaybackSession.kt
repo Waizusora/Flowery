@@ -765,7 +765,7 @@ internal class UsbNativePlaybackSession private constructor(
                         DsdUsbTransportMode.Pcm -> pcmPlan()
                         DsdUsbTransportMode.NativeDsd -> {
                             selectedDsdMode = DsdUsbTransportMode.NativeDsd
-                            JSONObject(
+                            val nativePlan = JSONObject(
                                 NativeAudio.nativePlanUsbNativeDsd(
                                     rawDescriptors,
                                     device.vendorId,
@@ -774,6 +774,34 @@ internal class UsbNativePlaybackSession private constructor(
                                     channels
                                 )
                             )
+                            val candidateMetadata = nativePlan.optJSONObject("uac2_native_dsd_metadata")
+                            if (candidateMetadata != null) {
+                                val validation = JSONObject(
+                                    NativeAudio.nativeValidateUac2NativeDsdMetadata(
+                                        candidateMetadata.toString(),
+                                        rawDescriptors.copyOf(),
+                                        device.vendorId,
+                                        device.productId
+                                    )
+                                )
+                                nativePlan.put("uac2_metadata_validation", validation)
+                                if (validation.optBoolean("ok") &&
+                                    validation.optBoolean("descriptor_validated") &&
+                                    validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
+                                ) {
+                                    nativePlan.put("uac2_metadata_descriptor_validated", true)
+                                } else {
+                                    nativePlan.put("uac2_metadata_descriptor_validated", false)
+                                    nativePlan.put(
+                                        "error",
+                                        "UAC2 candidate metadata failed native descriptor/VID/PID validation: " +
+                                            validation.optString("error", "unknown validation failure")
+                                    )
+                                }
+                            }
+                            // Keep ok=false from the Rust planner until the UAC2
+                            // serializer and transfer implementation are complete.
+                            nativePlan
                         }
                         DsdUsbTransportMode.Dop -> {
                             selectedDsdMode = DsdUsbTransportMode.Dop
