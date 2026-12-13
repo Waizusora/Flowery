@@ -133,13 +133,18 @@ pub(crate) fn resolve_manifest(
     format: &UsbAudioFormat,
     dsd_rate: u32,
     negotiated_clock_rate: u32,
+    live_descriptor_sha256: &str,
 ) -> Result<Uac2NativeDsdPlan, String> {
     if json.len() > MAX_MANIFEST_BYTES {
         return Err("UAC2 Native DSD profile manifest exceeds the 16 KiB limit".into());
     }
     let manifest: ProfileManifest = serde_json::from_str(json)
         .map_err(|error| format!("Invalid UAC2 Native DSD profile manifest: {error}"))?;
+    let expected_descriptor_sha256 = manifest.evidence.descriptor_sha256.clone();
     let profile = manifest.validate()?;
+    if live_descriptor_sha256 != expected_descriptor_sha256 {
+        return Err("Live configuration-descriptor SHA-256 does not match the qualified profile evidence".into());
+    }
     resolve(
         profile.vendor_id,
         profile.product_id,
@@ -200,7 +205,7 @@ mod tests {
 
     #[test]
     fn physically_qualified_manifest_resolves_only_matching_descriptor_and_clock() {
-        let plan = resolve_manifest(VALID, &raw_format(), 2_822_400, 88_200).unwrap();
+        let plan = resolve_manifest(VALID, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).unwrap();
         assert_eq!(plan.transport_rate, 88_200);
         assert_eq!(plan.endpoint_address, 0x01);
     }
@@ -208,36 +213,40 @@ mod tests {
     #[test]
     fn bench_only_or_missing_evidence_is_not_transport_eligible() {
         let bench = VALID.replace("physical_verified", "bench_only");
-        assert!(resolve_manifest(&bench, &raw_format(), 2_822_400, 88_200)
+        assert!(resolve_manifest(&bench, &raw_format(), 2_822_400, 88_200, &"a".repeat(64))
             .unwrap_err().contains("Bench-only"));
         let missing = VALID.replace("lab/clock-measurements.csv", "");
-        assert!(resolve_manifest(&missing, &raw_format(), 2_822_400, 88_200).is_err());
+        assert!(resolve_manifest(&missing, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).is_err());
     }
 
     #[test]
     fn invalid_digest_packing_unknown_fields_and_schema_are_rejected() {
-        let bad_digest = VALID.replace(&"a".repeat(64), &"z".repeat(64));
-        assert!(resolve_manifest(&bad_digest, &raw_format(), 2_822_400, 88_200).is_err());
+        let digest = "a".repeat(64);
+        let replacement = "z".repeat(64);
+        let bad_digest = VALID.replace(digest.as_str(), replacement.as_str());
+        assert!(resolve_manifest(&bad_digest, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).is_err());
         let bad_packing = VALID.replace("Word32Le", "Word24Le");
-        assert!(resolve_manifest(&bad_packing, &raw_format(), 2_822_400, 88_200).is_err());
+        assert!(resolve_manifest(&bad_packing, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).is_err());
         let bad_schema = VALID.replace("\"schema_version\":1", "\"schema_version\":2");
-        assert!(resolve_manifest(&bad_schema, &raw_format(), 2_822_400, 88_200).is_err());
+        assert!(resolve_manifest(&bad_schema, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).is_err());
         let unknown = VALID.replace("\"schema_version\":1", "\"schema_version\":1,\"allow_any_device\":true");
-        assert!(resolve_manifest(&unknown, &raw_format(), 2_822_400, 88_200).is_err());
+        assert!(resolve_manifest(&unknown, &raw_format(), 2_822_400, 88_200, &"a".repeat(64)).is_err());
     }
 
     #[test]
     fn descriptor_identity_and_live_clock_must_match_manifest() {
-        assert!(resolve_manifest(VALID, &raw_format(), 2_822_400, 44_100).is_err());
+        assert!(resolve_manifest(VALID, &raw_format(), 2_822_400, 44_100, &"a".repeat(64)).is_err());
         let mut mismatched = raw_format();
         mismatched.alternate_setting = 4;
-        assert!(resolve_manifest(VALID, &mismatched, 2_822_400, 88_200).is_err());
+        assert!(resolve_manifest(VALID, &mismatched, 2_822_400, 88_200, &"a".repeat(64)).is_err());
+        assert!(resolve_manifest(VALID, &raw_format(), 2_822_400, 88_200, &"b".repeat(64))
+            .unwrap_err().contains("SHA-256"));
     }
 
     #[test]
     fn manifest_size_is_bounded() {
         let oversized = format!("{}{}", VALID, " ".repeat(16 * 1024));
-        assert!(resolve_manifest(&oversized, &raw_format(), 2_822_400, 88_200)
+        assert!(resolve_manifest(&oversized, &raw_format(), 2_822_400, 88_200, &"a".repeat(64))
             .unwrap_err().contains("16 KiB"));
     }
 }
