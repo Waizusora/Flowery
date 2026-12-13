@@ -102,6 +102,14 @@ internal fun startUsbPlaybackTransaction(
     return started
 }
 
+internal fun isSafeToFallbackToPcm(
+    autoDsdFallbackAllowed: Boolean,
+    dataFormat: Int,
+    startFailure: Throwable?
+): Boolean =
+    autoDsdFallbackAllowed && dataFormat in setOf(4, 6) &&
+        startFailure?.message?.contains("FATAL", ignoreCase = true) != true
+
 internal fun usbFramesToMilliseconds(frames: Long, sampleRate: Int): Long {
     if (frames <= 0L || sampleRate <= 0) return 0L
     val rate = sampleRate.toLong()
@@ -164,8 +172,8 @@ internal class UsbNativePlaybackSession private constructor(
     private val rateAuthority: String,
     private val autoDsdFallbackAllowed: Boolean
 ) : Closeable {
-    internal val shouldFallbackToPcmOnStartFailure: Boolean
-        get() = autoDsdFallbackAllowed && dataFormat in setOf(4, 6)
+    internal fun canFallbackToPcmOnStartFailure(failure: Throwable?): Boolean =
+        isSafeToFallbackToPcm(autoDsdFallbackAllowed, dataFormat, failure)
     internal val outputSampleRateHz: Int get() = sampleRate
     internal val outputBitDepth: Int get() = validBits
     internal val outputFormatLabel: String
