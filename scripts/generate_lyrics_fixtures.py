@@ -12,8 +12,8 @@ WORD_STAMP = re.compile(r"<\d{1,3}:\d{2}(?:\.\d{1,3})?>")
 
 def parse_lrc(text: str):
     result = []
-    for number, raw in enumerate(text.split("\\n"), 1):
-        raw = raw.removesuffix("\\r")
+    for number, raw in enumerate(text.split("\n"), 1):
+        raw = raw.removesuffix("\r")
         if not raw.strip():
             continue
         match = STAMP.match(raw)
