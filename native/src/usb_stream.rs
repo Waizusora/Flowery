@@ -11,7 +11,7 @@ use std::{
         Mutex,
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[cfg(target_os = "android")]
@@ -24,8 +24,6 @@ use std::{
 
 #[cfg(target_os = "android")]
 use std::sync::{Arc, OnceLock};
-#[cfg(target_os = "android")]
-use std::time::Instant;
 
 #[cfg(any(target_os = "android", test))]
 use rtrb::{Consumer, Producer};
