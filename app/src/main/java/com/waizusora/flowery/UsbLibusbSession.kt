@@ -33,8 +33,13 @@ private const val USB_UNSAFE_CLOSE_MESSAGE =
 internal fun closeUsbConnectionAfterNativeDrain(
     nativeClose: () -> Int,
     closeConnection: () -> Unit,
-    retainConnection: () -> Unit
+    retainConnection: () -> Unit,
+    beforeNativeClose: () -> Unit = {}
 ) {
+    // Restore any uncommitted clock/selector changes while the USB control
+    // connection is still usable. A rollback error must not skip native transfer
+    // draining; the caller records that error and native close still owns teardown.
+    try { beforeNativeClose() } catch (_: Throwable) { }
     val safelyClosed = try {
         nativeClose() == 0
     } catch (error: Throwable) {
@@ -1226,15 +1231,21 @@ internal class UsbLibusbSession internal constructor(
     @Synchronized
     fun rollbackClockNegotiation(): Result<Unit> {
         val rollback = pendingClockRollback ?: return Result.success(Unit)
-        pendingClockRollback = null
         return try {
             val errors = rollback()
-            if (errors.isEmpty()) Result.success(Unit)
-            else Result.failure(IllegalStateException(
-                "FATAL: unable to restore UAC2 clock state after playback startup failure: " +
-                    errors.joinToString()
-            ))
+            if (errors.isEmpty()) {
+                pendingClockRollback = null
+                Result.success(Unit)
+            } else {
+                // Keep the idempotent restore operation pending so close() can
+                // retry before releasing the USB control connection.
+                Result.failure(IllegalStateException(
+                    "FATAL: unable to restore UAC2 clock state after playback startup failure: " +
+                        errors.joinToString()
+                ))
+            }
         } catch (error: Exception) {
+            // A failed rollback remains pending for one final close-time attempt.
             Result.failure(IllegalStateException(
                 "FATAL: UAC2 clock rollback threw after playback startup failure", error
             ))
@@ -1270,6 +1281,15 @@ internal class UsbLibusbSession internal constructor(
         closed = true
         safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_BEGIN nativeHandle=$nativeHandle")
         closeUsbConnectionAfterNativeDrain(
+            beforeNativeClose = {
+                rollbackClockNegotiation().onFailure { error ->
+                    safeUsbLogE(
+                        "FloweryUsbNative",
+                        "FATAL: clock rollback failed during session close; proceeding only to drain native USB transfers",
+                        error
+                    )
+                }
+            },
             nativeClose = { NativeAudio.nativeCloseUsbAudioSession(nativeHandle) },
             closeConnection = {
                 // libusb_wrap_sys_device does not own or close this descriptor.
