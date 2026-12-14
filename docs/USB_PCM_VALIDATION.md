@@ -141,6 +141,41 @@ corresponding physical result is recorded in
 | ALAC 32-bit | Must be confirmed against actual Symphonia decoder output | 4 bytes | Not verified |
 | Other Symphonia codecs / sample formats | Must be measured per codec and bit depth | — | Not verified |
 
+## Physical UAC1 DAC regression reference
+
+The captured Full-Speed UAC1 DAC (VID:PID 0x001f:0x0b23) is a byte-exact
+regression fixture at `native/tests/fixtures/uac1_dac_001f_0b23.hex`. The
+295-byte capture contains an 18-byte device descriptor and a 277-byte
+configuration descriptor. It exposes stereo PCM on AudioStreaming interface 1:
+
+| Alternate | Output | Advertised rates | OUT endpoint | Synchronization | Max packet |
+|---|---:|---|---|---|---:|
+| 1 | 24 valid bits / 3-byte subslot | 44.1, 48 kHz | `0x02` | Synchronous | 576 bytes |
+| 2 | 16 valid bits / 2-byte subslot | 44.1, 48 kHz | `0x02` | Synchronous | 384 bytes |
+
+Both alternates use `bInterval=1`, advertise UAC1 endpoint sampling-frequency
+control, and have no explicit feedback endpoint. That absence is valid for
+these synchronous OUT alternates; it must not be generalized to asynchronous
+UAC1 endpoints.
+
+The 2026-12-15 physical run confirmed audible USB DAC output, seven successful
+playback starts, and matching UAC1 `SET_CUR` / `GET_CUR` clock values at
+44.1 and 48 kHz. Across 87 transfer-summary snapshots (56 at 44.1 kHz and 31
+at 48 kHz), transfer errors, packet errors, zero-padded frames, and ring-dry
+events were all zero. 96/192 kHz source material was converted to the DAC's
+maximum supported 48 kHz output rate; native 96/192 kHz DAC output is not
+claimed. Full tester notes and limitations are recorded in
+[Physical Device Testing](PHYSICAL_DEVICE_TESTING.md#usb-direct--uac1-physical-dac-validation-2026-12-15).
+
+Regression coverage has two layers:
+- `usb_audio.rs` parses the captured descriptor and checks both alternates,
+  endpoint geometry, synchronous mode, absent feedback, and UAC1 rate control.
+- `output_compatibility.rs` uses those parsed descriptor formats to verify
+  exact 44.1/48 kHz 24-bit plans and 96/192-to-48 kHz resampling plans.
+
+These tests protect descriptor interpretation and planner decisions. They do
+not simulate physical USB transfers or replace repeat hardware testing.
+
 ## Explicit feedback cadence
 
 UAC1 synch endpoints have a 9-byte descriptor with `bInterval=1` and
