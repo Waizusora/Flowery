@@ -103,6 +103,64 @@ class UsbLibusbSessionTest {
     }
 
     @Test
+    fun negotiatesExactDoP128CarrierWhenClockRangeAdvertises352800Hz() {
+        val fake = FakeUsbControl().apply {
+            clockRangeMinimumHz = 44_100
+            clockRangeMaximumHz = 384_000
+            clockRangeResolutionHz = 100
+        }
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 3,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 3,
+            sampleRate = 352_800,
+            clockPaths = listOf(path)
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("source:352800"), fake.writes)
+        assertEquals(352_800, session.lastClockNegotiationSnapshot()?.requiredOutputHz)
+        assertEquals(352_800, session.lastClockNegotiationSnapshot()?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsDoP128CarrierWhenClockRangeStopsAt192kHz() {
+        val fake = FakeUsbControl().apply {
+            clockRangeMinimumHz = 44_100
+            clockRangeMaximumHz = 192_000
+            clockRangeResolutionHz = 100
+        }
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 3,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 3,
+            sampleRate = 352_800,
+            clockPaths = listOf(path)
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(fake.writes.isEmpty())
+    }
+
+    @Test
     fun rejectsMalformedOrTruncatedUac2ClockFrequencyRanges() {
         val payload = ByteArray(26)
         payload[0] = 2
@@ -176,6 +234,9 @@ class UsbLibusbSessionTest {
         var failSourceVerification = false
         var sourceWriteCompleted = false
         var sourceRate = 44_100
+        var clockRangeMinimumHz = 48_000
+        var clockRangeMaximumHz = 48_000
+        var clockRangeResolutionHz = 0
         val writes = mutableListOf<String>()
         val requests = mutableListOf<String>()
         var failNextSourceWrite = false
@@ -213,12 +274,12 @@ class UsbLibusbSessionTest {
                 return 3
             }
             if (requestType == 0xA1 && request == 0x02 && entityId == 9) {
-                // One discrete range: 48 kHz only.
+                // Configurable single range for exact-rate negotiation tests.
                 buffer[0] = 1
                 buffer[1] = 0
-                putU32(buffer, 2, 48_000)
-                putU32(buffer, 6, 48_000)
-                putU32(buffer, 10, 0)
+                putU32(buffer, 2, clockRangeMinimumHz)
+                putU32(buffer, 6, clockRangeMaximumHz)
+                putU32(buffer, 10, clockRangeResolutionHz)
                 return 14
             }
             if (requestType == 0xA1 && request == 0x01 && value == 0x0100) {
