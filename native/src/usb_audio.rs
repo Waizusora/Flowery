@@ -2100,4 +2100,87 @@ mod tests {
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
+
+    #[test]
+    fn parses_and_plans_the_captured_physical_uac1_dac_descriptor() {
+        let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
+        let compact: String = hex.chars().filter(|character| character.is_ascii_hexdigit()).collect();
+        assert_eq!(compact.len(), 590, "captured descriptor must remain byte-exact");
+        let descriptors: Vec<u8> = compact
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
+                    .expect("valid descriptor hex")
+            })
+            .collect();
+
+        assert_eq!(descriptors.len(), 295);
+        assert_eq!(u16::from_le_bytes([descriptors[8], descriptors[9]]), 0x001f);
+        assert_eq!(u16::from_le_bytes([descriptors[10], descriptors[11]]), 0x0b23);
+        assert_eq!(u16::from_le_bytes([descriptors[2], descriptors[3]]), 0x0200);
+        assert_eq!(u16::from_le_bytes([descriptors[20], descriptors[21]]), 277);
+
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.uac_version, Some("UAC1"));
+        assert!(
+            parsed.warnings.is_empty(),
+            "captured descriptor should parse without warnings: {:?}",
+            parsed.warnings
+        );
+
+        let format_24 = parsed.formats.iter().find(|format| {
+            format.interface_number == 1 && format.alternate_setting == 1
+        }).expect("24-bit playback alternate");
+        assert_eq!(format_24.channels, Some(2));
+        assert_eq!(format_24.subslot_bytes, Some(3));
+        assert_eq!(format_24.bit_resolution, Some(24));
+        assert_eq!(format_24.sample_rates, vec![44_100, 48_000]);
+        assert_eq!(format_24.endpoint_address, Some(0x02));
+        assert_eq!(format_24.max_packet_size, Some(576));
+        assert_eq!(format_24.interval, Some(1));
+        assert_eq!(format_24.synchronization_type, Some(3));
+        assert_eq!(format_24.feedback_endpoint_address, None);
+
+        let format_16 = parsed.formats.iter().find(|format| {
+            format.interface_number == 1 && format.alternate_setting == 2
+        }).expect("16-bit playback alternate");
+        assert_eq!(format_16.channels, Some(2));
+        assert_eq!(format_16.subslot_bytes, Some(2));
+        assert_eq!(format_16.bit_resolution, Some(16));
+        assert_eq!(format_16.sample_rates, vec![44_100, 48_000]);
+        assert_eq!(format_16.endpoint_address, Some(0x02));
+        assert_eq!(format_16.max_packet_size, Some(384));
+        assert_eq!(format_16.interval, Some(1));
+        assert_eq!(format_16.synchronization_type, Some(3));
+        assert_eq!(format_16.feedback_endpoint_address, None);
+
+        let plan_16 = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
+        assert_eq!(plan_16.interface_number, 1);
+        assert_eq!(plan_16.alternate_setting, 2);
+        assert_eq!(plan_16.endpoint_address, 0x02);
+        assert_eq!(plan_16.max_packet_size, 384);
+        assert_eq!(plan_16.sample_rate, 44_100);
+        assert_eq!(plan_16.synchronization_type, Some(3));
+        assert_eq!(plan_16.feedback_endpoint_address, None);
+        assert!(!plan_16.requires_uac2_clock_negotiation);
+        assert!(plan_16.requires_uac1_sample_rate_control);
+
+        let plan_24 = plan_pcm_playback(&descriptors, 48_000, 2, 24).unwrap();
+        assert_eq!(plan_24.interface_number, 1);
+        assert_eq!(plan_24.alternate_setting, 1);
+        assert_eq!(plan_24.endpoint_address, 0x02);
+        assert_eq!(plan_24.max_packet_size, 576);
+        assert_eq!(plan_24.sample_rate, 48_000);
+        assert_eq!(plan_24.synchronization_type, Some(3));
+        assert_eq!(plan_24.feedback_endpoint_address, None);
+        assert!(!plan_24.requires_uac2_clock_negotiation);
+        assert!(plan_24.requires_uac1_sample_rate_control);
+
+        // The DAC advertises only 44.1/48 kHz. High-rate sources must be
+        // resampled before transport planning, never sent as 96/192 kHz.
+        assert!(plan_pcm_playback(&descriptors, 96_000, 2, 24).is_err());
+        assert!(plan_pcm_playback(&descriptors, 192_000, 2, 24).is_err());
+    }
+
 }
