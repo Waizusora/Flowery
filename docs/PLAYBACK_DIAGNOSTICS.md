@@ -105,7 +105,7 @@ AAudio requests `AAUDIO_PERFORMANCE_MODE_NONE` (Balanced) for every Android-mana
 When USB Direct is active, Info Audio and `usbPlaybackStatusJson()` expose a structured confidence summary in addition to the existing feedback telemetry:
 
 - `uacVersion`: `UAC1` or `UAC2` for the negotiated path.
-- `clockConfidence`: outcome of clock negotiation (`verified` for host-programmable UAC2 with GET_CUR confirmation, `read_only_matched` when a read-only UAC2 source already matches, `set_without_readback` for UAC1 endpoint SET_CUR, `descriptor_fixed` when the alternate advertises a fixed rate).
+- `clockConfidence`: outcome of clock negotiation (`verified` when UAC1 endpoint GET_CUR matches the requested rate or a host-programmable UAC2 source is confirmed with GET_CUR, `read_only_matched` when a read-only UAC2 source already matches, `set_without_readback` when UAC1 SET_CUR succeeds but GET_CUR is unavailable, `descriptor_fixed` when the alternate advertises a fixed rate).
 - `requiredClockRateHz` / `negotiatedClockRateHz`: the rate demanded by the selected alternate versus the rate observed or programmed on the device.
 - `rateConfirmation`: whether the planned rate was confirmed after negotiation.
 - `feedbackConfidence`: state of the explicit-feedback endpoint (`locked`, `acquiring`, `stale`, `not_configured`).
