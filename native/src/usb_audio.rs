@@ -689,6 +689,8 @@ pub struct UsbAudioStreamPlan {
     pub max_packet_size: u16,
     pub interval: u8,
     pub synchronization_type: Option<u8>,
+    /// USB Audio interface protocol code: 0x00 (UAC1), 0x20 (UAC2), or 0x30 (UAC3).
+    pub protocol: u8,
     pub sample_rate: u32,
     pub channels: u8,
     pub subslot_bytes: u8,
@@ -712,6 +714,8 @@ pub struct UsbNativeDsdStreamPlan {
     pub max_packet_size: u16,
     pub interval: u8,
     pub synchronization_type: Option<u8>,
+    /// USB Audio interface protocol code; Native DSD currently requires UAC3.
+    pub protocol: u8,
     pub sample_rate: u32,
     pub dsd_rate: u32,
     pub channels: u8,
@@ -769,6 +773,7 @@ pub fn plan_uac3_native_dsd(
         max_packet_size: format.max_packet_size.unwrap(),
         interval: format.interval.unwrap(),
         synchronization_type: format.synchronization_type,
+        protocol: format.protocol,
         sample_rate: transport_rate,
         dsd_rate,
         channels,
@@ -886,6 +891,7 @@ pub fn plan_pcm_playback_with_format(
             max_packet_size: packet,
             interval,
             synchronization_type: format.synchronization_type,
+            protocol: format.protocol,
             sample_rate,
             channels,
             subslot_bytes,
