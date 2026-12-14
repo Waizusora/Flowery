@@ -436,14 +436,22 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val interfaceNumber = usbNumber("interfaceNumber")?.toInt()
             val alternateSetting = usbNumber("alternateSetting")?.toInt()
             val clockLabel = when (clockConfidence) {
-                "verified" -> "UAC2 · GET_CUR / SET_CUR verified"
+                "verified" -> if (uacVersion == "UAC1") {
+                    "UAC1 · SET_CUR / GET_CUR verified"
+                } else {
+                    "UAC2 · GET_CUR / SET_CUR verified"
+                }
                 "read_only_matched" -> "UAC2 · read-only source matched GET_RANGE"
                 "set_without_readback" -> "UAC1 · SET_CUR, readback unavailable"
                 "descriptor_fixed" -> "UAC1 · fixed rate from descriptor"
                 "incomplete" -> "Negotiation incomplete"
                 else -> when {
                     !clockCompleted -> "Negotiation incomplete"
-                    clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
+                    clockVerified -> if (uacVersion == "UAC1") {
+                        "UAC1 · SET_CUR / GET_CUR verified"
+                    } else {
+                        "UAC2 · GET_CUR / SET_CUR verified"
+                    }
                     clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
                     else -> "Negotiated · verification unavailable"
                 }
