@@ -601,9 +601,12 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 0x20 | 0x30 => usage == 1 && length == 7,
                                 _ => false,
                             };
-                        // All three defined synchronization types are valid for
-                        // a data endpoint; UAC1 data endpoints reset bRefresh to zero.
-                        let playback_attributes_valid = !endpoint_attributes_reserved
+                        // AudioStreaming data endpoints use synchronization types
+                        // asynchronous (1), adaptive (2), or synchronous (3).
+                        // UAC1 reserves bRefresh=0 on data endpoints; bSynchAddress
+                        // is interpreted separately for asynchronous OUT feedback.
+                        let data_endpoint_attributes_valid = !endpoint_attributes_reserved
+                            && (1..=3).contains(&synchronization_type)
                             && (a.protocol != 0x00 || d[7] == 0);
                         let is_feedback_candidate = is_input
                             && address_valid && packet_size_valid
@@ -619,7 +622,7 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                                 a.feedback_endpoints.push((d[2], packet_size, if a.protocol == 0x00 { d[7] } else { d[6] }));
                             }
                         } else if !is_input && usage == 0 && address_valid && packet_size_valid
-                            && playback_attributes_valid {
+                            && data_endpoint_attributes_valid {
                             if a.endpoint_address.is_some() {
                                 a.invalid_endpoint_layout = true;
                                 result.warnings.push(format!(
@@ -638,6 +641,12 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                             a.ss_max_burst = None;
                             a.ss_mult = None;
                             }
+                        } else if is_input && usage == 0 && address_valid && packet_size_valid
+                            && data_endpoint_attributes_valid {
+                            // A valid IN AudioStreaming data endpoint is a capture
+                            // stream, not an explicit feedback endpoint. The parser
+                            // is playback-oriented, so ignore it without invalidating
+                            // the alternate or its AudioStreaming interface.
                         } else {
                             if is_input || (!is_input && usage == 0) {
                                 a.invalid_endpoint_layout = true;
@@ -1213,7 +1222,38 @@ mod tests {
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
-        assert!(parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        assert!(!parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+    }
+
+    #[test]
+    fn ignores_valid_uac1_capture_endpoint_without_rejecting_playback_parser() {
+        // A configuration may expose both playback OUT and capture IN
+        // AudioStreaming interfaces. The IN data endpoint is not feedback and
+        // must not invalidate the playback alternate merely because this
+        // parser currently selects playback OUT endpoints.
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 1, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 0, 1, 0,
+            14, 0x24, 2, 1, 2, 3, 24, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x02, 0x0d, 0x40, 0x02, 1, 0, 0,
+            7, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00,
+            9, 4, 2, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 0, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x83, 0x0d, 0xc0, 0x00, 1, 0, 0,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].interface_number, 1);
+        assert_eq!(parsed.formats[0].endpoint_address, Some(0x02));
+        assert!(
+            !parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")),
+            "valid UAC1 capture endpoint must not be reported malformed: {:?}",
+            parsed.warnings
+        );
     }
 
     #[test]
