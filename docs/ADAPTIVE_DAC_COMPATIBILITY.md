@@ -178,9 +178,14 @@ of whether the rate came from a discrete list or a continuous range.
 
 - Asynchronous OUT with a protocol-valid explicit feedback endpoint is
   supported for UAC1 and UAC2/UAC3. UAC1 requires the exact IN endpoint address
-  named by non-zero `bSynchAddress`. UAC2/UAC3 requires an IN feedback endpoint
+  named by non-zero `bSynchAddress`. UAC2/UAC3 prefers an IN feedback endpoint
   with the same endpoint number and opposite direction in the same alternate.
-  Session status reports `feedbackConfidence=locked` once samples are accepted.
+  For compatibility with devices exposing exactly one feedback IN endpoint at
+  a different number, the parser also accepts that sole opposite-direction
+  candidate; multiple candidates remain ambiguous and are rejected. This is a
+  bounded compatibility behavior, not an explicit address association encoded
+  in the UAC2 endpoint descriptor. Session status reports
+  `feedbackConfidence=locked` once samples are accepted.
 - Asynchronous OUT without an explicit feedback endpoint is rejected. The
   transport does not implement implicit-feedback association through a separate
   IN data endpoint and must not substitute the negotiated nominal rate for a
