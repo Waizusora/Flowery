@@ -67,6 +67,24 @@ descriptors do not enumerate sample rates, DoP128 feasibility remains
 unverified until the live Clock Source GET_RANGE confirms exactly 352.8 kHz.
 Do not infer the range ceiling from the highest rate previously tested.
 
+The captured high-speed 24-bit alternate has a 294-byte OUT packet budget
+(`wMaxPacketSize=0x0126`) and a 125 us service interval. Flowery's packet
+capacity rule reserves +10% for explicit feedback. At a 352.8 kHz DoP128
+carrier, stereo 24-bit requires exactly 49 frames × 2 channels × 3 bytes =
+294 bytes per service interval. A native regression test now verifies that
+this exact endpoint budget passes and a one-byte-smaller budget fails. This
+establishes packet-scheduler capacity, not Clock Source support or physical
+DoP playback.
+
+The DoP encoder, serializer, and Rust producer already exist and have unit
+coverage. However, the production capability gate is not fully connected:
+`resolve_dop_usb` is currently exercised by its unit tests, there is no
+dedicated `nativePlanUsbDop` entry point in `NativeAudio`, and the generic
+DoP start format can be supplied without the same descriptor/profile
+revalidation used by the UAC2 Native DSD path. Do not enable or claim physical
+DoP support until a descriptor-backed DoP planner, live clock confirmation,
+and transfer-boundary validation are wired together.
+
 ## Transport feasibility
 
 - **Native UAC2 DSD:** blocked until the DAC's exact profile is qualified and
