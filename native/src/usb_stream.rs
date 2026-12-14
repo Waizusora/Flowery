@@ -2678,6 +2678,9 @@ pub(super) fn status(
 
 #[cfg(test)]
 mod tests {
+    use super::PcmQueue;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
 
     #[test]
     fn startup_prebuffer_waits_until_watermark_is_reached() {
