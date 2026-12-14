@@ -7,6 +7,60 @@ import org.junit.Test
 
 class UsbLibusbSessionTest {
     @Test
+    fun setsAndVerifiesUac1EndpointSamplingFrequency() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isSuccess)
+        assertTrue(fake.requests.contains("34:1:256:0")) // SET_CUR, class/endpoint OUT
+        assertTrue(fake.requests.contains("162:129:256:0")) // GET_CUR, class/endpoint IN
+        assertEquals("uac1:48000", fake.writes.last())
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("verified", snapshot?.confidence)
+        assertEquals(48_000, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsUac1ClockWhenGetCurReportsDifferentRate() {
+        val fake = FakeUsbControl().apply { uac1ReadbackOverride = 44_100 }
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("clock mismatch") == true)
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("unconfirmed", snapshot?.confidence)
+        assertEquals(44_100, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun preservesUnverifiedUac1StatusWhenGetCurIsUnavailable() {
+        val fake = FakeUsbControl().apply { failUac1Readback = true }
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isSuccess)
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("set_without_readback", snapshot?.confidence)
+        assertEquals(null, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsUac1SamplingFrequencyAboveSpecificationLimit() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 0x800000)
+
+        assertTrue(result.isFailure)
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
     fun probesNearestActiveUac2ClockRateWithoutMutatingClockState() {
         val fake = FakeUsbControl()
         val session = UsbLibusbSession(null, 1L, fake)
@@ -126,6 +180,9 @@ class UsbLibusbSessionTest {
         val requests = mutableListOf<String>()
         var failNextSourceWrite = false
         var failSourceRestore = false
+        var failUac1Readback = false
+        var uac1CurrentRate = 44_100
+        var uac1ReadbackOverride: Int? = null
 
         override fun transfer(
             requestType: Int,
@@ -138,6 +195,23 @@ class UsbLibusbSessionTest {
         ): Int {
             val entityId = index ushr 8
             requests += "$requestType:$request:$value:$entityId"
+            if (requestType == 0x22 && request == 0x01 && value == 0x0100 &&
+                index in 1..127 && length == 3
+            ) {
+                uac1CurrentRate = readU24(buffer)
+                writes += "uac1:$uac1CurrentRate"
+                return 3
+            }
+            if (requestType == 0xA2 && request == 0x81 && value == 0x0100 &&
+                index in 1..127 && length == 3
+            ) {
+                if (failUac1Readback) return -1
+                val rate = uac1ReadbackOverride ?: uac1CurrentRate
+                buffer[0] = rate.toByte()
+                buffer[1] = (rate ushr 8).toByte()
+                buffer[2] = (rate ushr 16).toByte()
+                return 3
+            }
             if (requestType == 0xA1 && request == 0x02 && entityId == 9) {
                 // One discrete range: 48 kHz only.
                 buffer[0] = 1
@@ -182,6 +256,11 @@ class UsbLibusbSessionTest {
             }
             return -1
         }
+
+        private fun readU24(bytes: ByteArray): Int =
+            (bytes[0].toInt() and 0xFF) or
+                ((bytes[1].toInt() and 0xFF) shl 8) or
+                ((bytes[2].toInt() and 0xFF) shl 16)
 
         private fun putU32(bytes: ByteArray, offset: Int, value: Int) {
             bytes[offset] = value.toByte()
