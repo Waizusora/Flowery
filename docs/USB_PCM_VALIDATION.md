@@ -573,3 +573,21 @@ guards, and Android build/test integration. It does not verify a physical DAC's
 clock transition, actual endpoint timing, analog output, or USB bus payload.
 Physical tests with a 48 kHz-only DAC and a multi-rate DAC, plus a USB bus
 capture, remain required before declaring USB Direct hardware-ready.
+
+## USB PCM startup prebuffer
+
+The USB streaming worker now waits for the PCM decoder/resampler queue to
+reach the same conservative reserve used by underrun recovery before it submits
+the initial isochronous playback ring. This prevents playback from starting
+while the producer is still priming its first output frames. The wait is
+bounded to two seconds, observes stream cancellation and producer errors, and
+fails startup rather than submitting an empty ring after a timeout. Short
+streams are allowed to start with their available frames once the producer
+reports EOF; an empty stream at EOF is rejected.
+
+Regression tests cover reaching the prebuffer watermark, short-stream EOF,
+empty EOF, timeout, and cancellation. These are software tests only: physical
+validation must confirm that ordinary playback starts without
+`USB_RING_DRY`, including resampled 96/192 kHz sources routed to a 44.1/48 kHz
+UAC1 DAC. The change does not alter UAC1 descriptor parsing, endpoint
+synchronization, clock negotiation, or UAC2 behavior.
