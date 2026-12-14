@@ -800,6 +800,18 @@ class UsbLibusbSessionTest {
 
 
     @Test
+    fun retriesPendingClockRollbackBeforeNativeDrainAndConnectionClose() {
+        val events = mutableListOf<String>()
+        closeUsbConnectionAfterNativeDrain(
+            beforeNativeClose = { events += "clock-rollback" },
+            nativeClose = { events += "native-close"; 0 },
+            closeConnection = { events += "fd-close" },
+            retainConnection = { events += "retain" }
+        )
+        assertEquals(listOf("clock-rollback", "native-close", "fd-close"), events)
+    }
+
+    @Test
     fun closesAndroidConnectionOnlyAfterNativeTransferDrainSucceeds() {
         val events = mutableListOf<String>()
 
