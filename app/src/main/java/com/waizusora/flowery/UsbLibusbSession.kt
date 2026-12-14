@@ -173,7 +173,8 @@ internal data class Uac2ClockMultiplierStep(val entityId: Int, val controls: Int
  * Confidence values:
  * - verified: host-programmable UAC2 path; SET_CUR confirmed by GET_CUR
  * - read_only_matched: UAC2 read-only source whose GET_RANGE includes the rate
- * - set_without_readback: UAC1 endpoint SET_CUR with no class readback
+ * - verified: UAC1 endpoint SET_CUR followed by matching endpoint GET_CUR, or verified UAC2 clock negotiation
+ * - set_without_readback: UAC1 endpoint SET_CUR succeeded but endpoint GET_CUR was unavailable
  * - descriptor_fixed: alternate advertises a fixed rate; no control transfer
  * - incomplete: negotiation has not completed
  */
