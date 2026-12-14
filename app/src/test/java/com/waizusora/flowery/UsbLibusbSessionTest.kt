@@ -355,6 +355,31 @@ class UsbLibusbSessionTest {
     }
 
     @Test
+    fun preservesUac3ProtocolInConfirmedClockSnapshot() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 2,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 2,
+            sampleRate = 48_000,
+            clockPaths = listOf(path),
+            protocol = 0x30
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(0x30, session.lastClockNegotiationSnapshot()?.protocol)
+    }
+
+    @Test
     fun restoresClockSourceAndSelectorAfterStartupRollback() {
         val fake = FakeUsbControl()
         val session = UsbLibusbSession(null, 1L, fake)
