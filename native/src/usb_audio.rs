@@ -607,7 +607,9 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                         // is interpreted separately for asynchronous OUT feedback.
                         let data_endpoint_attributes_valid = !endpoint_attributes_reserved
                             && (1..=3).contains(&synchronization_type)
-                            && (a.protocol != 0x00 || d[7] == 0);
+                            // UAC1 §4.6.1.1 requires a 1 ms interval and bRefresh=0
+                            // on AudioStreaming data endpoints.
+                            && (a.protocol != 0x00 || (d[6] == 1 && d[7] == 0));
                         let is_feedback_candidate = is_input
                             && address_valid && packet_size_valid
                             && feedback_attributes_valid;
@@ -1083,6 +1085,28 @@ mod tests {
             .expect("playback endpoint descriptor")
             + 6;
         descriptors[playback_interval_offset] = 0;
+        assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
+    }
+
+    #[test]
+    fn rejects_uac1_data_endpoint_interval_other_than_one_millisecond() {
+        let mut descriptors = vec![
+            9, 4, 1, 0, 0, 1, 2, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0,
+        ];
+        let endpoint_interval_offset = descriptors
+            .windows(9)
+            .position(|d| d[0] == 9 && d[1] == 5 && d[2] == 0x01)
+            .expect("UAC1 playback endpoint descriptor")
+            + 6;
+        descriptors[endpoint_interval_offset] = 2;
+
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
         assert!(plan_pcm_playback(&descriptors, 44_100, 2, 16).is_err());
     }
 
