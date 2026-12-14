@@ -52,11 +52,20 @@ transport target for this DAC.
 
 The descriptor snapshot in this DSD log is 506 bytes and identifies the same
 VID:PID `0x2972:0x0102`. It exposes three stereo Type I PCM alternates for
-16-, 24-, and 32-bit output, but no UAC2 RAW_DATA/Native DSD alternate. The
-DAC's documented PCM maximum is 192 kHz. Native DSD therefore has no matching
-alternate in the captured descriptor, and DoP128's exact 352.8 kHz carrier is
-above the documented PCM ceiling. Neither Native DSD128 nor DoP128 is
-available on the captured configuration.
+16-, 24-, and 32-bit output, but no UAC2 RAW_DATA/Native DSD alternate. This is
+consistent with the manufacturer's statement that JA11 supports DoP64/128 but
+not Native DSD. The official JA11 FAQ and quick-start guide specify PCM up to
+384 kHz/32-bit and DSD up to DoP128:
+https://www.jadeaudio.com/details?_l=en&article_id=178
+
+The previous 192 kHz conclusion was incorrect: the physical PCM test matrix
+only exercised rates through 192 kHz; it did not establish the DAC's maximum
+Clock Source range. The captured playback logs show successful clock
+negotiation at requested rates such as 88.2 kHz and 192 kHz, but do not retain
+the raw Clock Source GET_RANGE response. Because UAC2 AudioStreaming
+descriptors do not enumerate sample rates, DoP128 feasibility remains
+unverified until the live Clock Source GET_RANGE confirms exactly 352.8 kHz.
+Do not infer the range ceiling from the highest rate previously tested.
 
 ## Transport feasibility
 
@@ -97,11 +106,12 @@ available on the captured configuration.
 
 ## Stage 2 — explicit DoP128 capability test
 
-The currently captured DAC does not pass this gate: its PCM clock ceiling is
-192 kHz, below the exact 352.8 kHz DoP128 carrier. A planner rejection is the
-expected result for this device; do not treat it as a playback regression or
-force a lower carrier rate. This stage exists to retain a reproducible negative
-capability check.
+The JA11 manufacturer explicitly specifies DoP128 and PCM up to 384 kHz, so
+352.8 kHz is a valid target to investigate. However, Flowery's existing
+physical logs do not include the raw Clock Source GET_RANGE response. This
+stage must establish the live capability instead of inferring it from the
+highest PCM rate previously tested. A planner rejection is correct only if the
+live range excludes 352.8 kHz; do not force a lower carrier rate.
 
 
 
@@ -122,9 +132,10 @@ not attempt DoP. The earlier DSD128 PCM-fallback run therefore did not test DoP.
    bits, 3- or 4-byte subslot, matching channels, supported explicit feedback,
    and no resampling, bit-depth conversion, sample-format conversion, or
    channel mapping.
-5. If no exact 352.8 kHz carrier is advertised by the live Clock Source range,
-   stop. Record the planner rejection; do not force a lower rate and do not
-   reinterpret PCM fallback as DoP support.
+5. Require the live Clock Source GET_RANGE to include exactly 352.8 kHz, and
+   record the raw response, decoded MIN/MAX/RES subranges, and any multiplier
+   ratio. If the range excludes 352.8 kHz, stop and record a capability
+   rejection; do not force a lower rate or reinterpret PCM fallback as DoP.
 6. If the plan is accepted, verify the output label
    `DoP 1.1 · 24-bit carrier`, diagnostic
    `USB_DSD_DIRECT_PIPELINE mode=dop`, the exact carrier rate, locked feedback,
