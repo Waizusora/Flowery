@@ -532,3 +532,44 @@ tests, Kotlin/JNI validation, Android native compilation, and the Android
 build/test workflow. This verifies the software parser and admission policy.
 No physical SuperSpeed DAC/controller test or USB bus capture has yet been
 performed, so SuperSpeed playback remains hardware-unverified.
+
+## DAC-clock-confirmed PCM resampler regression
+
+The compatibility planner now treats UAC2 and UAC3 AudioStreaming alternates
+without descriptor sample-rate lists as provisional clock candidates. The
+AudioControl Clock Source GET_RANGE remains authoritative; a provisional rate
+must not be treated as a confirmed hardware rate. When a confirmed rate is
+provided, the planner preserves it as the PCM output rate and records the
+protocol-specific clock authority.
+
+Regression coverage includes:
+
+- A 44.1 kHz source on a 48 kHz-only UAC2 DAC: the compatibility plan selects
+  48 kHz, marks resampling required, and the PCM output pipeline emits complete
+  stereo 24-bit frames at the 48 kHz output timeline.
+- A multi-rate DAC supporting 44.1 kHz and 48 kHz: a confirmed 44.1 kHz clock
+  preserves the native source rate without resampling; a confirmed 48 kHz clock
+  selects 48 kHz and requires resampling.
+- UAC3 provisional and confirmed clock-rate planner cases, including the
+  protocol-specific rate-authority labels.
+- Existing reference-DAC tests continue to check bit-depth selection and
+  output-frame / byte-count consistency.
+
+The Android runtime probes the active UAC2/UAC3 clock path, closes the
+provisional session, and re-enters planning with the confirmed output rate.
+The rebuilt compatibility plan is required to preserve that exact rate; the
+transport plan is then checked against the compatibility tuple (interface,
+alternate, endpoint, rate, channels, bit depth, subslot, and wire format).
+Final startup probes the clock again and rejects a changed rate rather than
+starting a transport/resampler mismatch.
+
+GitHub Actions run 49224469210 completed successfully on commit
+`a3541471a52fd5bb89e67dc3e672cd78e6a7f9db`. Native unit tests, Android JVM
+unit tests, Rust Clippy diagnostics, Android native compilation, debug/release
+APK builds, lint, and SQLite emulator instrumentation tests passed.
+
+This verifies the software planner, resampler output framing, runtime planning
+guards, and Android build/test integration. It does not verify a physical DAC's
+clock transition, actual endpoint timing, analog output, or USB bus payload.
+Physical tests with a 48 kHz-only DAC and a multi-rate DAC, plus a USB bus
+capture, remain required before declaring USB Direct hardware-ready.
