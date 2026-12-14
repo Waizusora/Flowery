@@ -233,6 +233,7 @@ internal class UsbNativePlaybackSession private constructor(
     private val synchronizationType: Int,
     private val usesImplicitFeedback: Boolean,
     private val uac1SampleRateControlAdvertised: Boolean,
+    private val uacProtocol: Int,
     private val uac2ControlInterface: Int?,
     private val uac2ClockSourceEntity: Int?,
     private val uac2ClockControls: Int?,
@@ -351,7 +352,8 @@ internal class UsbNativePlaybackSession private constructor(
                     uac2SelectorSourceControls,
                     uac2ClockMultiplierEntity ?: 0,
                     uac2ClockMultiplierControls ?: 0,
-                    uac2ClockPaths
+                    uac2ClockPaths,
+                    uacProtocol
                 )
             }
             operation
@@ -580,11 +582,12 @@ internal class UsbNativePlaybackSession private constructor(
         put("outputDataFormat", dataFormat)
         put("interfaceNumber", interfaceNumber)
         put("alternateSetting", alternateSetting)
-        put("uacVersion", when {
-            uac2ClockSourceEntity != null || snapshot?.protocol == 0x20 -> "UAC2"
+        put("uacVersion", when (uacProtocol) {
+            0x30 -> "UAC3"
+            0x20 -> "UAC2"
             else -> "UAC1"
         })
-        put("uacProtocol", if (uac2ClockSourceEntity != null || snapshot?.protocol == 0x20) 0x20 else 0x00)
+        put("uacProtocol", uacProtocol)
         put("rateAuthority", rateAuthority)
         put("rateConfirmation", when {
             !clockNegotiationCompleted -> "pending"
@@ -1208,6 +1211,8 @@ internal class UsbNativePlaybackSession private constructor(
                     else -> "unknown"
                 }
                 val isUac2 = plan.optBoolean("requires_uac2_clock_negotiation")
+                val uacProtocol = plan.optInt("protocol", if (isUac2) 0x20 else 0x00)
+                val validUacProtocol = uacProtocol == 0x00 || uacProtocol == 0x20 || uacProtocol == 0x30
                 val uac1SampleRateControlAdvertised =
                     plan.optBoolean("requires_uac1_sample_rate_control")
                 val clockControlInterface = if (isUac2) plan.optInt("uac2_control_interface_number", -1) else -1
@@ -1309,6 +1314,9 @@ internal class UsbNativePlaybackSession private constructor(
                     !transportTupleMatches ||
                     (feedbackEndpoint != 0 && (feedbackEndpoint !in 0x81..0x8F || feedbackPacket !in 3..4 || (if (isUac2) feedbackInterval !in 1..16 else feedbackInterval !in 1..9))) ||
                     (feedbackEndpoint == 0 && (feedbackPacket != 0 || feedbackInterval != 0)) ||
+                    !validUacProtocol ||
+                    (isUac2 && uacProtocol !in 0x20..0x30) ||
+                    (!isUac2 && uacProtocol != 0x00) ||
                     invalidUac2ClockPlan
                 ) {
                     lastError = IllegalStateException("Native USB planner returned invalid endpoint parameters")
@@ -1445,6 +1453,7 @@ internal class UsbNativePlaybackSession private constructor(
                         synchronizationType,
                         usesImplicitFeedback,
                         uac1SampleRateControlAdvertised,
+                        uacProtocol,
                         if (isUac2) clockControlInterface else null,
                         if (isUac2) clockSourceEntity else null,
                         if (isUac2) clockControls else null,
