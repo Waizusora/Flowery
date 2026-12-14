@@ -1962,7 +1962,7 @@ mod tests {
             7, 0x24, 1, 1, 1, 1, 0,
             14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
             9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0,
-            9, 5, 0x02, 0x01, 0x00, 0x04, 1, 0, 0,
+            9, 5, 0x02, 0x0d, 0x00, 0x04, 1, 0, 0,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
