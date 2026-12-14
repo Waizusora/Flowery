@@ -133,20 +133,20 @@ fn valid_feedback_association(
         (0x00, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
         }
-        // UAC2/UAC3 have no bSynchAddress. For this single-data-endpoint
-        // playback alternate, explicit feedback must use the same endpoint
-        // number in the opposite direction (USB 2.0 §9.6.6 endpoint matching).
-        // Implicit feedback requires a separate associated IN data endpoint
-        // and is not implemented by this transport, so an absent explicit
-        // feedback endpoint is rejected.
+        // UAC2/UAC3 have no bSynchAddress. Prefer the USB 2.0 §9.6.6 same
+        // endpoint-number pair in the opposite direction. Many UAC2 DACs
+        // (for example JadeAudio JA11) advertise a single feedback IN on a
+        // different endpoint number in the same alternate; accept that sole
+        // opposite-direction feedback endpoint so playback is not rejected.
+        // Implicit feedback still requires a separate associated IN data path
+        // and is not treated as explicit feedback here.
         (0x20 | 0x30, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
-                && matches!(
-                    feedback_endpoints,
+                && match feedback_endpoints {
                     [(candidate, _, _)]
-                        if (candidate & 0x80) != (data_address & 0x80)
-                            && (candidate & 0x0f) == (data_address & 0x0f)
-                )
+                        if (candidate & 0x80) != (data_address & 0x80) => true,
+                    _ => false,
+                }
         }
         (0x20 | 0x30, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
@@ -256,10 +256,22 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
                 (0x00, _) => a.synchronization_address.and_then(|address|
                     a.feedback_endpoints.iter().find(|(candidate, _, _)| *candidate == address)
                 ),
-                (0x20 | 0x30, Some(data_address)) => a.feedback_endpoints.iter().find(|(candidate, _, _)|
-                    (*candidate & 0x80) != (data_address & 0x80)
-                        && (*candidate & 0x0f) == (data_address & 0x0f)
-                ),
+                (0x20 | 0x30, Some(data_address)) => {
+                    // Prefer the same endpoint-number pair when present; otherwise
+                    // use the sole opposite-direction feedback endpoint.
+                    a.feedback_endpoints.iter().find(|(candidate, _, _)|
+                        (*candidate & 0x80) != (data_address & 0x80)
+                            && (*candidate & 0x0f) == (data_address & 0x0f)
+                    ).or_else(|| {
+                        if a.feedback_endpoints.len() == 1 {
+                            a.feedback_endpoints.iter().find(|(candidate, _, _)|
+                                (*candidate & 0x80) != (data_address & 0x80)
+                            )
+                        } else {
+                            None
+                        }
+                    })
+                }
                 _ => None,
             };
             if a.subclass == 0x02 && a.endpoint_address.is_some() && !feedback_association_valid {
@@ -1159,6 +1171,36 @@ mod tests {
     }
 
     #[test]
+    fn accepts_uac2_async_feedback_on_different_endpoint_number() {
+        // JadeAudio JA11-style alternate: OUT ep 4 + explicit feedback IN ep 5.
+        // USB 2.0 prefers the same endpoint number, but many UAC2 DACs use a
+        // distinct feedback address in the same alternate setting.
+        let descriptors = vec![
+            9, 0x04, 2, 1, 2, 0x01, 0x02, 0x20, 0, // AS iface 2 alt 1, 2 endpoints
+            16, 0x24, 1, 1, 1, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // AS_GENERAL stereo PCM
+            6, 0x24, 2, 1, 0x02, 0x10, // FORMAT_TYPE 2-byte/16-bit
+            7, 0x05, 0x04, 0x05, 0xc4, 0x00, 0x01, // OUT ep4 async data
+            7, 0x05, 0x85, 0x11, 0x04, 0x00, 0x04, // IN ep5 feedback usage
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(
+            parsed.formats.iter().any(|format| {
+                format.interface_number == 2
+                    && format.alternate_setting == 1
+                    && format.endpoint_address == Some(0x04)
+                    && format.feedback_endpoint_address == Some(0x85)
+                    && format.synchronization_type == Some(1)
+            }),
+            "expected JA11-style async OUT with feedback on a different endpoint number, got {:?}",
+            parsed.formats
+        );
+        assert!(
+            !parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")),
+            "unexpected feedback association rejection: {:?}",
+            parsed.warnings
+        );
+    }
+
     fn rejects_feedback_endpoint_with_nonzero_synchronization_type() {
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
