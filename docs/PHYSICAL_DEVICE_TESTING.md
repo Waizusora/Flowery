@@ -64,6 +64,55 @@ The extract also covers multiple stream sample rates, including 44.1 kHz, 96 kHz
 - A zero error count in the captured interval does not prove the absence of every possible race, underrun, or device-specific failure outside that interval.
 - These are physical-device functional and runtime-diagnostic results, not a USB bus analyzer capture or an electrical/analog loopback measurement.
 
+#### UAC2 PCM transport log review — 2026-12-15
+
+Evidence source: [flowery-uac2-test.log](https://github.com/Waizusora/log/blob/main/flowery-uac2-test.log).
+This is a review of the captured USB transport diagnostics, not a USB bus-analyzer
+capture or electrical/analog loopback measurement.
+
+| PCM tuple | Captured result | Interpretation |
+|---|---:|---|
+| 16-bit / 44.1 kHz | Clean retest: 5,001 transfers; no transfer/packet errors, padding, or ring-dry events | The uploaded capture ends before a matching `USB_STREAM_END`; this file alone does not prove natural EOF completion. The earlier 44.1 kHz session recorded one ring-dry event. |
+| 16-bit / 48 kHz | 4,224 transfers; `status=0`, `error=none` | Manually stopped; not a natural-EOF soak. |
+| 16-bit / 96 kHz | 60,000 transfers; 5,760,000 frames; expected and actual bytes both 23,040,000 | Natural EOF; zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
+| 16-bit / 192 kHz | 60,000 transfers; 11,520,000 frames; expected and actual bytes both 46,080,000 | Natural EOF; zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
+| 24-bit / 48 kHz | 1,356 transfers; `status=0`, `error=none` | Manually stopped. |
+| 32-bit / 44.1 kHz | 1,054 transfers; `status=0`, `error=none` | Manually stopped. |
+| 32-bit / 96 kHz | 1,706 transfers; `status=0`, `error=none` | Manually stopped. |
+| 32-bit / 192 kHz | 1,539 transfers; `status=0`, `error=none` | Manually stopped. |
+
+The log records verified UAC2 clock negotiation and locked feedback during the
+captured sessions. The startup path also recorded one zero-length feedback packet
+(`received=0, expected=4`) before recovery; it did not persist as a stream error.
+The clean 44.1 kHz retest had no ring-dry event, unlike the earlier attempt.
+Bit-perfect-candidate diagnostics and clean transfer counters are transport
+evidence; they do not prove analog output fidelity.
+
+The following combinations are not present in this log snapshot and must not be
+marked physically verified from this artifact alone: 24-bit at 44.1/96/192 kHz,
+and 32-bit at 48 kHz. A DAC's advertised capability is not a substitute for a
+recorded playback test. Keep any results from separate captures explicitly
+referenced rather than merging them into this log's evidence.
+
+#### DSD qualification status
+
+DSD is a separate validation phase. The current production UAC2 Native DSD
+profile registry is empty, so a UAC2 RAW_DATA alternate is not authorized for
+Native DSD transfer. DSD playback that falls back to PCM validates the DSD
+decoder and PCM fallback only; it is not a Native DSD or DoP result.
+
+For this DAC, the stated DSD ceiling is DSD128. DoP128 requires an exact
+352.8 kHz PCM carrier alternate (DSD rate divided by 16), 24 valid bits, and a
+3- or 4-byte subslot with no conversion. The DAC's currently recorded PCM
+capability ceiling is 192 kHz, so DoP128 is not established as available.
+Native UAC2 DSD requires a separately qualified device profile covering the
+exact VID/PID, interface/alternate, channel/subslot geometry, packing, bit
+order, and clock divisor. Do not infer these values from RAW_DATA or from the
+DSD128 marketing/specification label.
+
+See [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md) before beginning that
+separate phase.
+
 ### USB Direct — UAC1 physical DAC validation (2026-12-15)
 
 **Result: PASS — tested configuration only.**
