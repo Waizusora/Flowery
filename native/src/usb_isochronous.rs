@@ -1008,6 +1008,22 @@ mod tests {
     }
 
     #[test]
+    fn jadeaudio_ja11_dop128_stereo_24bit_fits_exact_high_speed_packet_budget() {
+        // JA11's 24-bit alternate advertises wMaxPacketSize=0x0126 (294 bytes)
+        // with a 125 us high-speed service interval. At DoP128's 352.8 kHz
+        // carrier, reserve the full +10% explicit-feedback tolerance.
+        let required = required_isochronous_packet_capacity(352_800, 2, 3, 125, true).unwrap();
+        assert_eq!(required, 294);
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(0x0126, 1, UsbBusSpeed::High, required).unwrap(),
+            (125, 294),
+        );
+        assert!(validate_isochronous_endpoint_capacity(
+            0x0125, 1, UsbBusSpeed::High, required,
+        ).is_err());
+    }
+
+    #[test]
     fn feedback_packet_capacity_bounds_fractional_scheduler_at_plus_ten_percent() {
         // PacketFrameScheduler quantizes to millihertz and carries fractional
         // phase between service intervals. The descriptor budget must cover
