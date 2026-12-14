@@ -2104,7 +2104,10 @@ mod tests {
     #[test]
     fn parses_and_plans_the_captured_physical_uac1_dac_descriptor() {
         let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
-        let compact: String = hex.chars().filter(|character| character.is_ascii_hexdigit()).collect();
+        let compact: String = hex.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| line.chars().filter(|character| character.is_ascii_hexdigit()))
+            .collect();
         assert_eq!(compact.len(), 590, "captured descriptor must remain byte-exact");
         let descriptors: Vec<u8> = compact
             .as_bytes()
