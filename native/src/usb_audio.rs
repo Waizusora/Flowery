@@ -1472,6 +1472,7 @@ mod tests {
         assert!(format.supported_data_formats.contains(&UsbAudioDataFormat::Pcm));
         let plan = plan_pcm_playback(&descriptors, 48_000, 2, 24).expect("UAC3 plan");
         assert_eq!(plan.interface_number, 1);
+        assert_eq!(plan.protocol, 0x30);
         // Without a resolvable Clock Source path, planning still accepts the
         // host rate; negotiation is required only when topology resolves.
         assert!(plan.requires_uac2_clock_negotiation);
