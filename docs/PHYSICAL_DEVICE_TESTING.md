@@ -101,6 +101,14 @@ profile registry is empty, so a UAC2 RAW_DATA alternate is not authorized for
 Native DSD transfer. DSD playback that falls back to PCM validates the DSD
 decoder and PCM fallback only; it is not a Native DSD or DoP result.
 
+The prior DSD128 observation (source `decaud-goldberg-var5-dsd128`)
+used `USB_DSD_PCM_PIPELINE` / `dsd_pcm_decimator` and reached the DAC as
+PCM 24-bit / 88.2 kHz on alternate 2 with a 3-byte subslot. Clock negotiation
+was verified, feedback was locked, and the approximately 20-second manually
+stopped run recorded zero transfer errors, packet errors, and ring-dry events.
+Its bit-perfect-candidate flag was false. This is a successful DSD-to-PCM
+fallback observation only; it is not Native DSD128 or DoP128 validation.
+
 For this DAC, the stated DSD ceiling is DSD128. DoP128 requires an exact
 352.8 kHz PCM carrier alternate (DSD rate divided by 16), 24 valid bits, and a
 3- or 4-byte subslot with no conversion. The DAC's currently recorded PCM
