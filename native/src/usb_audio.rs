@@ -2169,6 +2169,24 @@ mod tests {
         assert!(!plan_16.requires_uac2_clock_negotiation);
         assert!(plan_16.requires_uac1_sample_rate_control);
 
+        let plan_24_441 = plan_pcm_playback(&descriptors, 44_100, 2, 24).unwrap();
+        assert_eq!(plan_24_441.alternate_setting, 1);
+        assert_eq!(plan_24_441.sample_rate, 44_100);
+        assert_eq!(plan_24_441.endpoint_address, 0x02);
+        assert_eq!(plan_24_441.max_packet_size, 576);
+        assert_eq!(plan_24_441.synchronization_type, Some(3));
+        assert_eq!(plan_24_441.feedback_endpoint_address, None);
+        assert!(plan_24_441.requires_uac1_sample_rate_control);
+
+        let plan_16_48 = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan_16_48.alternate_setting, 2);
+        assert_eq!(plan_16_48.sample_rate, 48_000);
+        assert_eq!(plan_16_48.endpoint_address, 0x02);
+        assert_eq!(plan_16_48.max_packet_size, 384);
+        assert_eq!(plan_16_48.synchronization_type, Some(3));
+        assert_eq!(plan_16_48.feedback_endpoint_address, None);
+        assert!(plan_16_48.requires_uac1_sample_rate_control);
+
         let plan_24 = plan_pcm_playback(&descriptors, 48_000, 2, 24).unwrap();
         assert_eq!(plan_24.interface_number, 1);
         assert_eq!(plan_24.alternate_setting, 1);
