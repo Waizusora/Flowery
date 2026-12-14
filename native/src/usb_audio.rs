@@ -1358,8 +1358,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_uac2_explicit_feedback_with_distinct_endpoint_numbers() {
-        // OUT 0x04 cannot be paired with feedback IN 0x85 by direction alone.
+    fn accepts_uac2_explicit_feedback_with_distinct_endpoint_numbers() {
+        // JadeAudio JA11-style: OUT 0x04 with sole feedback IN 0x85 in the same
+        // alternate. Prefer same-number pairing when available; otherwise accept
+        // the sole opposite-direction feedback endpoint.
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0,
             9, 4, 2, 1, 2, 1, 2, 0x20, 0,
@@ -1369,9 +1371,12 @@ mod tests {
             7, 5, 0x85, 0x11, 0x04, 0x00, 4,
         ];
         let parsed = parse_configuration_descriptors(&descriptors);
-        assert!(parsed.formats.is_empty(), "{:?}", parsed.warnings);
-        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
-        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 24).is_err());
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].endpoint_address, Some(0x04));
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, Some(0x85));
+        assert!(!parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 24).unwrap();
+        assert_eq!(plan.feedback_endpoint_address, Some(0x85));
     }
 
     #[test]
@@ -1388,13 +1393,17 @@ mod tests {
     }
 
     #[test]
-    fn rejects_uac2_feedback_with_mismatched_endpoint_number() {
-        // OUT 0x01 cannot be paired with feedback IN 0x82 by direction alone.
+    fn accepts_uac2_feedback_with_mismatched_endpoint_number() {
+        // OUT 0x01 with sole feedback IN 0x82 is accepted when the alternate
+        // contains exactly one opposite-direction feedback endpoint.
         let descriptors = uac2_async_feedback_descriptors(0x82);
         let parsed = parse_configuration_descriptors(&descriptors);
-        assert!(parsed.formats.is_empty(), "{:?}", parsed.warnings);
-        assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
-        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 16).is_err());
+        assert_eq!(parsed.formats.len(), 1, "{:?}", parsed.warnings);
+        assert_eq!(parsed.formats[0].endpoint_address, Some(0x01));
+        assert_eq!(parsed.formats[0].feedback_endpoint_address, Some(0x82));
+        assert!(!parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
+        let plan = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan.feedback_endpoint_address, Some(0x82));
     }
 
     #[test]
