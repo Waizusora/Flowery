@@ -585,12 +585,17 @@ internal class UsbLibusbSession internal constructor(
 
     /**
      * Applies the descriptor-advertised UAC1 endpoint sampling frequency.
-     * UAC2 clock controls are deliberately not inferred from endpoint data.
+     *
+     * Audio 1.0 §5.2.3.2.1–§5.2.3.2.3 defines endpoint SET_CUR and GET_CUR.
+     * Readback is attempted after a successful write. Some legacy devices do
+     * not implement GET_CUR reliably, so a failed/short read remains explicitly
+     * unverified rather than being presented as a confirmed clock rate.
      */
     @Synchronized
     fun setUac1SampleRate(endpointAddress: Int, sampleRate: Int): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
-        if (endpointAddress !in 1..127 || sampleRate !in 1..0xFFFFFF) {
+        // The UAC1 Sampling Frequency Control parameter is limited to 0x7FFFFF Hz.
+        if (endpointAddress !in 1..127 || sampleRate !in 1..0x7FFFFF) {
             return Result.failure(IllegalArgumentException("Invalid UAC1 endpoint sampling frequency"))
         }
         val payload = byteArrayOf(
@@ -604,7 +609,44 @@ internal class UsbLibusbSession internal constructor(
                 payload, payload.size, 1_000
             )
             safeUsbLogI("FloweryUsbNative", "UAC1_CLOCK_SET endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate transferred=$transferred")
-            if (transferred == payload.size) {
+            if (transferred != payload.size) {
+                return Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
+            }
+
+            val readback = ByteArray(3)
+            val readbackLength = controlTransfer.transfer(
+                0xA2, UAC1_GET_CUR, 0x0100, endpointAddress,
+                readback, readback.size, 1_000
+            )
+            if (readbackLength == readback.size) {
+                val activeRate = (readback[0].toInt() and 0xFF) or
+                    ((readback[1].toInt() and 0xFF) shl 8) or
+                    ((readback[2].toInt() and 0xFF) shl 16)
+                if (activeRate !in 1..0x7FFFFF) {
+                    return Result.failure(IllegalStateException("UAC1 GET_CUR returned an invalid sampling frequency: $activeRate"))
+                }
+                lastClockNegotiation = UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sampleRate,
+                    activeSourceHz = activeRate,
+                    previousSourceHz = null,
+                    sourceWritable = true,
+                    confidence = if (activeRate == sampleRate) "verified" else "unconfirmed",
+                    sourceEntityId = null,
+                    pathEntityCount = 0,
+                    protocol = 0x00
+                )
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC1_CLOCK_READBACK endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate activeHz=$activeRate transferred=$readbackLength"
+                )
+                if (activeRate != sampleRate) {
+                    return Result.failure(IllegalStateException(
+                        "UAC1 endpoint clock mismatch: requested $sampleRate Hz, device reports $activeRate Hz"
+                    ))
+                }
+                Result.success(Unit)
+            } else {
                 lastClockNegotiation = UacClockNegotiationSnapshot(
                     requiredOutputHz = sampleRate,
                     requiredSourceHz = sampleRate,
@@ -616,8 +658,12 @@ internal class UsbLibusbSession internal constructor(
                     pathEntityCount = 0,
                     protocol = 0x00
                 )
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC1_CLOCK_READBACK_UNAVAILABLE endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate transferred=$readbackLength"
+                )
                 Result.success(Unit)
-            } else Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
+            }
         } catch (error: Exception) {
             safeUsbLogE("FloweryUsbNative", "UAC1_CLOCK_SET_FAILED endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate", error)
             Result.failure(error)
