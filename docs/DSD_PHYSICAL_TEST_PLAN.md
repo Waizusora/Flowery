@@ -94,6 +94,36 @@ try to create a profile for a RAW_DATA alternate that is not present.
 7. If Auto falls back to PCM, stop here for transport qualification. Record it
    as DSD-to-PCM fallback only; do not report Native DSD or DoP PASS.
 
+## Stage 2 — explicit DoP128 capability test
+
+The app's `Auto` mode attempts Native DSD and then falls back to PCM; it does
+not attempt DoP. The earlier DSD128 PCM-fallback run therefore did not test DoP.
+
+1. Confirm that the DSD128 source metadata reports the intended DSD rate and
+   channel count.
+2. Set the DSD USB output preference explicitly to **DoP** (not Auto or PCM).
+3. Clear Logcat, then attempt playback using only the DSD128 sample:
+   ```sh
+   adb logcat -c
+   # Start the DSD128 sample in Flowery with DSD USB output = DoP.
+   adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics FloweryPlayer > flowery-dsd128-dop.log
+   ```
+4. The planner must find an exact PCM Type I alternate at
+   `DSD rate / 16` (352.8 kHz for the usual 5.6448 MHz DSD128 source), 24 valid
+   bits, 3- or 4-byte subslot, matching channels, supported explicit feedback,
+   and no resampling, bit-depth conversion, sample-format conversion, or
+   channel mapping.
+5. If no exact 352.8 kHz carrier is advertised by the live Clock Source range,
+   stop. Record the planner rejection; do not force a lower rate and do not
+   reinterpret PCM fallback as DoP support.
+6. If the plan is accepted, verify the output label
+   `DoP 1.1 · 24-bit carrier`, diagnostic
+   `USB_DSD_DIRECT_PIPELINE mode=dop`, the exact carrier rate, locked feedback,
+   and clean transfer counters. Begin with a short run before any longer soak.
+
+A DoP128 PASS requires the exact DoP mode and carrier tuple plus clean physical
+playback. A DSD file playing through `USB_DSD_PCM_PIPELINE` is not a DoP result.
+
 ## Stage 2 — profile qualification before Native UAC2 playback
 
 Do not add a production profile until all of the following are known from
