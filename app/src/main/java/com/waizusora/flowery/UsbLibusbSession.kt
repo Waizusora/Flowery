@@ -738,13 +738,15 @@ internal class UsbLibusbSession internal constructor(
         selectorSourceControls: IntArray = intArrayOf(),
         clockMultiplierEntityId: Int = 0,
         clockMultiplierControls: Int = 0,
-        clockPaths: List<Uac2ClockPath> = emptyList()
+        clockPaths: List<Uac2ClockPath> = emptyList(),
+        protocol: Int = 0x20
     ): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
         if (controlInterfaceNumber !in 0..255 || clockSourceEntityId !in 0..255 ||
             clockControls !in 0..255 || sampleRate <= 0 ||
             clockSelectorEntityId !in 0..255 || clockSelectorControls !in 0..255 ||
-            clockMultiplierEntityId !in 0..255 || clockMultiplierControls !in 0..255) {
+            clockMultiplierEntityId !in 0..255 || clockMultiplierControls !in 0..255 ||
+            protocol !in setOf(0x20, 0x30)) {
             return Result.failure(IllegalArgumentException("Invalid UAC2 clock negotiation parameters"))
         }
         // UAC2 clock requests are addressed to the AudioControl interface. usbfs
@@ -956,7 +958,7 @@ internal class UsbLibusbSession internal constructor(
                         confidence = if (sourceHostProgrammable) "verified" else "read_only_matched",
                         sourceEntityId = path.sourceEntityId,
                         pathEntityCount = path.clockEntities.size,
-                        protocol = 0x20
+                        protocol = protocol
                     )
                     pendingClockRollback = { restoreState() }
                     return Result.success(Unit)
@@ -1082,7 +1084,7 @@ internal class UsbLibusbSession internal constructor(
                     confidence = "read_only_matched",
                     sourceEntityId = selectedClockSource,
                     pathEntityCount = 1,
-                    protocol = 0x20
+                    protocol = protocol
                 )
                 return Result.success(Unit)
             }
