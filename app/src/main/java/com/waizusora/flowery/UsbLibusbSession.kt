@@ -1119,7 +1119,7 @@ internal class UsbLibusbSession internal constructor(
                 confidence = "verified",
                 sourceEntityId = selectedClockSource,
                 pathEntityCount = 1,
-                protocol = 0x20
+                protocol = protocol
             )
             Result.success(Unit)
         } catch (error: Exception) {
