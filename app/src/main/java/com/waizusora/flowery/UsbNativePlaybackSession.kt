@@ -605,7 +605,7 @@ internal class UsbNativePlaybackSession private constructor(
         put("clockSourceWritable", snapshot?.sourceWritable ?: JSONObject.NULL)
         put("clockSourceEntityId", snapshot?.sourceEntityId ?: JSONObject.NULL)
         put("clockPathEntityCount", snapshot?.pathEntityCount ?: 0)
-        put("uac1RateReadbackAvailable", false)
+        put("uac1RateReadbackAvailable", snapshot?.protocol == 0x00 && snapshot.activeSourceHz != null)
         put("feedbackEndpointConfigured", feedbackConfigured)
         put("usesImplicitFeedback", usesImplicitFeedback)
         put("synchronizationType", if (synchronizationType >= 0) synchronizationType else JSONObject.NULL)
