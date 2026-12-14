@@ -97,6 +97,14 @@ available on the captured configuration.
 
 ## Stage 2 — explicit DoP128 capability test
 
+The currently captured DAC does not pass this gate: its PCM clock ceiling is
+192 kHz, below the exact 352.8 kHz DoP128 carrier. A planner rejection is the
+expected result for this device; do not treat it as a playback regression or
+force a lower carrier rate. This stage exists to retain a reproducible negative
+capability check.
+
+
+
 The app's `Auto` mode attempts Native DSD and then falls back to PCM; it does
 not attempt DoP. The earlier DSD128 PCM-fallback run therefore did not test DoP.
 
@@ -125,7 +133,7 @@ not attempt DoP. The earlier DSD128 PCM-fallback run therefore did not test DoP.
 A DoP128 PASS requires the exact DoP mode and carrier tuple plus clean physical
 playback. A DSD file playing through `USB_DSD_PCM_PIPELINE` is not a DoP result.
 
-## Stage 2 — profile qualification before Native UAC2 playback
+## Stage 3 — profile qualification for a DAC exposing Native UAC2 DSD
 
 Do not add a production profile until all of the following are known from
 independent evidence:
@@ -145,7 +153,7 @@ until descriptor, serializer, clock, and physical evidence all agree. Never
 guess packing, bit order, or clock divisor from a filename or a generic DAC
 specification.
 
-## Stage 3 — controlled DSD128 physical test
+## Stage 4 — controlled DSD128 physical test (only after Stage 3)
 
 After the exact Native UAC2 profile is implemented and CI passes:
 
