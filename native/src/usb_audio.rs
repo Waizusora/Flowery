@@ -521,10 +521,11 @@ pub fn parse_configuration_descriptors(bytes: &[u8]) -> UsbAudioParseResult {
             // bmAttributes sampling-frequency-control bit determines whether
             // the host is allowed to issue SET_CUR for the endpoint clock.
             0x25 if length < 7 => {
-                if let Some(a) = current.as_ref() {
+                if let Some(a) = current.as_mut() {
                     if a.subclass == 0x02 && a.protocol == 0x00 && d.get(2) == Some(&0x01) {
+                        a.invalid_endpoint_layout = true;
                         result.warnings.push(format!(
-                            "Truncated UAC1 class-specific endpoint descriptor at byte {offset}: expected at least 7 bytes, got {length}"
+                            "Truncated UAC1 class-specific endpoint descriptor at byte {offset}: expected 7 bytes, got {length}"
                         ));
                     }
                 }
@@ -2064,6 +2065,22 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn rejects_truncated_uac1_class_specific_endpoint_descriptor() {
+        let descriptors = [
+            9, 4, 1, 0, 0, 1, 1, 0, 0,
+            9, 4, 2, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 0x44, 0xac, 0x00, 0x80, 0xbb, 0x00,
+            9, 5, 0x01, 0x0d, 0x00, 0x04, 1, 0, 0,
+            6, 0x25, 0x01, 0x01, 0x00, 0x00,
+        ];
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert!(parsed.formats.is_empty());
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Truncated UAC1 class-specific endpoint descriptor")));
+        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 16).is_err());
+    }
 
     #[test]
     fn rejects_oversized_uac1_class_specific_endpoint_descriptor() {
