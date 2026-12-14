@@ -225,3 +225,25 @@ Descriptor subtypes differ from UAC2 (`0x0B` source, `0x0C` selector, `0x0D`
 multiplier) and `bmControls` fields are 32-bit; the host programmability bits
 for sample frequency remain in the low pair and drive the existing negotiation
 path (`negotiateUac2Clock`).
+
+
+## UAC1 AudioStreaming IN data endpoints
+
+A UAC1 AudioStreaming alternate may describe an isochronous IN data endpoint
+for capture alongside a separate OUT playback alternate. An IN data endpoint
+with Usage Type = Data and a valid asynchronous, adaptive, or synchronous
+synchronization type is not an explicit feedback endpoint. The playback
+descriptor parser ignores that valid capture endpoint; it must not mark the
+alternate malformed merely because the endpoint direction is IN.
+
+UAC1 explicit feedback remains distinct: the playback OUT endpoint's non-zero
+`bSynchAddress` must identify exactly one valid isochronous IN synchronization
+endpoint in the same alternate. A capture IN data endpoint must never satisfy
+that association. Missing, mismatched, duplicate, or malformed feedback still
+rejects an asynchronous OUT playback alternate.
+
+Regression coverage includes a composite UAC1 configuration containing a
+synchronous OUT playback alternate and a synchronous IN capture alternate,
+plus an asynchronous OUT alternate whose `bSynchAddress` incorrectly points
+at an IN data endpoint. The latter remains rejected as an invalid feedback
+association rather than being accepted as feedback.
