@@ -19,6 +19,29 @@ If the diagnostic reports `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`,
 the native UAC2 transport path was selected. If it reports `mode=pcm`, only
 DSD decoding and PCM fallback were exercised.
 
+## Existing DSD log baseline — 2026-12-14
+
+The earlier DSD128 observation is recorded as a **PCM fallback test**, not a
+Native DSD or DoP test:
+
+- Source: `decaud-goldberg-var5-dsd128`.
+- Diagnostic path: `USB_DSD_PCM_PIPELINE` / `dsd_pcm_decimator`.
+- USB output: PCM 24-bit / 88.2 kHz, alternate setting 2, 3-byte subslot.
+- Clock negotiation was verified and feedback was locked.
+- Approximately 20 seconds of playback; manually stopped.
+- Transfer errors: 0; packet errors: 0; ring-dry events: 0.
+- Bit-perfect candidate: false, as expected after DSD-to-PCM conversion.
+
+This confirms that the DSD128 file decoded and the PCM fallback reached the
+DAC without reported USB transfer errors. It does not exercise DSD128 over
+Native UAC2 RAW_DATA or DoP.
+
+A separate DSD256 attempt selected a PCM24/88.2 kHz fallback plan but failed
+while selecting the USB alternate (`libusb_set_interface_alt_setting`,
+error `-99`), followed by native session-open failure and USB detach. No
+transfer playback was observed. DSD256 is outside this DAC's stated DSD128
+capability and is excluded from the physical test matrix.
+
 ## Transport feasibility
 
 - **Native UAC2 DSD:** blocked until the DAC's exact profile is qualified and
