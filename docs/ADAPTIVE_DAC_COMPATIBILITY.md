@@ -238,7 +238,10 @@ synchronization type is not an explicit feedback endpoint. The playback
 descriptor parser ignores that valid capture endpoint; it must not mark the
 alternate malformed merely because the endpoint direction is IN. UAC1 data
 endpoints must use `bInterval=1` (one millisecond) and `bRefresh=0`;
-nonconforming data endpoint descriptors are rejected.
+nonconforming data endpoint descriptors are rejected. UAC1
+class-specific EP_GENERAL descriptors are exactly seven bytes; truncated or
+overlong descriptors invalidate that alternate instead of being treated as an
+absent clock control.
 
 UAC1 explicit feedback remains distinct: the playback OUT endpoint's non-zero
 `bSynchAddress` must identify exactly one valid isochronous IN synchronization
