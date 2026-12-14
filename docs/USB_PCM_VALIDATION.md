@@ -167,11 +167,13 @@ maximum supported 48 kHz output rate; native 96/192 kHz DAC output is not
 claimed. Full tester notes and limitations are recorded in
 [Physical Device Testing](PHYSICAL_DEVICE_TESTING.md#usb-direct--uac1-physical-dac-validation-2026-12-15).
 
-Regression coverage has two layers:
+Regression coverage spans descriptor parsing and adaptive planning:
 - `usb_audio.rs` parses the captured descriptor and checks both alternates,
-  endpoint geometry, synchronous mode, absent feedback, and UAC1 rate control.
-- `output_compatibility.rs` uses those parsed descriptor formats to verify
-  exact 44.1/48 kHz 24-bit plans and 96/192-to-48 kHz resampling plans.
+  endpoint geometry, synchronous mode, absent feedback, UAC1 rate control,
+  exact 44.1/48 kHz 24-bit plans, and rejection of direct 96/192 kHz transport.
+- `output_compatibility.rs` parses the same captured descriptor and verifies
+  that 96/192 kHz, stereo, 24-bit source material selects the advertised
+  48 kHz / 24-bit alternate with resampling required.
 
 These tests protect descriptor interpretation and planner decisions. They do
 not simulate physical USB transfers or replace repeat hardware testing.
