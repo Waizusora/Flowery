@@ -236,7 +236,9 @@ for capture alongside a separate OUT playback alternate. An IN data endpoint
 with Usage Type = Data and a valid asynchronous, adaptive, or synchronous
 synchronization type is not an explicit feedback endpoint. The playback
 descriptor parser ignores that valid capture endpoint; it must not mark the
-alternate malformed merely because the endpoint direction is IN.
+alternate malformed merely because the endpoint direction is IN. UAC1 data
+endpoints must use `bInterval=1` (one millisecond) and `bRefresh=0`;
+nonconforming data endpoint descriptors are rejected.
 
 UAC1 explicit feedback remains distinct: the playback OUT endpoint's non-zero
 `bSynchAddress` must identify exactly one valid isochronous IN synchronization
