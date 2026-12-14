@@ -164,9 +164,11 @@ UAC1 Type I format descriptors may advertise a continuous sample-rate range
 authoritative only when the selected alternate also advertises endpoint
 sampling-frequency control (`bmAttributes` bit 0 in the class-specific
 endpoint descriptor). Planning then requires a UAC1 endpoint `SET_CUR` for the
-chosen rate; the session reports `rate_authority=descriptor_continuous` and
-`clockConfidence=set_without_readback` after a successful control transfer
-(UAC1 has no standard frequency readback on that path).
+chosen rate. Per USB Audio 1.0 §5.2.3.2, the session follows the write with
+endpoint `GET_CUR`; a matching three-byte result reports
+`clockConfidence=verified`. If the device does not return a complete readback,
+the session retains `clockConfidence=set_without_readback` rather than claiming
+verification. A complete but invalid or mismatched rate is rejected.
 
 Rates outside the advertised continuous range are rejected at planning time.
 Packet scheduling uses the selected integer sample rate and remains independent
