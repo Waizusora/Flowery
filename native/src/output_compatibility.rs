@@ -834,4 +834,48 @@ mod tests {
         assert_eq!(alternate_rate.bit_perfect, BitPerfectAssessment::NotBitPerfect);
     }
 
+
+    #[test]
+    fn captured_uac1_dac_resamples_96_and_192khz_sources_to_48khz_24bit() {
+        let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
+        let compact: String = hex.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| line.chars().filter(|character| character.is_ascii_hexdigit()))
+            .collect();
+        assert_eq!(compact.len(), 590, "captured descriptor must remain byte-exact");
+        let descriptors: Vec<u8> = compact
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
+                    .expect("valid descriptor hex")
+            })
+            .collect();
+
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.uac_version, Some("UAC1"));
+        assert_eq!(parsed.formats.len(), 2);
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+
+        for source_rate in [96_000, 192_000] {
+            let source = SourcePcm {
+                sample_rate: source_rate,
+                channels: 2,
+                valid_bits: 24,
+                sample_format: SourceSampleFormat::Integer,
+            };
+            let plan = plan_from_usb_formats(&parsed.formats, parsed.warnings.clone(), source);
+            assert!(plan.ok, "source rate {source_rate}: {:?}", plan.error);
+            assert_eq!(plan.output_sample_rate, Some(48_000));
+            assert_eq!(plan.output_valid_bits, Some(24));
+            assert_eq!(plan.output_subslot_bytes, Some(3));
+            assert_eq!(plan.interface_number, Some(1));
+            assert_eq!(plan.alternate_setting, Some(1));
+            assert_eq!(plan.endpoint_address, Some(0x02));
+            assert!(plan.requires_resampling, "source rate {source_rate}");
+            assert!(!plan.requires_bit_depth_conversion, "source rate {source_rate}");
+            assert_eq!(plan.rate_authority, Some("descriptor_discrete"));
+        }
+    }
+
 }
