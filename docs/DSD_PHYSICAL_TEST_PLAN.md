@@ -1,0 +1,113 @@
+# DSD physical test plan
+
+## Scope and current gate
+
+This plan covers DSD playback on the UAC2 DAC separately from the completed PCM
+validation. The DAC's stated DSD capability is DSD128; the available sample
+library contains only three free sample files. Test only a source that Flowery
+identifies as DSD128. Do not infer support for DSD256 or other rates.
+
+The current UAC2 Native DSD production profile registry is deny-by-default and
+empty (`VALIDATED_PROFILES`). A UAC2 RAW_DATA descriptor is not sufficient to
+select Native DSD: it does not define bit order, channel packing, word alignment,
+or the DSD-to-USB-clock ratio. The native transfer boundary requires an exact
+validated VID/PID/interface/alternate profile and rechecks the descriptor
+snapshot and clock metadata.
+
+Therefore, **do not treat Auto-mode DSD-to-PCM fallback as Native DSD success**.
+If the diagnostic reports `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`,
+the native UAC2 transport path was selected. If it reports `mode=pcm`, only
+DSD decoding and PCM fallback were exercised.
+
+## Transport feasibility
+
+- **Native UAC2 DSD:** blocked until the DAC's exact profile is qualified and
+  deliberately added to the production registry. Required profile fields:
+  VID/PID, streaming interface, alternate setting, channels, subslot bytes,
+  valid bits, packing, bit order, and clock divisor. The descriptor SHA-256,
+  packing evidence, bit-order evidence, clock-ratio evidence, and physical test
+  evidence must be retained with the qualification record.
+- **DoP128:** requires a 352.8 kHz PCM carrier (`DSD rate / 16`), 24 valid bits,
+  a 3- or 4-byte subslot, matching channels, and no resampling or conversion.
+  The currently recorded PCM capability ceiling is 192 kHz, so DoP128 is not
+  presently established as feasible. Do not force a lower carrier rate.
+- **DSD-to-PCM:** supported as a fallback path. Its successful playback is a
+  decoder/fallback test and must be labelled PCM output, not DSD transport.
+
+## Stage 1 — evidence capture, no Native DSD claim
+
+1. Connect the DAC and grant USB permission.
+2. Clear Logcat:
+   ```sh
+   adb logcat -c
+   ```
+3. Open Flowery's USB Direct device information and capture the raw USB
+   descriptor snapshot and device identity (VID/PID, interface and alternate
+   settings, endpoint attributes, packet size, interval, and clock topology).
+4. Select the DSD128 sample and confirm the source information reports the
+   expected DSD rate and channel count. Record the filename/container (DSF or
+   DFF) and whether the file is DST-compressed.
+5. Start playback in Auto mode for a short observation. Capture:
+   ```sh
+   adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics FloweryPlayer > flowery-dsd128-auto.log
+   ```
+6. Record the selected transport mode, output label, negotiated clock rate,
+   feedback confidence, transfer counters, and any fallback warning.
+7. If Auto falls back to PCM, stop here for transport qualification. Record it
+   as DSD-to-PCM fallback only; do not report Native DSD or DoP PASS.
+
+## Stage 2 — profile qualification before Native UAC2 playback
+
+Do not add a production profile until all of the following are known from
+independent evidence:
+
+- Exact connected VID/PID and raw configuration-descriptor SHA-256.
+- Exact UAC2 RAW_DATA alternate, channel count, subslot size, valid-bit width,
+  endpoint, packet capacity, and service interval.
+- Per-channel word packing and byte order.
+- DSD bit order.
+- DSD-to-transport clock divisor and the expected transport clock.
+- Clock Source/Selector/Multiplier path and live GET_RANGE / SET_CUR / GET_CUR
+  verification behavior.
+
+The profile manifest's `physical_verified` status is a qualification record,
+not a way to bypass the production registry. Keep the profile deny-by-default
+until descriptor, serializer, clock, and physical evidence all agree. Never
+guess packing, bit order, or clock divisor from a filename or a generic DAC
+specification.
+
+## Stage 3 — controlled DSD128 physical test
+
+After the exact Native UAC2 profile is implemented and CI passes:
+
+1. Use one known-good DSD128 sample from the available files. Keep PCM testing
+   out of this run so the result remains attributable to the DSD path.
+2. Clear Logcat, start playback, and confirm the output label is
+   `Native DSD · UAC2 profile`.
+3. Confirm the diagnostic reports
+   `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`, the expected source
+   DSD rate, the profile-derived transport rate, and verified clock state.
+4. Listen for continuity and artifacts; do not change sample rate, route, or
+   output mode during the run.
+5. Capture the log with the command from Stage 1. Stop playback normally and
+   confirm `USB_STREAM_END status=0 error=none`, no transfer/packet errors,
+   no zero-padded frames, and no ring-dry events.
+6. Repeat with a longer uninterrupted run only after the short run passes.
+
+A Native DSD128 PASS requires both the expected Native UAC2 mode and clean
+physical playback/transport evidence. A PCM fallback, DoP mode, successful file
+decode, or an output label alone does not satisfy this criterion.
+
+## CI and regression requirements
+
+Before and after adding a profile, CI must pass:
+
+- Native DSD parser/serializer/profile and metadata tests.
+- UAC2 descriptor and clock-topology tests.
+- Native Android target compilation and JNI contract validation.
+- Android unit tests and lint.
+
+Add regression fixtures for the exact descriptor and profile tuple. Test
+negative cases for wrong VID/PID, interface/alternate, descriptor digest,
+packing, bit order, clock divisor, feedback association, and clock readback.
+Physical tests supplement these checks; they do not replace them.
