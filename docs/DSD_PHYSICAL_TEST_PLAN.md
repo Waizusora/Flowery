@@ -19,43 +19,44 @@ If the diagnostic reports `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`,
 the native UAC2 transport path was selected. If it reports `mode=pcm`, only
 DSD decoding and PCM fallback were exercised.
 
-## Existing DSD log baseline — 2026-12-14
+## Latest physical DSD log baseline — 2026-12-15
 
-The earlier DSD128 observation is recorded as a **PCM fallback test**, not a
-Native DSD or DoP test:
+Evidence source: [flowery-dsd.log](https://github.com/Waizusora/log/blob/main/flowery-dsd.log).
+The user confirmed that this is the same DAC as the UAC2 PCM log:
+VID:PID `0x2972:0x0102`.
 
-- Source: `decaud-goldberg-var5-dsd128`.
-- Diagnostic path: `USB_DSD_PCM_PIPELINE` / `dsd_pcm_decimator`.
-- USB output: PCM 24-bit / 88.2 kHz, alternate setting 2, 3-byte subslot.
-- Clock negotiation was verified and feedback was locked.
-- Approximately 20 seconds of playback; manually stopped.
-- Transfer errors: 0; packet errors: 0; ring-dry events: 0.
-- Bit-perfect candidate: false, as expected after DSD-to-PCM conversion.
+### DSD128 sample
 
-This confirms that the DSD128 file decoded and the PCM fallback reached the
-DAC without reported USB transfer errors. It does not exercise DSD128 over
-Native UAC2 RAW_DATA or DoP.
+- Source: `decaud-goldberg-var5-dsd128.dsf`.
+- Actual selected path: `USB_DSD_PCM_PIPELINE` / `dsd_pcm_decimator`.
+- USB output: stereo PCM 24-bit / 88.2 kHz, alternate 2, 3-byte subslot.
+- Clock Source entity 6: requested and active 88.2 kHz; clock readback verified.
+- Feedback: locked after the startup acquire/retry path.
+- Natural EOF: `status=0`, `error=none`, 94,307 completed transfers,
+  8,308,440 played frames (about 94.2 seconds).
+- Captured transfer summaries: expected and actual byte counts match;
+  transfer errors, packet errors, zero-padded frames, and ring-dry events are
+  all zero.
+- `bitPerfectCandidate=false`, as expected after DSD-to-PCM conversion.
 
-A separate DSD256 attempt selected a PCM24/88.2 kHz fallback plan but failed
-while selecting the USB alternate (`libusb_set_interface_alt_setting`,
-error `-99`), followed by native session-open failure and USB detach. No
-transfer playback was observed. DSD256 is outside this DAC's stated DSD128
-capability and is excluded from the physical test matrix.
+This is a successful physical DSD128 decode and PCM fallback playback. It is
+not Native DSD128 or DoP128. The latest log contains no
+`USB_DSD_DIRECT_PIPELINE` event.
 
-## Descriptor evidence and identity gap
+### Other sample files in the same capture
 
-The 2026-12-15 UAC2 PCM closeout log contains a 506-byte descriptor snapshot
-for VID:PID `0x2972:0x0102`. Its UAC2 playback interface 2 has three stereo
-Type I PCM alternates (16-, 24-, and 32-bit); none advertises RAW_DATA or a
-DSD-specific format bit. Therefore that captured configuration does not expose
-a Native UAC2 DSD alternate.
+The DSD256 and DSD64 tracks also reached natural EOF through the PCM 24-bit /
+88.2 kHz path. These observations validate PCM fallback/decoder playback only.
+DSD256 is outside the DAC's stated DSD128 limit and is not a supported direct
+transport target for this DAC.
 
-The earlier DSD128 fallback log did not preserve the DAC VID/PID. The current
-evidence therefore does not yet prove that the DSD128 playback session used the
-same physical unit as VID:PID `0x2972:0x0102`. Confirm the identity before
-applying the PCM descriptor result to the DSD session. If it is the same unit,
-Native UAC2 DSD is not available through the captured configuration; do not
-try to create a profile for a RAW_DATA alternate that is not present.
+The descriptor snapshot in this DSD log is 506 bytes and identifies the same
+VID:PID `0x2972:0x0102`. It exposes three stereo Type I PCM alternates for
+16-, 24-, and 32-bit output, but no UAC2 RAW_DATA/Native DSD alternate. The
+DAC's documented PCM maximum is 192 kHz. Native DSD therefore has no matching
+alternate in the captured descriptor, and DoP128's exact 352.8 kHz carrier is
+above the documented PCM ceiling. Neither Native DSD128 nor DoP128 is
+available on the captured configuration.
 
 ## Transport feasibility
 
