@@ -131,10 +131,15 @@ tested playback path, not UAC2 Native DSD packing.
   in the defined 1..9 range, and zero `bSynchAddress`. UAC1 usage-type bits
   are reserved and must be zero.
 - UAC2 asynchronous OUT uses 7-byte standard endpoint descriptors and has no
-  `bSynchAddress` field. Its explicit feedback IN endpoint is associated using
-  USB endpoint-number matching (same endpoint number, opposite direction) in
-  the same alternate setting. The feedback endpoint must advertise
-  isochronous transfer, no synchronization, and Feedback usage type `01`.
+  `bSynchAddress` field. The parser prefers the opposite-direction feedback IN
+  endpoint with the same endpoint number in the same alternate setting. For
+  compatibility with devices that expose one feedback IN endpoint at a
+  different endpoint number, the current implementation also accepts that
+  sole opposite-direction candidate. This is a bounded compatibility rule,
+  not an explicit descriptor address association; alternates with multiple
+  candidates remain rejected as ambiguous. The feedback endpoint must
+  advertise isochronous transfer, no synchronization, and Feedback usage type
+  `01`.
 - An asynchronous OUT endpoint with no protocol-valid explicit feedback
   association or invalid feedback parameters is rejected. UAC1 and UAC2
   association rules are not interchangeable. Implicit feedback is not
