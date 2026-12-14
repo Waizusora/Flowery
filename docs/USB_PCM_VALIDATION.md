@@ -179,6 +179,30 @@ sample rate, channel count, bit depth, subslot, and wire format. These tests
 validate the software planning contract; they do not prove that a physical DAC
 accepts the selected alternate or that the active clock remains stable.
 
+### Regression verification — finalized transport tuple
+
+The regression suite includes explicit positive and negative cases for exact
+interface/alternate/endpoint identity, sample rate, channel count, bit depth,
+subslot width, and wire-format agreement. It also verifies the DoP boundary:
+the compatibility tuple is labelled DoP while the AudioStreaming transport
+tuple is validated as a 24-bit PCM carrier. The runtime computes the expected
+wire format before invoking this invariant, so the validation receives a
+well-defined format for PCM, PCM8, and IEEE-float transport.
+
+After correcting the Kotlin declaration order, GitHub Actions run
+`49137502621` on branch `try` completed successfully at commit
+`e54abea5b1da888df73dc52d8a1024c701b5e56d`. The run passed native unit tests,
+generated lyric-format fixture verification, Kotlin/JNI declaration checks,
+Android background-test harness syntax validation, Android libusb 1.0.30
+version/SONAME/ELF ABI checks, Rust Clippy for Android targets, native Android
+target compilation, Android JVM unit tests, debug and release APK builds,
+Android lint, and SQLite emulator instrumentation tests. The Kotlin tuple
+regressions above are included in the Android JVM unit-test task.
+
+This CI result verifies the software regression suite and build integration.
+It does not replace physical DAC testing, USB bus capture, or confirmation of
+the active hardware clock and endpoint behavior.
+
 ## USB packet payload path
 
 The native worker now routes each decoded PCM chunk through `copy_pcm_into_packet` before submitting the libusb isochronous transfer. The helper validates whole-frame alignment, rejects chunks larger than the remaining packet capacity, and zero-pads a short final packet.
