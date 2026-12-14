@@ -93,6 +93,36 @@ These are host-side descriptor and topology tests. They do not prove that a
 physical DAC's clock controls behave correctly or that a selected clock is
 stable during playback.
 
+## Physical UAC1 DAC descriptor regression fixture
+
+The captured physical UAC1 configuration is preserved at
+`native/tests/fixtures/uac1_dac_001f_0b23.hex`. It contains the exact 295-byte
+raw descriptor blob captured from USB VID:PID `0x001f:0x0b23`; the test does
+not synthesize or normalize the descriptor before parsing it.
+
+The native regression test
+`parses_and_plans_the_captured_physical_uac1_dac_descriptor` verifies:
+
+- Device USB version 2.00, VID/PID, total raw descriptor length, and the
+  277-byte configuration length.
+- UAC1 identification and both stereo playback alternates.
+- Alternate 1: 24-bit PCM / 3-byte subslot, 44.1/48 kHz, endpoint OUT
+  `0x02`, synchronous isochronous, 576-byte maximum packet.
+- Alternate 2: 16-bit PCM / 2-byte subslot, 44.1/48 kHz, endpoint OUT
+  `0x02`, synchronous isochronous, 384-byte maximum packet.
+- No explicit feedback endpoint on either synchronous playback alternate.
+- Planner selection for 44.1 kHz / 16-bit and 48 kHz / 24-bit, including
+  UAC1 sample-frequency control and the absence of UAC2 clock negotiation.
+- Rejection of direct 96/192 kHz transport plans because those rates are not
+  advertised by this descriptor. Higher-rate source playback must be
+  resampled to an advertised output rate before USB transport.
+
+This fixture-level regression protects the exact descriptor interpretation and
+planner tuple observed during physical testing. It does not simulate USB
+control transfers, host-controller scheduling, or audible output. The
+corresponding physical result is recorded in
+`docs/PHYSICAL_DEVICE_TESTING.md`.
+
 ## Format matrix
 
 | Source format | Decoder representation under test | USB subslot | Status |
