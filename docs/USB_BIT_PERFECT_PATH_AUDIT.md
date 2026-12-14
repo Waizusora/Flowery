@@ -328,13 +328,32 @@ cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
 negotiation tests, native stream lifecycle tests, Kotlin control-transfer
 fakes, JNI contract checks, and Android debug / release builds.
 
-This snapshot is software-CI evidence only. It is not a hardware certification:
-physical UAC1 testing, UAC2 Native DSD testing, USB bus capture and PCM payload
-comparison, negotiated-clock observation, and Android host-controller stress
-testing remain outstanding. The previously recorded UAC2 PCM playback tests do
-not certify UAC2 Native DSD. Implicit feedback is not implemented; asynchronous
-OUT alternates without a valid explicit feedback association are rejected.
-SuperSpeed uses the dedicated SuperSpeed schedule and companion interval budget when present.
+This snapshot is software-CI evidence only. At the time of this Stage 35
+snapshot, physical UAC1 testing, UAC2 Native DSD testing, USB bus capture and
+PCM payload comparison, negotiated-clock observation, and Android
+host-controller stress testing remained outstanding. The previously recorded
+UAC2 PCM playback tests do not certify UAC2 Native DSD. Implicit feedback is
+not implemented in the implementation represented by this snapshot;
+asynchronous OUT alternates without a valid explicit feedback association are
+rejected. SuperSpeed uses the dedicated SuperSpeed schedule and companion
+interval budget when present.
+
+### Subsequent physical validation update — 2026-12-15
+
+Physical USB Direct UAC1 playback has since passed on the DAC identified by
+VID:PID `0x001f:0x0b23` and the captured 295-byte descriptor blob. The tested
+configuration is Full-Speed, stereo PCM, 44.1/48 kHz, with synchronous OUT
+alternates for 16-bit and 24-bit output and no explicit feedback endpoint.
+UAC1 `SET_CUR` plus clock readback succeeded; seven playback starts were
+successful and 87 transfer-summary snapshots reported zero transfer errors,
+packet errors, zero-padded frames, and ring-dry events. Audible output was
+confirmed by the tester.
+
+This closes only the physical UAC1 gate for that DAC descriptor. UAC2 Native
+DSD, cross-device UAC1 compatibility, USB bus capture, PCM payload comparison,
+and host-controller stress testing remain separate validation items. See
+`docs/PHYSICAL_DEVICE_TESTING.md` and the exact descriptor fixture at
+`native/tests/fixtures/uac1_dac_001f_0b23.hex`.
 
 
 ## Stage 36 descriptor parser hardening
