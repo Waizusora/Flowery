@@ -81,10 +81,26 @@ capture or electrical/analog loopback measurement.
 | 32-bit / 96 kHz | 1,706 transfers; `status=0`, `error=none` | Manually stopped. |
 | 32-bit / 192 kHz | 1,539 transfers; `status=0`, `error=none` | Manually stopped. |
 
+The captured 506-byte USB descriptor snapshot identifies VID:PID
+`0x2972:0x0102`. UAC2 playback uses AudioStreaming interface 2: alternate 1
+is stereo PCM16 in a 2-byte subslot, alternate 2 is stereo PCM24 in a 3-byte
+subslot, and alternate 3 is stereo PCM32 in a 4-byte subslot. All three
+alternates advertise Type I PCM; no UAC2 RAW_DATA/Native DSD alternate appears
+in this snapshot. The asynchronous data OUT endpoint is `0x04`; its sole
+feedback IN endpoint is `0x85` (4-byte feedback packet, `bInterval=4`).
+These endpoint numbers differ, and the parser's sole-opposite-direction
+compatibility association is the path exercised by this DAC. The clock source
+is entity 6 on control interface 0; `clockControls=7` means the frequency
+control pair is host-programmable (`0b11`), and every recorded
+`UAC2_CLOCK_READY` entry reports the active clock equal to the requested rate.
+
 The log records verified UAC2 clock negotiation and locked feedback during the
-captured sessions. The startup path also recorded one zero-length feedback packet
-(`received=0, expected=4`) before recovery; it did not persist as a stream error.
-The clean 44.1 kHz retest had no ring-dry event, unlike the earlier attempt.
+captured sessions. Each of the eight captured stream starts logged a zero-length
+first feedback packet (`received=0, expected=4`) and entered the non-terminal
+`USB_FEEDBACK_ACQUIRE_RETRY` path; subsequent samples locked and playback
+continued. This is a repeatable startup transient, not a steady-state transfer
+failure, and should remain tracked rather than described as a one-off. The clean
+44.1 kHz retest had no ring-dry event, unlike the earlier attempt.
 Bit-perfect-candidate diagnostics and clean transfer counters are transport
 evidence; they do not prove analog output fidelity.
 
