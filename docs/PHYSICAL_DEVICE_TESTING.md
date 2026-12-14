@@ -66,7 +66,7 @@ The extract also covers multiple stream sample rates, including 44.1 kHz, 96 kHz
 
 ### USB Direct — UAC1 physical DAC validation (2026-12-15)
 
-<badge>PASS — tested configuration only</badge>
+**Result: PASS — tested configuration only.**
 
 The tester confirmed audible playback from the USB DAC (not the phone speaker). The exact product/model name was not captured; the hardware identity below is limited to the USB device descriptor.
 
