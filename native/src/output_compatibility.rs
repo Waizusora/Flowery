@@ -398,6 +398,28 @@ mod tests {
         }
     }
 
+    fn captured_uac1_dac_formats() -> Vec<UsbAudioFormat> {
+        let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
+        let compact: String = hex.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| line.chars().filter(|character| character.is_ascii_hexdigit()))
+            .collect();
+        assert_eq!(compact.len(), 590, "captured UAC1 descriptor fixture must remain byte-exact");
+        let descriptors: Vec<u8> = compact.as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
+                    .expect("valid descriptor hex")
+            })
+            .collect();
+        assert_eq!(descriptors.len(), 295);
+
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.uac_version, Some("UAC1"));
+        assert!(parsed.warnings.is_empty(), "captured DAC descriptor warnings: {:?}", parsed.warnings);
+        parsed.formats
+    }
+
     #[test]
     fn exact_native_24_48_tuple_is_a_candidate_not_a_hardware_claim() {
         let source = SourcePcm { sample_rate: 48_000, channels: 2, valid_bits: 24, sample_format: SourceSampleFormat::Integer };
@@ -417,6 +439,47 @@ mod tests {
         assert!(plan.requires_resampling);
         assert!(!plan.requires_bit_depth_conversion);
         assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+    }
+
+    #[test]
+    fn captured_uac1_dac_keeps_native_rates_and_resamples_high_rate_sources_to_48khz() {
+        let formats = captured_uac1_dac_formats();
+
+        for source_rate in [44_100, 48_000] {
+            let source = SourcePcm {
+                sample_rate: source_rate,
+                channels: 2,
+                valid_bits: 24,
+                sample_format: SourceSampleFormat::Integer,
+            };
+            let plan = plan_from_usb_formats(&formats, Vec::new(), source);
+            assert!(plan.ok, "native {source_rate} Hz plan failed: {:?}", plan.error);
+            assert_eq!(plan.output_sample_rate, Some(source_rate));
+            assert_eq!(plan.output_valid_bits, Some(24));
+            assert_eq!(plan.output_subslot_bytes, Some(3));
+            assert_eq!(plan.alternate_setting, Some(1));
+            assert!(!plan.requires_resampling);
+            assert!(!plan.requires_bit_depth_conversion);
+            assert_eq!(plan.bit_perfect, BitPerfectAssessment::Candidate);
+        }
+
+        for source_rate in [96_000, 192_000] {
+            let source = SourcePcm {
+                sample_rate: source_rate,
+                channels: 2,
+                valid_bits: 24,
+                sample_format: SourceSampleFormat::Integer,
+            };
+            let plan = plan_from_usb_formats(&formats, Vec::new(), source);
+            assert!(plan.ok, "resampled {source_rate} Hz plan failed: {:?}", plan.error);
+            assert_eq!(plan.output_sample_rate, Some(48_000));
+            assert_eq!(plan.output_valid_bits, Some(24));
+            assert_eq!(plan.output_subslot_bytes, Some(3));
+            assert_eq!(plan.alternate_setting, Some(1));
+            assert!(plan.requires_resampling);
+            assert!(!plan.requires_bit_depth_conversion);
+            assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+        }
     }
 
     #[test]
