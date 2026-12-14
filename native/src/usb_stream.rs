@@ -316,6 +316,37 @@ fn raise_current_thread_priority(label: &str, nice: i32) {
 }
 
 #[cfg(any(target_os = "android", test))]
+fn wait_for_pcm_prebuffer(
+    queue: &PcmQueue,
+    required_frames: usize,
+    stop: &AtomicBool,
+    timeout: Duration,
+) -> Result<usize, String> {
+    let started = Instant::now();
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Err("USB PCM startup prebuffer cancelled".into());
+        }
+        let (queued_frames, producer_eof, producer_error) = queue.occupancy();
+        if let Some(message) = producer_error {
+            return Err(format!("USB PCM producer failed during startup prebuffer: {message}"));
+        }
+        if queued_frames >= required_frames || (producer_eof && queued_frames > 0) {
+            return Ok(queued_frames);
+        }
+        if producer_eof {
+            return Err("USB PCM producer reached EOF before producing startup audio".into());
+        }
+        if started.elapsed() >= timeout {
+            return Err(format!(
+                "Timed out waiting for USB PCM startup prebuffer: queued {queued_frames} frames, required {required_frames}"
+            ));
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
 fn read_decoder_chunk_if_running<T, E>(
     stop: &AtomicBool,
     read: impl FnOnce() -> Result<T, E>,
@@ -1500,6 +1531,27 @@ fn run_worker(
         .saturating_mul(PACKETS_PER_TRANSFER)
         .saturating_mul(2);
 
+    // Do not start the isochronous ring while the decoder/resampler is still
+    // priming. Reuse the recovery watermark so startup and underrun recovery
+    // have the same reserve, while allowing a short final stream to drain at EOF.
+    match wait_for_pcm_prebuffer(
+        &pcm_queue,
+        recovery_prebuffer_frames,
+        &producer_stop,
+        Duration::from_secs(2),
+    ) {
+        Ok(queued_frames) => log_usb_diagnostic(&format!(
+            "USB_STARTUP_PREBUFFER_READY queuedFrames={queued_frames} requiredFrames={recovery_prebuffer_frames}"
+        )),
+        Err(message) => {
+            startup_signal.failed(message.clone());
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, message);
+            return;
+        }
+    }
+
     let mut feedback_slot = match (config.feedback_endpoint, config.feedback_packet_bytes) {
         (Some(endpoint), Some(packet_bytes)) => match create_feedback_slot(Arc::clone(&session), endpoint, packet_bytes) {
             Ok(mut slot) => {
@@ -2626,6 +2678,52 @@ pub(super) fn status(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn startup_prebuffer_waits_until_watermark_is_reached() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.push(&[1, 2, 3]).unwrap();
+        assert_eq!(
+            super::wait_for_pcm_prebuffer(&queue, 3, &stop, Duration::from_millis(10)).unwrap(),
+            3
+        );
+    }
+
+    #[test]
+    fn startup_prebuffer_accepts_short_stream_at_eof() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.push(&[1, 2]).unwrap();
+        queue.finish(None);
+        assert_eq!(
+            super::wait_for_pcm_prebuffer(&queue, 8, &stop, Duration::from_millis(10)).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn startup_prebuffer_rejects_empty_eof_and_timeout() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.finish(None);
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(10)
+        ).unwrap_err().contains("before producing"));
+        let queue = PcmQueue::new(1).unwrap();
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(2)
+        ).unwrap_err().contains("Timed out"));
+    }
+
+    #[test]
+    fn startup_prebuffer_observes_cancellation() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(true);
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(10)
+        ).unwrap_err().contains("cancelled"));
+    }
 
     #[test]
     fn libusb_submit_error_diagnostics_name_common_transport_failures() {
