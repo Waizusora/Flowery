@@ -42,6 +42,21 @@ error `-99`), followed by native session-open failure and USB detach. No
 transfer playback was observed. DSD256 is outside this DAC's stated DSD128
 capability and is excluded from the physical test matrix.
 
+## Descriptor evidence and identity gap
+
+The 2026-12-15 UAC2 PCM closeout log contains a 506-byte descriptor snapshot
+for VID:PID `0x2972:0x0102`. Its UAC2 playback interface 2 has three stereo
+Type I PCM alternates (16-, 24-, and 32-bit); none advertises RAW_DATA or a
+DSD-specific format bit. Therefore that captured configuration does not expose
+a Native UAC2 DSD alternate.
+
+The earlier DSD128 fallback log did not preserve the DAC VID/PID. The current
+evidence therefore does not yet prove that the DSD128 playback session used the
+same physical unit as VID:PID `0x2972:0x0102`. Confirm the identity before
+applying the PCM descriptor result to the DSD session. If it is the same unit,
+Native UAC2 DSD is not available through the captured configuration; do not
+try to create a profile for a RAW_DATA alternate that is not present.
+
 ## Transport feasibility
 
 - **Native UAC2 DSD:** blocked until the DAC's exact profile is qualified and
