@@ -815,8 +815,22 @@ internal class UsbLibusbSession internal constructor(
                 val range = ByteArray(2 + 12 * 32)
                 val length = controlTransfer.transfer(0xA1, 0x02, 0x0100, entityIndex, range, range.size, 1_000)
                 lastRangeLength = length
-                val parsedRanges = parseUac2ClockFrequencyRanges(range, length) ?: return false
-                return parsedRanges.any { it.supports(rate) }
+                val parsedRanges = parseUac2ClockFrequencyRanges(range, length)
+                val supportsRequestedRate = parsedRanges?.any { it.supports(rate) } == true
+                val rawHex = if (length in 1..range.size) {
+                    range.take(length).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                } else {
+                    ""
+                }
+                val rangeSummary = parsedRanges?.joinToString(";") {
+                    "${it.minimumHz}-${it.maximumHz}/${it.resolutionHz}"
+                } ?: "invalid"
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC2_CLOCK_SOURCE_GET_RANGE entity=$sourceId requestedSourceHz=$rate " +
+                        "transferred=$length supportsRequested=$supportsRequestedRate ranges=$rangeSummary raw=$rawHex"
+                )
+                return supportsRequestedRate
             }
 
             fun canNegotiateSource(sourceId: Int, controls: Int, rate: Int): Boolean {
