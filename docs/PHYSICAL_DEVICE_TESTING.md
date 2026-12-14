@@ -66,20 +66,42 @@ The extract also covers multiple stream sample rates, including 44.1 kHz, 96 kHz
 
 #### UAC2 PCM transport log review — 2026-12-15
 
-Evidence source: [flowery-uac2-test.log](https://github.com/Waizusora/log/blob/main/flowery-uac2-test.log).
-This is a review of the captured USB transport diagnostics, not a USB bus-analyzer
-capture or electrical/analog loopback measurement.
+Evidence sources:
+- [flowery-uac2-test.log](https://github.com/Waizusora/log/blob/main/flowery-uac2-test.log)
+- Completed physical test matrix and follow-up results in the conversation
+  **Klarifikasi Pengujian UAC2**.
 
-| PCM tuple | Captured result | Interpretation |
-|---|---:|---|
-| 16-bit / 44.1 kHz | Clean retest: 5,001 transfers; no transfer/packet errors, padding, or ring-dry events | The uploaded capture ends before a matching `USB_STREAM_END`; this file alone does not prove natural EOF completion. The earlier 44.1 kHz session recorded one ring-dry event. |
-| 16-bit / 48 kHz | 4,224 transfers; `status=0`, `error=none` | Manually stopped; not a natural-EOF soak. |
-| 16-bit / 96 kHz | 60,000 transfers; 5,760,000 frames; expected and actual bytes both 23,040,000 | Natural EOF; zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
-| 16-bit / 192 kHz | 60,000 transfers; 11,520,000 frames; expected and actual bytes both 46,080,000 | Natural EOF; zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
-| 24-bit / 48 kHz | 1,356 transfers; `status=0`, `error=none` | Manually stopped. |
-| 32-bit / 44.1 kHz | 1,054 transfers; `status=0`, `error=none` | Manually stopped. |
-| 32-bit / 96 kHz | 1,706 transfers; `status=0`, `error=none` | Manually stopped. |
-| 32-bit / 192 kHz | 1,539 transfers; `status=0`, `error=none` | Manually stopped. |
+**Correction to the earlier snapshot-only assessment:** the uploaded log file
+is not the complete evidence set for the PCM test series. The complete physical
+matrix was executed and closed in the prior test conversation. The matrix below
+records that completed result; transfer-count/EOF details are included only
+where preserved in the captured log evidence.
+
+| PCM format | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |
+|---|---:|---:|---:|---:|
+| 16-bit | PASS | PASS | PASS | PASS |
+| 24-bit | PASS | PASS | PASS | PASS |
+| 32-bit | PASS | PASS | PASS | PASS |
+
+All twelve advertised PCM tuples were physically exercised. Do not downgrade
+the four 24/32-bit combinations or other earlier sessions to “not tested”
+because they are absent from the latest log snapshot.
+
+**Long-run evidence preserved in the current log**
+
+- PCM16 / 96 kHz: 60,000 transfers, 5,760,000 frames, expected and actual
+  bytes both 23,040,000; natural EOF; zero transfer errors, packet errors,
+  zero-padded frames, and ring-dry events.
+- PCM16 / 192 kHz: 60,000 transfers, 11,520,000 frames, expected and actual
+  bytes both 46,080,000; natural EOF; zero transfer errors, packet errors,
+  zero-padded frames, and ring-dry events.
+- PCM16 / 44.1 kHz clean retest: prior test conversation recorded about
+  71 seconds and 70,017 transfers, with exact byte count and zero transfer,
+  packet, padding, and ring-dry errors. The current uploaded snapshot also
+  contains a clean 5,001-transfer retest, but that capture ends before its
+  matching `USB_STREAM_END`.
+- Other tuples passed their physical playback checks in the completed test
+  series; do not infer a 60,000-transfer endurance run for every tuple.
 
 The captured 506-byte USB descriptor snapshot identifies VID:PID
 `0x2972:0x0102`. UAC2 playback uses AudioStreaming interface 2: alternate 1
@@ -91,52 +113,54 @@ feedback IN endpoint is `0x85` (4-byte feedback packet, `bInterval=4`).
 These endpoint numbers differ, and the parser's sole-opposite-direction
 compatibility association is the path exercised by this DAC. The clock source
 is entity 6 on control interface 0; `clockControls=7` means the frequency
-control pair is host-programmable (`0b11`), and every recorded
-`UAC2_CLOCK_READY` entry reports the active clock equal to the requested rate.
+control pair is host-programmable (`0b11`), and recorded
+`UAC2_CLOCK_READY` entries report the active clock equal to the requested
+rate.
 
 The log records verified UAC2 clock negotiation and locked feedback during the
-captured sessions. Each of the eight captured stream starts logged a zero-length
-first feedback packet (`received=0, expected=4`) and entered the non-terminal
+captured sessions. Each captured stream start logged a zero-length first
+feedback packet (`received=0, expected=4`) and entered the non-terminal
 `USB_FEEDBACK_ACQUIRE_RETRY` path; subsequent samples locked and playback
-continued. This is a repeatable startup transient, not a steady-state transfer
-failure, and should remain tracked rather than described as a one-off. The clean
-44.1 kHz retest had no ring-dry event, unlike the earlier attempt.
-Bit-perfect-candidate diagnostics and clean transfer counters are transport
-evidence; they do not prove analog output fidelity.
-
-The following combinations are not present in this log snapshot and must not be
-marked physically verified from this artifact alone: 24-bit at 44.1/96/192 kHz,
-and 32-bit at 48 kHz. A DAC's advertised capability is not a substitute for a
-recorded playback test. Keep any results from separate captures explicitly
-referenced rather than merging them into this log's evidence.
+continued. This repeatable startup transient is not a steady-state transfer
+failure and remains a tracked diagnostic. Bit-perfect-candidate diagnostics
+and clean transfer counters are transport evidence; they do not prove analog
+output fidelity.
 
 #### DSD qualification status
 
-DSD is a separate validation phase. The current production UAC2 Native DSD
-profile registry is empty, so a UAC2 RAW_DATA alternate is not authorized for
-Native DSD transfer. DSD playback that falls back to PCM validates the DSD
-decoder and PCM fallback only; it is not a Native DSD or DoP result.
+DSD is evaluated separately from the completed UAC2 PCM matrix. The latest
+[flowery-dsd.log](https://github.com/Waizusora/log/blob/main/flowery-dsd.log)
+contains the same 506-byte descriptor snapshot and VID:PID
+`0x2972:0x0102`; the user confirmed this is the same DAC.
 
-The prior DSD128 observation (source `decaud-goldberg-var5-dsd128`)
-used `USB_DSD_PCM_PIPELINE` / `dsd_pcm_decimator` and reached the DAC as
-PCM 24-bit / 88.2 kHz on alternate 2 with a 3-byte subslot. Clock negotiation
-was verified, feedback was locked, and the approximately 20-second manually
-stopped run recorded zero transfer errors, packet errors, and ring-dry events.
-Its bit-perfect-candidate flag was false. This is a successful DSD-to-PCM
-fallback observation only; it is not Native DSD128 or DoP128 validation.
+The DSD128 source `decaud-goldberg-var5-dsd128.dsf` completed through
+DSD-to-PCM fallback:
 
-For this DAC, the stated DSD ceiling is DSD128. DoP128 requires an exact
-352.8 kHz PCM carrier alternate (DSD rate divided by 16), 24 valid bits, and a
-3- or 4-byte subslot with no conversion. The DAC's currently recorded PCM
-capability ceiling is 192 kHz, so DoP128 is not established as available.
-Native UAC2 DSD requires a separately qualified device profile covering the
-exact VID/PID, interface/alternate, channel/subslot geometry, packing, bit
-order, and clock divisor. Do not infer these values from RAW_DATA or from the
-DSD128 marketing/specification label.
+- USB output: PCM 24-bit / 88.2 kHz, stereo, alternate 2, 3-byte subslot.
+- Clock Source entity 6 was verified at 88.2 kHz; feedback became locked.
+- Natural EOF: `status=0`, `error=none`, 94,307 completed transfers and
+  8,308,440 played frames (about 94.2 seconds).
+- Captured transfer summaries reported exact expected/actual byte counts,
+  zero transfer errors, zero packet errors, zero zero-padded frames, and zero
+  ring-dry events.
+- `bitPerfectCandidate=false`, correctly reflecting DSD-to-PCM conversion.
 
-See [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md) before beginning that
-separate phase.
+The same log also contains DSD256 and DSD64 sample sessions routed to PCM
+24-bit / 88.2 kHz fallback and ending at EOF. These are decoder/fallback
+observations only; DSD256 is outside this DAC's stated DSD128 capability.
+There is no `USB_DSD_DIRECT_PIPELINE` event in the log.
 
+The captured descriptor exposes only Type I PCM alternates and no RAW_DATA
+alternate. The DAC's documented PCM ceiling is 192 kHz, while DoP128 requires
+an exact 352.8 kHz PCM carrier. Therefore neither Native UAC2 DSD128 nor
+DoP128 is established as available on this DAC's captured USB configuration.
+The DSD128 PCM fallback test is PASS; Native DSD and DoP remain NOT SUPPORTED
+by the currently captured descriptor/capability combination, not failed
+playback tests.
+
+See [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md) for the evidence and
+transport gate.
+ 
 ### USB Direct — UAC1 physical DAC validation (2026-12-15)
 
 **Result: PASS — tested configuration only.**
