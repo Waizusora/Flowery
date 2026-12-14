@@ -128,7 +128,7 @@ fn candidate_rates(format: &UsbAudioFormat, source_rate: u32, forced_output_rate
     if let Some((min, max)) = format.continuous_rate_range {
         rates.extend([min, max, source_rate.clamp(min, max)]);
     } else if matches!(format.protocol, 0x20 | 0x30) && rates.is_empty() {
-        // UAC2 AudioStreaming descriptors do not carry sample-rate lists.
+        // UAC2/UAC3 AudioStreaming descriptors do not carry sample-rate lists.
         // The authoritative range belongs to the Clock Source entity and is
         // queried later during USB clock negotiation. Keep the source rate as
         // a provisional candidate; start() must still verify it with GET_RANGE.
@@ -313,7 +313,7 @@ fn plan_from_usb_formats_with_rate(
     };
 
     let mut warnings = parser_warnings;
-    if rate_authority == "provisional_uac2_clock" {
+    if matches!(rate_authority, "provisional_uac2_clock" | "provisional_uac3_clock") {
         warnings.push(
             "UAC2 sample rate is provisional until Clock Source GET_RANGE confirms it during startup"
                 .into(),
@@ -683,6 +683,7 @@ mod tests {
         assert!(plan.ok);
         assert_eq!(plan.output_sample_rate, Some(96_000));
         assert_eq!(plan.rate_authority, Some("provisional_uac3_clock"));
+        assert!(plan.warnings.iter().any(|warning| warning.contains("provisional until Clock Source GET_RANGE")));
     }
 
     #[test]
@@ -706,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_48khz_only_dac_resamples_441khz_source_to_exact_clock_rate() {
+    fn confirmed_48khz_only_dac_resamples_44khz_source_to_exact_clock_rate() {
         use crate::pcm_format::{PcmFormat, UsbPcmOutputPipeline, UsbPcmSamples};
 
         let mut only_48k = format(48_000, 24, 3);
