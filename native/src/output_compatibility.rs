@@ -127,7 +127,7 @@ fn candidate_rates(format: &UsbAudioFormat, source_rate: u32, forced_output_rate
     let mut rates = format.sample_rates.clone();
     if let Some((min, max)) = format.continuous_rate_range {
         rates.extend([min, max, source_rate.clamp(min, max)]);
-    } else if format.protocol == 0x20 && rates.is_empty() {
+    } else if matches!(format.protocol, 0x20 | 0x30) && rates.is_empty() {
         // UAC2 AudioStreaming descriptors do not carry sample-rate lists.
         // The authoritative range belongs to the Clock Source entity and is
         // queried later during USB clock negotiation. Keep the source rate as
@@ -296,16 +296,16 @@ fn plan_from_usb_formats_with_rate(
         && format.channels == Some(source.channels);
 
     let rate_authority: &'static str = if forced_output_rate.is_some()
-        && format.protocol == 0x20
+        && matches!(format.protocol, 0x20 | 0x30)
         && format.sample_rates.is_empty()
         && format.continuous_rate_range.is_none()
     {
-        "uac2_clock_range"
-    } else if format.protocol == 0x20
+        if format.protocol == 0x30 { "uac3_clock_range" } else { "uac2_clock_range" }
+    } else if matches!(format.protocol, 0x20 | 0x30)
         && format.sample_rates.is_empty()
         && format.continuous_rate_range.is_none()
     {
-        "provisional_uac2_clock"
+        if format.protocol == 0x30 { "provisional_uac3_clock" } else { "provisional_uac2_clock" }
     } else if format.continuous_rate_range.is_some() && !format.sample_rates.contains(&output_rate) {
         "descriptor_continuous"
     } else {
@@ -665,6 +665,109 @@ mod tests {
         assert_eq!(dac2_bytes.len(), expected_output_frames * 2 * 2);
         assert!(dac1_bytes.chunks_exact(6).count() == expected_output_frames);
         assert!(dac2_bytes.chunks_exact(4).count() == expected_output_frames);
+    }
+
+
+    #[test]
+    fn uac3_without_as_sample_rate_list_uses_provisional_clock_candidate() {
+        let mut uac3 = format(48_000, 24, 3);
+        uac3.protocol = 0x30;
+        uac3.sample_rates.clear();
+        let source = SourcePcm {
+            sample_rate: 96_000,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&[uac3], Vec::new(), source);
+        assert!(plan.ok);
+        assert_eq!(plan.output_sample_rate, Some(96_000));
+        assert_eq!(plan.rate_authority, Some("provisional_uac3_clock"));
+    }
+
+    #[test]
+    fn confirmed_uac3_clock_rate_is_preserved_by_the_compatibility_planner() {
+        let mut uac3 = format(48_000, 24, 3);
+        uac3.protocol = 0x30;
+        uac3.sample_rates.clear();
+        let source = SourcePcm {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats_with_rate(&[uac3], Vec::new(), source, Some(48_000));
+        assert!(plan.ok);
+        assert_eq!(plan.source_sample_rate, 44_100);
+        assert_eq!(plan.output_sample_rate, Some(48_000));
+        assert!(plan.requires_resampling);
+        assert_eq!(plan.rate_authority, Some("uac3_clock_range"));
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+    }
+
+    #[test]
+    fn confirmed_48khz_only_dac_resamples_441khz_source_to_exact_clock_rate() {
+        use crate::pcm_format::{PcmFormat, UsbPcmOutputPipeline, UsbPcmSamples};
+
+        let mut only_48k = format(48_000, 24, 3);
+        only_48k.protocol = 0x20;
+        only_48k.sample_rates.clear();
+        let source = SourcePcm {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats_with_rate(&[only_48k], Vec::new(), source, Some(48_000));
+        assert!(plan.ok);
+        assert_eq!(plan.output_sample_rate, Some(48_000));
+        assert!(plan.requires_resampling);
+        assert_eq!(plan.bit_perfect, BitPerfectAssessment::NotBitPerfect);
+
+        let output_format = PcmFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let samples = UsbPcmSamples::S24(vec![0; 4_410 * 2]);
+        let mut pipeline = UsbPcmOutputPipeline::new(
+            source.sample_rate, source.valid_bits, 1, output_format, 1, 0x484B,
+        ).unwrap();
+        assert!(pipeline.is_resampling());
+        assert!(!pipeline.is_passthrough());
+        let mut bytes = pipeline.process(&samples).unwrap();
+        bytes.extend(pipeline.finish().unwrap());
+        assert_eq!(bytes.len() % 6, 0);
+        let output_frames = bytes.len() / 6;
+        assert!((4_790..=4_810).contains(&output_frames), "unexpected output frame count: {output_frames}");
+    }
+
+    #[test]
+    fn multi_rate_dac_uses_confirmed_rate_and_skips_resampling_when_source_matches() {
+        let source = SourcePcm {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let mut dac = [format(44_100, 24, 3), format(48_000, 24, 3)];
+        for alternate in &mut dac {
+            alternate.protocol = 0x20;
+            alternate.sample_rates.clear();
+        }
+        let native_rate = plan_from_usb_formats_with_rate(&dac, Vec::new(), source, Some(44_100));
+        assert!(native_rate.ok);
+        assert_eq!(native_rate.output_sample_rate, Some(44_100));
+        assert!(!native_rate.requires_resampling);
+        assert_eq!(native_rate.bit_perfect, BitPerfectAssessment::Candidate);
+
+        let alternate_rate = plan_from_usb_formats_with_rate(&dac, Vec::new(), source, Some(48_000));
+        assert!(alternate_rate.ok);
+        assert_eq!(alternate_rate.output_sample_rate, Some(48_000));
+        assert!(alternate_rate.requires_resampling);
+        assert_eq!(alternate_rate.bit_perfect, BitPerfectAssessment::NotBitPerfect);
     }
 
 }
