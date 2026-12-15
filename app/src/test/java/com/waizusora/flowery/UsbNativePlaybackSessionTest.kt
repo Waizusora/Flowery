@@ -7,6 +7,16 @@ import org.json.JSONObject
 import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
+    @Test
+    fun automaticDoPRequiresExplicitAuthorizationAndOnlySupportsDsd64And128() {
+        assertTrue(isAutoDopEligible(2_822_400, true))
+        assertTrue(isAutoDopEligible(5_644_800, true))
+        assertFalse(isAutoDopEligible(2_822_400, false))
+        assertFalse(isAutoDopEligible(5_644_800, false))
+        assertFalse(isAutoDopEligible(11_289_600, true))
+        assertFalse(isAutoDopEligible(22_579_200, true))
+        assertFalse(isAutoDopEligible(null, true))
+    }
     private fun compatibilityPlan(
         rate: Int = 48_000,
         channels: Int = 2,
