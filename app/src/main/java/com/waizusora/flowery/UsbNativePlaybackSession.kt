@@ -34,6 +34,9 @@ internal data class UsbDeviceIdentity(
 internal fun isAutoDopEligible(dsdRateHz: Int?, dopAuthorized: Boolean): Boolean =
     dopAuthorized && (dsdRateHz == 2_822_400 || dsdRateHz == 5_644_800)
 
+internal fun isHardwareVolumeAvailableForTransport(dataFormat: Int): Boolean =
+    dataFormat !in 4..6
+
 internal fun isSameUsbDeviceAfterReenumeration(
     expected: UsbDeviceIdentity,
     current: UsbDeviceIdentity
@@ -413,7 +416,8 @@ internal class UsbNativePlaybackSession private constructor(
         val result = startUsbPlaybackTransaction(
             negotiateClock = negotiateClock,
             startNativePlayback = {
-                if (dataFormat !in 4..6) prepareFeatureUnitVolume(applySafeStartupVolume)
+                if (isHardwareVolumeAvailableForTransport(dataFormat)) prepareFeatureUnitVolume(applySafeStartupVolume)
+                else Log.i("FloweryUsbNative", "USB_VOLUME_TRANSPORT_STATE detected=${uacVolumeControl?.supportsRead == true} writable=${uacVolumeControl?.supportsWrite == true} available=false dataFormat=$dataFormat reason=bit-preserving-dsd")
                 usb.startPlayback(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
@@ -505,10 +509,10 @@ internal class UsbNativePlaybackSession private constructor(
         }
     }
     /** True only when descriptors expose a readable Feature Unit volume control. */
-    fun hasHardwareVolumeControl(): Boolean = dataFormat !in 4..6 && uacVolumeControl?.supportsRead == true
+    fun hasHardwareVolumeControl(): Boolean = uacVolumeControl?.supportsRead == true
 
     /** True only when at least one Feature Unit channel advertises host-writable volume. */
-    fun hasWritableHardwareVolumeControl(): Boolean = dataFormat !in 4..6 && uacVolumeControl?.supportsWrite == true
+    fun hasWritableHardwareVolumeControl(): Boolean = uacVolumeControl?.supportsWrite == true
 
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
