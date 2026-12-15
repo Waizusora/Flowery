@@ -483,6 +483,34 @@ mod tests {
     }
 
     #[test]
+    fn dsd_pcm_preference_selects_44100_when_available_and_falls_back_to_48000() {
+        let formats = captured_uac1_dac_formats();
+        let preferred = SourcePcm {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(&formats, Vec::new(), preferred);
+        assert!(plan.ok, "44.1 kHz DSD PCM preference failed: {:?}", plan.error);
+        assert_eq!(plan.output_sample_rate, Some(44_100));
+        assert_eq!(plan.output_valid_bits, Some(24));
+        assert_eq!(plan.output_subslot_bytes, Some(3));
+
+        let only_48k: Vec<_> = formats.into_iter()
+            .filter(|format| format.sample_rates.contains(&48_000))
+            .map(|mut format| {
+                format.sample_rates.retain(|rate| *rate == 48_000);
+                format
+            })
+            .collect();
+        let fallback = plan_from_usb_formats(&only_48k, Vec::new(), preferred);
+        assert!(fallback.ok, "48 kHz fallback failed: {:?}", fallback.error);
+        assert_eq!(fallback.output_sample_rate, Some(48_000));
+        assert!(fallback.requires_resampling);
+    }
+
+    #[test]
     fn twenty_four_bit_source_on_sixteen_bit_48khz_dac_requires_resampling_and_dithered_reduction() {
         let source = SourcePcm { sample_rate: 96_000, channels: 2, valid_bits: 24, sample_format: SourceSampleFormat::Integer };
         let plan = plan_from_usb_formats(&[format(48_000, 16, 2)], Vec::new(), source);
