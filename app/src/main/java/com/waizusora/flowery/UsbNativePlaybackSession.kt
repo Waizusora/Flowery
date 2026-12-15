@@ -944,7 +944,7 @@ internal class UsbNativePlaybackSession private constructor(
                 var uac2NativeDsdMetadataJson: String? = null
                 val compatibilityJson = try {
                     fun pcmPlan(
-                        rate: Int = sampleRate,
+                        rate: Int = if (dsdSourceInfo != null) 44_100 else sampleRate,
                         bits: Int = sourceBits,
                         format: Int = sourceDataFormat,
                         validateDsdPcm: Boolean = true
@@ -972,17 +972,37 @@ internal class UsbNativePlaybackSession private constructor(
                             val decimatorRate = if (integerPcm && outputRate > 0) {
                                 NativeAudio.nativeGetDsdPcmOutputRate(decoderHandle, outputRate, outputBits)
                             } else -1
-                            if (decimatorRate != outputRate) {
+                            if (!integerPcm || decimatorRate <= 0 || decimatorRate > outputRate) {
                                 plan.put("ok", false)
-                                plan.put("error", "No exact DSD decimator rate matches the negotiated USB PCM alternate")
+                                plan.put(
+                                    "error",
+                                    "No valid DSD decimator rate can feed the negotiated USB PCM alternate"
+                                )
                             } else {
-                                plan.put("requires_resampling", false)
+                                val requiresPcmResampling = decimatorRate != outputRate
+                                plan.put("requires_resampling", requiresPcmResampling)
+                                plan.put("dsd_decimator_rate_hz", decimatorRate)
+                                plan.put("pcm_resampler_input_rate_hz", if (requiresPcmResampling) decimatorRate else JSONObject.NULL)
+                                plan.put("pcm_resampler_output_rate_hz", if (requiresPcmResampling) outputRate else JSONObject.NULL)
                                 plan.put("requires_bit_depth_conversion", false)
                                 plan.put("requires_sample_format_conversion", false)
                                 plan.put("bit_perfect_candidate", false)
                                 plan.put("bit_perfect", "not_bit_perfect")
-                                plan.put("bit_perfect_reason", "DSD-to-PCM decimation")
-                                plan.put("rate_authority", "dsd_pcm_decimator")
+                                plan.put(
+                                    "bit_perfect_reason",
+                                    if (requiresPcmResampling) "DSD decimation followed by PCM sample-rate conversion"
+                                    else "DSD-to-PCM decimation"
+                                )
+                                plan.put(
+                                    "rate_authority",
+                                    if (requiresPcmResampling) "dsd_pcm_decimator_plus_pcm_src" else "dsd_pcm_decimator"
+                                )
+                                Log.i(
+                                    "FloweryUsbNative",
+                                    "USB_DSD_PCM_PLAN sourceDsdRateHz=${dsdSourceInfo?.getOrNull(0) ?: -1} " +
+                                        "plannedOutputRateHz=$outputRate actualDecimatorRateHz=$decimatorRate " +
+                                        "pcmResampler=${if (requiresPcmResampling) "$decimatorRate->$outputRate" else "none"}"
+                                )
                             }
                         }
                         return plan
