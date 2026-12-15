@@ -423,5 +423,9 @@ class UsbNativePlaybackSessionTest {
         assertFalse(isHardwareVolumeAvailableForTransport(4))
         assertFalse(isHardwareVolumeAvailableForTransport(5))
         assertFalse(isHardwareVolumeAvailableForTransport(6))
+        assertTrue(allowsFeatureUnitVolumeTransfers(1))
+        assertFalse(allowsFeatureUnitVolumeTransfers(4))
+        assertFalse(allowsFeatureUnitVolumeTransfers(5))
+        assertFalse(allowsFeatureUnitVolumeTransfers(6))
     }
 }
