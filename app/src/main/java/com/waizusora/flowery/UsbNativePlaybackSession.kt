@@ -1015,7 +1015,8 @@ internal class UsbNativePlaybackSession private constructor(
                                     outputChannels == channels &&
                                     outputBits == 24 &&
                                     outputSubslot in 3..4 &&
-                                    transport?.optString("data_format") == "pcm" &&
+                                    transport != null &&
+                                    transport.optString("data_format") == "pcm" &&
                                     transport.optBoolean("requires_uac2_clock_negotiation") &&
                                     transport.optInt("sample_rate", -1) == outputRate
                                 if (exactDoPTuple) {
