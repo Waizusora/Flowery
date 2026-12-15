@@ -232,7 +232,7 @@ impl<R: Read> DsdPlaybackPipeline<R> {
             }
             DsdOutputMode::Pcm { .. } => {
                 let converter = self.pcm_converter.as_mut().ok_or("PCM converter is not initialized")?;
-                converter.finish(&mut self.pending_pcm_samples);
+                converter.finish(&mut self.pending_pcm_samples)?;
                 self.take_output()
             }
         }
@@ -638,7 +638,7 @@ mod tests {
             .collect();
         let file = build_dff(b"DSD ", &raw, 2);
         let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::Pcm {
-            max_output_rate: 96_000, target_output_rate: 96_000, output_bits: 24, dither_seed: 0x1234,
+            max_output_rate: 96_000, target_output_rate: 88_200, output_bits: 24, dither_seed: 0x1234,
         }).unwrap();
         let mut sample_count = 0usize;
         let mut observed_rate = None;
