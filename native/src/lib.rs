@@ -209,8 +209,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || plan_channels != i64::from(channels)
             || plan["sample_rate"].as_i64() != Some(i64::from(sample_rate))
             || plan["subslot_bytes"].as_i64() != Some(i64::from(subslot_bytes))
-            || plan_interface !in 0..=255
-            || plan_alternate !in 1..=255
+            || !(0..=255).contains(&plan_interface)
+            || !(1..=255).contains(&plan_alternate)
             || plan_endpoint != i64::from(endpoint)
             || plan_packet != i64::from(raw_max_packet_size)
             || plan_interval != i64::from(interval)
@@ -236,17 +236,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             let guard = decoder_ref.lock().unwrap_or_else(|error| error.into_inner());
             guard.dsd_source_info()
         };
-        if source_info != Some((plan_dsd_rate as u32, channels as usize, source_info.map_or(0, |v| v.2))) {
-            let matches_source = source_info.is_some_and(|(rate, source_channels, _)| {
-                rate == plan_dsd_rate as u32 && source_channels == channels as usize
-            });
-            if !matches_source {
-                let _ = env.throw_new(
-                    "java/lang/IllegalArgumentException",
-                    "DoP plan DSD rate/channel count does not match the opened source",
-                );
-                return -1;
-            }
+        let matches_source = source_info.is_some_and(|(rate, source_channels, _)| {
+            rate == plan_dsd_rate as u32 && source_channels == channels as usize
+        });
+        if !matches_source {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP plan DSD rate/channel count does not match the opened source",
+            );
+            return -1;
         }
         let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
         let matched_format = parsed.formats.iter().find(|format| {
@@ -295,7 +293,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             }
         };
         if plan["uac2_control_interface_number"].as_i64() != Some(i64::from(clock.control_interface_number))
-            || plan["uac2_clock_paths"].as_array().is_none_or(|paths| paths.len() != clock.clock_paths.len())
+            || plan["uac2_clock_paths"].as_array().map_or(true, |paths| paths.len() != clock.clock_paths.len())
         {
             let _ = env.throw_new(
                 "java/lang/IllegalArgumentException",
