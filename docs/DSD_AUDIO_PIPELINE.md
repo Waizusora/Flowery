@@ -319,6 +319,23 @@ When playback returns to PCM, the new PCM session prepares the Feature Unit
 again, reads the current range/value, and restores the normal controls. No
 volume control transfer is issued by the DoP/Native DSD playback session.
 Regression tests cover the transport availability policy for PCM, UAC3 Native
-DSD, DoP, and UAC2 Native DSD. Physical validation should confirm PCM -> DoP
--> PCM transitions on a real DAC and inspect logs for absence of volume
-control transfers during the DSD segment.
+DSD, DoP, and UAC2 Native DSD.
+
+For writable PCM volume changes, diagnostics emit a structured audit sequence:
+- `USB_VOLUME_SET_BEGIN`: channel, previous value, and requested target in
+  signed 1/256 dB units.
+- `USB_VOLUME_CONTROL_TRANSFER op=SET_CUR_chN`: raw request details and
+  transfer length/payload.
+- `USB_VOLUME_SET_VERIFY`: requested target, transfer result, GET_CUR
+  readback, and an explicit `verified=true|false` result.
+- `USB_VOLUME_SET`: final per-channel before-to-after summary and overall
+  verification status.
+- If a write fails after a possible partial update,
+  `USB_VOLUME_ROLLBACK_BEGIN` and `USB_VOLUME_ROLLBACK_VERIFY` record the
+  restore target and its GET_CUR verification.
+
+These audit records are emitted only by the active PCM volume-control path;
+they do not enable or introduce volume requests during DoP/Native DSD.
+Physical validation should confirm PCM -> DoP -> PCM transitions on a real DAC,
+inspect the absence of volume transfers during DSD, and verify a real PCM
+SET_CUR/readback sequence in the log.
