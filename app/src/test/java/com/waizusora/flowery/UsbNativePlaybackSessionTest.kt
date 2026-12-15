@@ -86,6 +86,32 @@ class UsbNativePlaybackSessionTest {
     }
 
     @Test
+    fun acceptsExactDoP128CarrierTupleAt352800Hz() {
+        assertTrue(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(
+                rate = 352_800, channels = 2, bits = 24, subslot = 3, format = "dop",
+                interfaceNumber = 2, alternate = 2, endpoint = 0x04
+            ),
+            transportPlan(
+                rate = 352_800, channels = 2, bits = 24, subslot = 3, format = "pcm",
+                interfaceNumber = 2, alternate = 2, endpoint = 0x04
+            ),
+            "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(
+                rate = 352_800, bits = 24, subslot = 3, format = "dop",
+                interfaceNumber = 2, alternate = 2, endpoint = 0x04
+            ),
+            transportPlan(
+                rate = 192_000, bits = 24, subslot = 3, format = "pcm",
+                interfaceNumber = 2, alternate = 2, endpoint = 0x04
+            ),
+            "pcm"
+        ))
+    }
+
+    @Test
     fun permitsAutomaticPcmFallbackOnlyAfterRecoverableNativeDsdFailure() {
         assertTrue(isSafeToFallbackToPcm(
             true, 6, IllegalStateException("UAC2 GET_RANGE did not advertise the requested rate")
