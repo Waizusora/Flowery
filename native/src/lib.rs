@@ -155,6 +155,189 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         return -1;
     }
 
+    if data_format == 5 {
+        if metadata_json.is_null() || descriptor_snapshot.is_null()
+            || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+            || !(1..=u16::MAX as jint).contains(&actual_product_id)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP requires an authorized descriptor-backed plan, descriptor snapshot, and connected VID/PID",
+            );
+            return -1;
+        }
+        let json = match java_text(&mut env, &metadata_json) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+                return -1;
+            }
+        };
+        let metadata: serde_json::Value = match serde_json::from_str(&json) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", format!("Invalid DoP plan JSON: {error}"));
+                return -1;
+            }
+        };
+        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        let plan = &metadata["plan"];
+        let number = |key: &str| plan[key].as_i64();
+        let plan_dsd_rate = number("dsd_rate").unwrap_or(0);
+        let plan_channels = number("channels").unwrap_or(0);
+        let plan_interface = number("interface_number").unwrap_or(-1);
+        let plan_alternate = number("alternate_setting").unwrap_or(-1);
+        let plan_endpoint = number("endpoint_address").unwrap_or(-1);
+        let plan_packet = number("max_packet_size").unwrap_or(-1);
+        let plan_interval = number("interval").unwrap_or(-1);
+        let plan_feedback_endpoint = number("feedback_endpoint_address").unwrap_or(0);
+        let plan_feedback_packet = number("feedback_max_packet_size").unwrap_or(0);
+        let plan_feedback_interval = number("feedback_interval").unwrap_or(0);
+        if metadata["ok"].as_bool() != Some(true)
+            || metadata["dop_authorized"].as_bool() != Some(true)
+            || plan["data_format"].as_str() != Some("pcm")
+            || plan["protocol"].as_i64() != Some(0x20)
+            || plan["bit_resolution"].as_i64() != Some(24)
+            || plan_dsd_rate <= 0 || plan_dsd_rate % 16 != 0
+            || plan_dsd_rate / 16 != i64::from(sample_rate)
+            || plan_channels != i64::from(channels)
+            || plan["sample_rate"].as_i64() != Some(i64::from(sample_rate))
+            || plan["subslot_bytes"].as_i64() != Some(i64::from(subslot_bytes))
+            || plan_interface !in 0..=255
+            || plan_alternate !in 1..=255
+            || plan_endpoint != i64::from(endpoint)
+            || plan_packet != i64::from(raw_max_packet_size)
+            || plan_interval != i64::from(interval)
+            || plan_feedback_endpoint != i64::from(feedback_endpoint)
+            || plan_feedback_packet != i64::from(feedback_max_packet_size)
+            || plan_feedback_interval != i64::from(feedback_interval)
+            || valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP metadata does not match the requested PCM24 DSD/16 USB transfer tuple",
+            );
+            return -1;
+        }
+        let decoder_ref = match crate::streaming::decoder_ref(decoder) {
+            Some(value) => value,
+            None => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", "Unknown DSD decoder for DoP transfer");
+                return -1;
+            }
+        };
+        let source_info = {
+            let guard = decoder_ref.lock().unwrap_or_else(|error| error.into_inner());
+            guard.dsd_source_info()
+        };
+        if source_info != Some((plan_dsd_rate as u32, channels as usize, source_info.map_or(0, |v| v.2))) {
+            let matches_source = source_info.is_some_and(|(rate, source_channels, _)| {
+                rate == plan_dsd_rate as u32 && source_channels == channels as usize
+            });
+            if !matches_source {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "DoP plan DSD rate/channel count does not match the opened source",
+                );
+                return -1;
+            }
+        }
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
+        let matched_format = parsed.formats.iter().find(|format| {
+            format.interface_number == plan_interface as u8
+                && format.alternate_setting == plan_alternate as u8
+                && format.protocol == 0x20
+                && format.endpoint_address == Some(endpoint as u8)
+                && format.max_packet_size == Some(raw_max_packet_size as u16)
+                && format.interval == Some(interval as u8)
+                && format.channels == Some(channels as u8)
+                && format.bit_resolution == Some(24)
+                && format.subslot_bytes == Some(subslot_bytes as u8)
+                && format.format_type == Some(1)
+                && (format.data_format == Some(crate::usb_audio::UsbAudioDataFormat::Pcm)
+                    || format.supported_data_formats.contains(&crate::usb_audio::UsbAudioDataFormat::Pcm))
+                && format.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8
+                && format.feedback_max_packet_size.unwrap_or(0) == feedback_max_packet_size as u16
+                && format.feedback_interval.unwrap_or(0) == feedback_interval as u8
+        });
+        let Some(format) = matched_format else {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP endpoint/alternate is not present in the supplied UAC2 descriptor snapshot",
+            );
+            return -1;
+        };
+        if crate::dsd_usb_transport::resolve_dop_usb(
+            format, plan_dsd_rate as u32, sample_rate as u32, true,
+        ).is_err() {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP descriptor tuple failed native capability revalidation",
+            );
+            return -1;
+        }
+        let clock = match crate::usb_uac2::parse_playback_clock_info_for_interface(
+            &descriptors, Some(format.interface_number),
+        ) {
+            Ok(value) if !value.clock_paths.is_empty() => value,
+            _ => {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "DoP UAC2 playback clock topology is missing or invalid",
+                );
+                return -1;
+            }
+        };
+        if plan["uac2_control_interface_number"].as_i64() != Some(i64::from(clock.control_interface_number))
+            || plan["uac2_clock_paths"].as_array().is_none_or(|paths| paths.len() != clock.clock_paths.len())
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP clock topology metadata is stale or does not match the descriptor snapshot",
+            );
+            return -1;
+        }
+        let Some(open_session) = crate::usb_libusb::session_ref(session as i64) else {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", "Unknown USB session for DoP transfer");
+            return -1;
+        };
+        if open_session.interface_number != plan_interface as u8 {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Opened USB interface does not match the descriptor-backed DoP plan",
+            );
+            return -1;
+        }
+        let device = unsafe { libusb1_sys::libusb_get_device(open_session.handle) };
+        let mut descriptor: libusb1_sys::libusb_device_descriptor = unsafe { std::mem::zeroed() };
+        if device.is_null() || unsafe { libusb1_sys::libusb_get_device_descriptor(device, &mut descriptor) } != 0
+            || descriptor.idVendor != actual_vendor_id as u16
+            || descriptor.idProduct != actual_product_id as u16
+            || plan["vendor_id"].as_i64() != Some(i64::from(actual_vendor_id))
+            || plan["product_id"].as_i64() != Some(i64::from(actual_product_id))
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Opened USB device VID/PID does not match the authorized DoP plan",
+            );
+            return -1;
+        }
+    } else if data_format != 6 && (!metadata_json.is_null() || !descriptor_snapshot.is_null()
+        || actual_vendor_id != 0 || actual_product_id != 0)
+    {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "Descriptor-backed DSD metadata is only accepted for DoP and UAC2 Native DSD transports",
+        );
+        return -1;
+    }
+
     let uac2_profile = if data_format == 6 {
         if metadata_json.is_null() || descriptor_snapshot.is_null()
             || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
