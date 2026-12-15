@@ -228,9 +228,15 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text("USB DAC HARDWARE VOLUME", color = color,
                         fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     val usbDirectActive = outputBackend == "USB Direct"
+                    val dsdTransportActive = outputPcmFormat.contains("DoP", ignoreCase = true) ||
+                        outputPcmFormat.contains("Native DSD", ignoreCase = true)
+                    val usbVolumeAvailable = !dsdTransportActive
                     val volumeStatus = when {
                         !usbVolumeDetected ->
                             "No readable Feature Unit volume control · grant USB permission if a DAC is connected"
+                        dsdTransportActive ->
+                            if (usbVolumeWritable) "Detected and writable · temporarily unavailable during bit-preserving DSD transport"
+                            else "Detected · read-only and unavailable during bit-preserving DSD transport"
                         !usbVolumeWritable -> "Detected · hardware volume is read-only"
                         usbVolumeVerified ->
                             if (usbDirectActive) "Verified (USB Direct) · SET_CUR confirmed with GET_CUR"
@@ -262,7 +268,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         FilledTonalIconButton(
                             onClick = { minusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && minusTarget != null && minusTarget < volumeSnapshot.currentDb256
+                            enabled = usbVolumeAvailable && usbVolumeWritable && minusTarget != null && minusTarget < volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Remove, contentDescription = "Decrease DAC volume") }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -273,7 +279,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         }
                         FilledTonalIconButton(
                             onClick = { plusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && plusTarget != null && plusTarget > volumeSnapshot.currentDb256
+                            enabled = usbVolumeAvailable && usbVolumeWritable && plusTarget != null && plusTarget > volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Add, contentDescription = "Increase DAC volume") }
                     }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -287,7 +293,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                                 FilterChip(
                                     selected = selectedVolumeStepDb256 == step,
                                     onClick = { selectedVolumeStepDb256 = step },
-                                    enabled = usbVolumeWritable,
+                                    enabled = usbVolumeAvailable && usbVolumeWritable,
                                     modifier = Modifier.weight(1f),
                                     label = {
                                         Text(
@@ -311,6 +317,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     }
                     Text(
                         when {
+                            dsdTransportActive ->
+                                "Feature Unit capability remains detected, but GET_CUR/SET_CUR volume operations are intentionally blocked during DoP and Native DSD to preserve the DSD payload. Controls become available again when PCM playback resumes."
                             usbVolumeWritable && usbDirectActive ->
                                 "This control changes the DAC Feature Unit on the open USB Direct session. It does not alter PCM samples or Android system volume."
                             usbVolumeWritable ->
