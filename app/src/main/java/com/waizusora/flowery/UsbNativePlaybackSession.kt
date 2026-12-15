@@ -779,6 +779,22 @@ internal class UsbNativePlaybackSession private constructor(
                 ))
             }
             val dsdSourceInfo = NativeAudio.nativeGetDsdSourceInfo(decoderHandle)
+            if (dsdSourceInfo == null) {
+                Log.i(
+                    "FloweryUsbNative",
+                    "DSD_SOURCE_METADATA available=false preparedPlaybackRateHz=$sampleRate " +
+                        "preparedChannels=$channels preparedBits=$sourceBits preparedFormat=$sourceDataFormat"
+                )
+            } else {
+                Log.i(
+                    "FloweryUsbNative",
+                    "DSD_SOURCE_METADATA available=true originalDsdRateHz=${dsdSourceInfo.getOrNull(0) ?: -1} " +
+                        "originalDsdChannels=${dsdSourceInfo.getOrNull(1) ?: -1} " +
+                        "durationMs=${dsdSourceInfo.getOrNull(2) ?: -1} " +
+                        "preparedPlaybackRateHz=$sampleRate preparedChannels=$channels " +
+                        "preparedBits=$sourceBits preparedFormat=$sourceDataFormat"
+                )
+            }
             val requestedDsdMode = if (dsdSourceInfo == null) {
                 DsdUsbTransportMode.Pcm
             } else {
