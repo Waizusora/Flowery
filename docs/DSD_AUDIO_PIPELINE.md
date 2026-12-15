@@ -122,6 +122,33 @@ Host regression tests cover acceptance of the exact nested DSD128/352.8 kHz
 carrier tuple and rejection of mismatched interface, alternate, endpoint,
 carrier rate, channel count, PCM geometry, and non-PCM transport. These tests
 do not establish physical DoP playback.
+
+## DSD source and UAC2 clock diagnostics
+
+At USB session open, `DSD_SOURCE_METADATA` reports the decoder's original
+DSD sample rate and channel count from `nativeGetDsdSourceInfo`, alongside
+separately labelled prepared playback rate/channels/bits/format. A prepared
+PCM rate such as 88.2 kHz must not be mistaken for the original DSD rate.
+When the decoder has no DSD source metadata, the event records
+`available=false` and the prepared tuple only.
+
+The initial UAC2 capability probe emits one
+`UAC2_CLOCK_PROBE_GET_RANGE` event per candidate active Clock Source path.
+It includes the Clock Source entity, requested output rate, control-transfer
+length, every parsed MIN/MAX/RES triplet, multiplier ratios, the exact
+output-rate capability flags for 352800 and 384000 Hz, and the raw response
+bytes. A malformed or truncated response is explicitly logged as invalid.
+The later authoritative `UAC2_CLOCK_SOURCE_GET_RANGE` event during clock
+negotiation continues to record its own response.
+
+These events are observational only. They do not alter GET_RANGE parsing,
+rate selection, multiplier arithmetic, SET_CUR/GET_CUR negotiation, or the
+transport plan. The 352800/384000 flags are derived by the existing exact
+clock-rate selector; a nearest-rate result is not reported as exact support.
+Host tests cover diagnostic formatting and distinguish a range ending at
+352800 Hz from one extending through 384000 Hz. Hardware capability still
+requires a fresh physical-device GET_RANGE capture and must not be inferred
+from host tests alone.
 ## USB and Android output integration
 
 The DSD source path is now recognized by the native stream decoder for DSF and
