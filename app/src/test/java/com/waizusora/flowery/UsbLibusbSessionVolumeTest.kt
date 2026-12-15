@@ -22,6 +22,7 @@ class UsbLibusbSessionVolumeTest {
         ): Int {
             // UAC2 RANGE is bRequest 0x02 (not UAC1 GET_MIN 0x82).
             if (requestType == 0xA1 && request == 0x02) {
+                operations += "GET_RANGE"
                 rangeRequestLengths += length
                 return -1
             }
@@ -53,6 +54,7 @@ class UsbLibusbSessionVolumeTest {
     private class VolumeTransferFake : UsbControlTransfer {
         var currentDb256 = -10 * 256
         val rangeRequestLengths = mutableListOf<Int>()
+        val operations = mutableListOf<String>()
 
         override fun transfer(
             requestType: Int,
@@ -74,10 +76,12 @@ class UsbLibusbSessionVolumeTest {
                 return 8
             }
             if (requestType == 0xA1 && request == 0x01) {
+                operations += "GET_CUR"
                 putS16(buffer, 0, currentDb256)
                 return 2
             }
             if (requestType == 0x21 && request == 0x01) {
+                operations += "SET_CUR"
                 currentDb256 = readS16(buffer, 0)
                 return 2
             }
@@ -136,6 +140,9 @@ class UsbLibusbSessionVolumeTest {
         assertEquals(-6 * 256, fake.currentDb256)
         assertEquals(listOf(8), fake.rangeRequestLengths)
         assertEquals(-6 * 256, result.getOrThrow().currentDb256)
+        val setIndex = fake.operations.indexOf("SET_CUR")
+        assertTrue(setIndex >= 0)
+        assertEquals("GET_CUR", fake.operations[setIndex + 1])
     }
 
     @Test
