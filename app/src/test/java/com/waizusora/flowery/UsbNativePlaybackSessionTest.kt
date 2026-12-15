@@ -414,4 +414,14 @@ class UsbNativePlaybackSessionTest {
         assertEquals(1_000L, usbFramesToMilliseconds(48_000L, 48_000))
         assertEquals(Long.MAX_VALUE, usbFramesToMilliseconds(Long.MAX_VALUE, 1))
     }
+
+    @Test
+    fun hardwareVolumeAvailabilityIsSeparateFromFeatureUnitCapability() {
+        assertTrue(isHardwareVolumeAvailableForTransport(1))
+        assertTrue(isHardwareVolumeAvailableForTransport(2))
+        assertTrue(isHardwareVolumeAvailableForTransport(3))
+        assertFalse(isHardwareVolumeAvailableForTransport(4))
+        assertFalse(isHardwareVolumeAvailableForTransport(5))
+        assertFalse(isHardwareVolumeAvailableForTransport(6))
+    }
 }
