@@ -11,6 +11,7 @@ object NativeAudio {
     external fun nativePlanUsbOutputCompatibilityAtRate(descriptors: ByteArray, sampleRate: Int, channels: Int, validBits: Int, sourceDataFormat: Int, forcedOutputRate: Int): String
     external fun nativeValidateUac2NativeDsdMetadata(metadataJson: String, descriptorSnapshot: ByteArray, actualVendorId: Int, actualProductId: Int): String
     external fun nativePlanUsbNativeDsd(descriptors: ByteArray, vendorId: Int, productId: Int, dsdRate: Int, channels: Int): String
+    external fun nativePlanUsbDop(descriptors: ByteArray, vendorId: Int, productId: Int, dsdRate: Int, channels: Int, dopAuthorized: Boolean): String
     external fun nativeGetDsdSourceInfo(decoder: Long): LongArray?
     external fun nativeGetDsdPcmOutputRate(decoder: Long, maxOutputRate: Int, outputBits: Int): Int
     external fun nativeOpenUsbAudioSession(fileDescriptor: Int, interfaceNumber: Int, alternateSetting: Int): Long
