@@ -103,6 +103,24 @@ class UsbLibusbSessionTest {
     }
 
     @Test
+    fun formatsUac2GetRangeDiagnosticsFor352800And384000HzSeparately() {
+        val raw = byteArrayOf(0x01, 0x00, 0x44, 0xAC)
+        val wideRange = listOf(Uac2ClockFrequencyRange(44_100, 384_000, 100))
+        val wide = formatUac2ClockGetRangeDiagnostic(wideRange, raw, raw.size, emptyList())
+
+        assertTrue(wide.contains("ranges=44100-384000/100"))
+        assertTrue(wide.contains("supportsOutput352800=true"))
+        assertTrue(wide.contains("supportsOutput384000=true"))
+        assertTrue(wide.contains("multipliers=1/1"))
+        assertTrue(wide.contains("raw=010044AC"))
+
+        val cappedRange = listOf(Uac2ClockFrequencyRange(44_100, 352_800, 100))
+        val capped = formatUac2ClockGetRangeDiagnostic(cappedRange, raw, raw.size, emptyList())
+        assertTrue(capped.contains("supportsOutput352800=true"))
+        assertTrue(capped.contains("supportsOutput384000=false"))
+    }
+
+    @Test
     fun negotiatesExactDoP128CarrierWhenClockRangeAdvertises352800Hz() {
         val fake = FakeUsbControl().apply {
             clockRangeMinimumHz = 44_100
