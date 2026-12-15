@@ -292,8 +292,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
+        let current_clock_paths = serde_json::to_value(&clock.clock_paths)
+            .unwrap_or(serde_json::Value::Null);
         if plan["uac2_control_interface_number"].as_i64() != Some(i64::from(clock.control_interface_number))
-            || plan["uac2_clock_paths"].as_array().map_or(true, |paths| paths.len() != clock.clock_paths.len())
+            || plan["uac2_clock_source_entity_id"].as_i64() != Some(i64::from(clock.clock_source_entity_id))
+            || plan["uac2_clock_controls"].as_i64() != Some(i64::from(clock.clock_controls))
+            || plan["uac2_clock_paths"] != current_clock_paths
         {
             let _ = env.throw_new(
                 "java/lang/IllegalArgumentException",
@@ -888,7 +892,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
             }
             crate::dsd_usb_transport::resolve_dop_usb(
                 format, dsd_rate as u32, carrier_rate, true,
-            ).ok().map(|plan| (format, plan))
+            ).ok().filter(|plan| plan.channels == channels as usize)
+                .map(|plan| (format, plan))
         }).collect();
         match candidates.as_slice() {
             [] => serde_json::json!({
