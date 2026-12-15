@@ -90,6 +90,38 @@ DoP is a bit-preserving DSD carrier, not DSD-to-PCM conversion. Its marker bytes
 carrier sample rate, channel ordering, and USB subslot alignment must remain
 validated end to end.
 
+### DoP USB planning and compatibility contract
+
+The Android DoP compatibility object contains two distinct layers: the outer
+DSD output description (`output_sample_rate`, channels, valid bits, subslot,
+and `output_data_format = "dop"`) and a nested `plan` object containing the
+descriptor-backed PCM USB transport tuple. The nested plan must identify PCM
+Type I, UAC2 protocol, the exact DSD/16 carrier rate, PCM24 geometry, and the
+selected interface, alternate, endpoint, packet capacity, interval, and
+feedback tuple.
+
+The compatibility validator unwraps this nested tuple only for DoP. Existing
+PCM, PCM8, and IEEE-float compatibility plans continue to read their tuple from
+the root object. All tuple fields are still compared strictly; a mismatch in
+rate, channel count, bit depth, subslot, interface, alternate, endpoint, or
+transport format rejects the candidate. This prevents a DoP plan from being
+mistaken for an incomplete PCM plan without weakening the established UAC1 or
+UAC2 PCM checks.
+
+The decoder's prepared playback tuple is not the DSD source rate. For a DSD
+file, the prepared session may report its default DSD-to-PCM output rate (for
+example, 88.2 or 96 kHz) and PCM output geometry. Direct DoP planning obtains
+the original DSD rate and channel count separately from the native decoder's
+DSD source metadata. Diagnostic fields named `sourceRate` in the generic USB
+scan/compatibility log refer to the prepared playback tuple; they must not
+be interpreted as proof of the original DSD rate. DoP startup independently
+checks that the opened decoder's DSD rate and channels match the descriptor-
+backed DoP plan.
+
+Host regression tests cover acceptance of the exact nested DSD128/352.8 kHz
+carrier tuple and rejection of mismatched interface, alternate, endpoint,
+carrier rate, channel count, PCM geometry, and non-PCM transport. These tests
+do not establish physical DoP playback.
 ## USB and Android output integration
 
 The DSD source path is now recognized by the native stream decoder for DSF and
