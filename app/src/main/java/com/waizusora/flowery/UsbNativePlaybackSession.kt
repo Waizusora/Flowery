@@ -165,14 +165,24 @@ internal fun usbTransportPlanMatchesCompatibility(
     val outputChannels = compatibility.optInt("output_channels", -1)
     val outputBits = compatibility.optInt("output_valid_bits", -1)
     val outputSubslot = compatibility.optInt("output_subslot_bytes", -1)
-    val interfaceNumber = compatibility.optInt("interface_number", -1)
-    val alternateSetting = compatibility.optInt("alternate_setting", -1)
-    val endpointAddress = compatibility.optInt("endpoint_address", -1)
+    // PCM compatibility plans expose the selected tuple at the root. The
+    // descriptor-backed DoP planner wraps its selected USB transport tuple in
+    // "plan" because the outer object also carries DoP authorization metadata.
+    // Keep the PCM contract unchanged and unwrap only the explicit DoP shape.
+    val selectedTuple = when (outputFormat) {
+        "pcm", "pcm8", "ieee_float" -> compatibility
+        "dop" -> compatibility.optJSONObject("plan") ?: return false
+        else -> return false
+    }
+    val interfaceNumber = selectedTuple.optInt("interface_number", -1)
+    val alternateSetting = selectedTuple.optInt("alternate_setting", -1)
+    val endpointAddress = selectedTuple.optInt("endpoint_address", -1)
 
     val formatCompatible = when (outputFormat) {
         "pcm", "pcm8", "ieee_float" -> outputFormat == expectedTransportDataFormat
         "dop" -> expectedTransportDataFormat == "pcm" &&
-            outputBits == 24 && outputSubslot in 3..4
+            outputBits == 24 && outputSubslot in 3..4 &&
+            selectedTuple.optString("data_format", "") == "pcm"
         else -> false
     }
     if (!formatCompatible || outputRate <= 0 || outputChannels !in 1..8 ||
@@ -1220,6 +1230,9 @@ internal class UsbNativePlaybackSession private constructor(
                 if (selectedDsdMode != DsdUsbTransportMode.NativeDsd &&
                     !usbTransportPlanMatchesCompatibility(compatibilityJson, plan, expectedDataFormat)
                 ) {
+                    val compatibilityTuple = if (
+                        compatibilityJson.optString("output_data_format") == "dop"
+                    ) compatibilityJson.optJSONObject("plan") else compatibilityJson
                     lastError = IllegalStateException(
                         "USB transport plan does not match the selected compatibility tuple"
                     )
@@ -1227,11 +1240,11 @@ internal class UsbNativePlaybackSession private constructor(
                         "FloweryUsbNative",
                         "USB_PLAN_TUPLE_MISMATCH compatibilityRate=${compatibilityJson.optInt("output_sample_rate", -1)} " +
                             "transportRate=${plan.optInt("sample_rate", -1)} " +
-                            "compatibilityInterface=${compatibilityJson.optInt("interface_number", -1)} " +
+                            "compatibilityInterface=${compatibilityTuple?.optInt("interface_number", -1) ?: -1} " +
                             "transportInterface=${plan.optInt("interface_number", -1)} " +
-                            "compatibilityAlternate=${compatibilityJson.optInt("alternate_setting", -1)} " +
+                            "compatibilityAlternate=${compatibilityTuple?.optInt("alternate_setting", -1) ?: -1} " +
                             "transportAlternate=${plan.optInt("alternate_setting", -1)} " +
-                            "compatibilityEndpoint=${compatibilityJson.optInt("endpoint_address", -1)} " +
+                            "compatibilityEndpoint=${compatibilityTuple?.optInt("endpoint_address", -1) ?: -1} " +
                             "transportEndpoint=${plan.optInt("endpoint_address", -1)}"
                     )
                     continue
