@@ -293,3 +293,32 @@ DSD-to-PCM decimator path. DSD256 and other unsupported rates are not sent to
 the DoP planner. Manual DoP remains fail-closed and never silently falls back
 to PCM. Unit tests cover the rate/authorization eligibility matrix; physical
 DoP qualification remains a separate hardware test.
+
+
+## USB Feature Unit volume and bit-preserving transports
+
+Descriptor capability and runtime availability are separate states. The USB
+Audio Feature Unit parser continues to identify readable/writable playback
+volume controls from the DAC descriptors regardless of whether the selected
+transport is PCM, DoP, or Native DSD. A DSD transport does not erase the
+detected capability.
+
+For PCM transports, the session may read the Feature Unit and, when writable,
+apply conservative startup attenuation before isochronous streaming. The
+normal GET_CUR/SET_CUR volume interface is available while PCM is active.
+
+For DoP and Native DSD transports (internal data formats 4, 5, and 6),
+Feature Unit GET_CUR/SET_CUR operations are intentionally unavailable. This is
+a fail-safe policy: ordinary digital volume changes are not assumed to be
+transparent to Native DSD payloads or DoP marker/payload bits. The UI reports
+the descriptor capability as detected while clearly showing that volume is
+temporarily unavailable during bit-preserving DSD playback. It disables the
+volume controls without reporting that the DAC lacks hardware volume.
+
+When playback returns to PCM, the new PCM session prepares the Feature Unit
+again, reads the current range/value, and restores the normal controls. No
+volume control transfer is issued by the DoP/Native DSD playback session.
+Regression tests cover the transport availability policy for PCM, UAC3 Native
+DSD, DoP, and UAC2 Native DSD. Physical validation should confirm PCM -> DoP
+-> PCM transitions on a real DAC and inspect logs for absence of volume
+control transfers during the DSD segment.
