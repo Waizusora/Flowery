@@ -669,6 +669,127 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
+    mut env: JNIEnv,
+    _class: JClass,
+    descriptors: JByteArray,
+    vendor_id: jint,
+    product_id: jint,
+    dsd_rate: jint,
+    channels: jint,
+    dop_authorized: jni::sys::jboolean,
+) -> jstring {
+    let bytes = match jbytes(&mut env, &descriptors) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if !(1..=u16::MAX as jint).contains(&vendor_id)
+        || !(1..=u16::MAX as jint).contains(&product_id)
+        || !matches!(dsd_rate, 2_822_400 | 5_644_800)
+        || !(1..=8).contains(&channels)
+        || dop_authorized == 0
+    {
+        serde_json::json!({
+            "ok": false,
+            "error": "DoP requires explicit authorization, a supported DSD64/128 rate, valid VID/PID, and 1..=8 channels"
+        })
+    } else {
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
+        let carrier_rate = (dsd_rate as u32) / 16;
+        let candidates: Vec<_> = parsed.formats.iter().filter_map(|format| {
+            if format.protocol != 0x20 {
+                return None;
+            }
+            crate::dsd_usb_transport::resolve_dop_usb(
+                format, dsd_rate as u32, carrier_rate, true,
+            ).ok().map(|plan| (format, plan))
+        }).collect();
+        match candidates.as_slice() {
+            [] => serde_json::json!({
+                "ok": false,
+                "error": format!(
+                    "No UAC2 Type I PCM24 alternate matches DoP carrier {carrier_rate} Hz, {channels} channel(s), and explicit feedback requirements"
+                )
+            }),
+            [(format, plan)] if plan.channels == channels as usize => {
+                match crate::usb_uac2::parse_playback_clock_info_for_interface(
+                    &bytes, Some(format.interface_number),
+                ) {
+                    Err(error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("DoP UAC2 clock topology could not be resolved: {error}")
+                    }),
+                    Ok(clock) if clock.streaming_interface_number != format.interface_number
+                        || clock.clock_paths.is_empty()
+                        || clock.clock_source_entity_id == 0
+                        || !clock.clock_paths.iter().any(|path| path.source_controls & 0x03 != 0) =>
+                    {
+                        serde_json::json!({
+                            "ok": false,
+                            "error": "DoP requires a complete UAC2 playback Clock Source path with readable frequency control"
+                        })
+                    }
+                    Ok(clock) => serde_json::json!({
+                        "ok": true,
+                        "dop_authorized": true,
+                        "plan": {
+                            "interface_number": plan.interface_number,
+                            "alternate_setting": plan.alternate_setting,
+                            "endpoint_address": plan.endpoint_address,
+                            "max_packet_size": format.max_packet_size.unwrap_or(0),
+                            "interval": format.interval.unwrap_or(0),
+                            "synchronization_type": format.synchronization_type.unwrap_or(0),
+                            "protocol": format.protocol,
+                            "sample_rate": plan.carrier_rate,
+                            "dsd_rate": plan.dsd_rate,
+                            "channels": plan.channels,
+                            "subslot_bytes": plan.subslot_bytes,
+                            "bit_resolution": 24,
+                            "data_format": "dop",
+                            "feedback_endpoint_address": format.feedback_endpoint_address.unwrap_or(0),
+                            "feedback_max_packet_size": format.feedback_max_packet_size.unwrap_or(0),
+                            "feedback_interval": format.feedback_interval.unwrap_or(0),
+                            "ss_max_burst": format.ss_max_burst,
+                            "ss_mult": format.ss_mult,
+                            "vendor_id": vendor_id,
+                            "product_id": product_id
+                        },
+                        "uac2_clock_info": clock,
+                        "output_sample_rate": plan.carrier_rate,
+                        "output_valid_bits": 24,
+                        "output_subslot_bytes": plan.subslot_bytes,
+                        "output_data_format": "dop",
+                        "requires_uac2_clock_negotiation": true,
+                        "requires_uac1_sample_rate_control": false,
+                        "requires_resampling": false,
+                        "requires_bit_depth_conversion": false,
+                        "requires_sample_format_conversion": false,
+                        "bit_perfect_candidate": true,
+                        "bit_perfect": "candidate",
+                        "bit_perfect_reason": "DSD payload is framed as DoP over the exact descriptor-backed PCM24 alternate"
+                    }),
+                }
+            }
+            [(_, plan)] => serde_json::json!({
+                "ok": false,
+                "error": format!(
+                    "DoP alternate channel count {} does not match DSD source channel count {channels}",
+                    plan.channels
+                )
+            }),
+            _ => serde_json::json!({
+                "ok": false,
+                "error": "Multiple descriptor-backed DoP alternates match; refusing ambiguous interface selection"
+            }),
+        }
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibility(
     mut env: JNIEnv,
     _class: JClass,
