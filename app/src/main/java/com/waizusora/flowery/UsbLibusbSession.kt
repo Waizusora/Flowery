@@ -13,6 +13,10 @@ private fun safeUsbLogI(tag: String, message: String) {
     try { Log.i(tag, message) } catch (_: RuntimeException) { }
 }
 
+private fun safeUsbLogW(tag: String, message: String) {
+    try { Log.w(tag, message) } catch (_: RuntimeException) { }
+}
+
 private fun safeUsbLogE(tag: String, message: String) {
     try { Log.e(tag, message) } catch (_: RuntimeException) { }
 }
