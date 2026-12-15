@@ -104,7 +104,7 @@ class UsbLibusbSessionTest {
 
     @Test
     fun formatsUac2GetRangeDiagnosticsFor352800And384000HzSeparately() {
-        val raw = byteArrayOf(0x01, 0x00, 0x44, 0xAC)
+        val raw = byteArrayOf(0x01, 0x00, 0x44, 0xAC.toByte())
         val wideRange = listOf(Uac2ClockFrequencyRange(44_100, 384_000, 100))
         val wide = formatUac2ClockGetRangeDiagnostic(wideRange, raw, raw.size, emptyList())
 
