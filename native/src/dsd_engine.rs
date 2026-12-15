@@ -236,6 +236,48 @@ mod tests {
     }
 
     #[test]
+    fn dsd64_128_and_256_decimate_to_44100_then_resample_to_48000() {
+        for dsd_rate in [2_822_400, 5_644_800, 11_289_600] {
+            let mut converter = DsdPcmConverter::new_with_output_rate(
+                dsd_rate, 2, 48_000, 48_000, 24, 0x1234,
+            ).unwrap();
+            assert_eq!(converter.decimator_rate(), 44_100, "DSD rate {dsd_rate}");
+            assert_eq!(converter.output_rate(), 48_000);
+            let input = vec![0x69; 2 * 32_768];
+            let mut output = Vec::new();
+            for chunk in input.chunks(2 * 257) {
+                converter.process_interleaved(chunk, &mut output).unwrap();
+            }
+            converter.finish(&mut output).unwrap();
+            assert!(!output.is_empty(), "DSD rate {dsd_rate}");
+            assert!(output.len() % 2 == 0, "DSD rate {dsd_rate}");
+        }
+    }
+
+    #[test]
+    fn dsd_pcm_resampling_is_independent_of_dsd_chunk_boundaries() {
+        let input: Vec<u8> = (0usize..2 * 32_768)
+            .map(|index| (index.wrapping_mul(29).wrapping_add(7) & 0xff) as u8)
+            .collect();
+        let mut whole = DsdPcmConverter::new_with_output_rate(
+            2_822_400, 2, 48_000, 48_000, 24, 0x9876,
+        ).unwrap();
+        let mut expected = Vec::new();
+        whole.process_interleaved(&input, &mut expected).unwrap();
+        whole.finish(&mut expected).unwrap();
+
+        let mut chunked = DsdPcmConverter::new_with_output_rate(
+            2_822_400, 2, 48_000, 48_000, 24, 0x9876,
+        ).unwrap();
+        let mut actual = Vec::new();
+        for chunk in input.chunks(2 * 193) {
+            chunked.process_interleaved(chunk, &mut actual).unwrap();
+        }
+        chunked.finish(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
     fn dsd_conversion_is_independent_of_input_chunk_boundaries() {
         let input: Vec<u8> = (0usize..2 * 8192)
             .map(|index| (index.wrapping_mul(37).wrapping_add(13) & 0xff) as u8)
