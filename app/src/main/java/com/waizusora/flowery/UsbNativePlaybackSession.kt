@@ -289,9 +289,9 @@ internal class UsbNativePlaybackSession private constructor(
     @Volatile private var volumeWriteVerified = false
 
     private fun revalidateUac2SessionBeforeTransfer(): Result<Unit> {
-        if (dataFormat != 6) return Result.success(Unit)
+        if (dataFormat !in 5..6) return Result.success(Unit)
         val metadata = uac2NativeDsdMetadataJson
-            ?: return Result.failure(IllegalStateException("UAC2 Native DSD session is missing schema v2 metadata"))
+            ?: return Result.failure(IllegalStateException("Direct USB DSD session is missing its descriptor-backed transport plan"))
         val current = currentConnectedUsbDevice(usbManager, expectedUsbDevice)
             ?: return Result.failure(IllegalStateException("UAC2 device detached or identity changed before transfer"))
         if (!usbManager.hasPermission(current) ||
@@ -314,18 +314,48 @@ internal class UsbNativePlaybackSession private constructor(
             return Result.failure(IllegalStateException("UAC2 descriptor snapshot changed before transfer; refusing stale metadata"))
         }
         return try {
-            val validation = JSONObject(
-                NativeAudio.nativeValidateUac2NativeDsdMetadata(
-                    metadata, currentDescriptors, current.vendorId, current.productId
+            if (dataFormat == 5) {
+                val planned = JSONObject(metadata)
+                val plan = planned.optJSONObject("plan")
+                    ?: return Result.failure(IllegalStateException("DoP plan metadata is incomplete"))
+                val refreshed = JSONObject(
+                    NativeAudio.nativePlanUsbDop(
+                        currentDescriptors,
+                        current.vendorId,
+                        current.productId,
+                        plan.optInt("dsd_rate", -1),
+                        plan.optInt("channels", -1),
+                        planned.optBoolean("dop_authorized")
+                    )
                 )
-            )
-            if (validation.optBoolean("ok") &&
-                validation.optBoolean("descriptor_validated") &&
-                validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
-            ) Result.success(Unit)
-            else Result.failure(IllegalStateException(
-                validation.optString("error", "UAC2 schema v2 pre-transfer validation failed")
-            ))
+                val refreshedPlan = refreshed.optJSONObject("plan")
+                val matches = refreshed.optBoolean("ok") &&
+                    planned.optBoolean("dop_authorized") &&
+                    refreshedPlan != null &&
+                    listOf(
+                        "interface_number", "alternate_setting", "endpoint_address",
+                        "max_packet_size", "interval", "sample_rate", "dsd_rate",
+                        "channels", "subslot_bytes", "bit_resolution",
+                        "feedback_endpoint_address", "feedback_max_packet_size", "feedback_interval"
+                    ).all { key -> refreshedPlan.optInt(key, Int.MIN_VALUE) == plan.optInt(key, Int.MIN_VALUE) }
+                if (matches) Result.success(Unit)
+                else Result.failure(IllegalStateException(
+                    refreshed.optString("error", "DoP descriptor/VID/PID pre-transfer validation failed")
+                ))
+            } else {
+                val validation = JSONObject(
+                    NativeAudio.nativeValidateUac2NativeDsdMetadata(
+                        metadata, currentDescriptors, current.vendorId, current.productId
+                    )
+                )
+                if (validation.optBoolean("ok") &&
+                    validation.optBoolean("descriptor_validated") &&
+                    validation.optInt("schema_version", -1) == Uac2NativeDsdMetadata.SCHEMA_VERSION
+                ) Result.success(Unit)
+                else Result.failure(IllegalStateException(
+                    validation.optString("error", "UAC2 schema v2 pre-transfer validation failed")
+                ))
+            }
         } catch (error: Throwable) {
             Result.failure(error)
         }
@@ -375,10 +405,10 @@ internal class UsbNativePlaybackSession private constructor(
                     decoderHandle, endpoint, maxPacketSize, interval,
                     sampleRate, channels, validBits, subslotBytes, dataFormat, feedbackEndpoint,
                     feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs,
-                    uac2NativeDsdMetadataJson?.takeIf { dataFormat == 6 },
-                    rawDescriptorSnapshot.takeIf { dataFormat == 6 }?.copyOf(),
-                    if (dataFormat == 6) actualVendorId else 0,
-                    if (dataFormat == 6) actualProductId else 0
+                    uac2NativeDsdMetadataJson?.takeIf { dataFormat in 5..6 },
+                    rawDescriptorSnapshot.takeIf { dataFormat in 5..6 }?.copyOf(),
+                    if (dataFormat in 5..6) actualVendorId else 0,
+                    if (dataFormat in 5..6) actualProductId else 0
                 )
             },
             rollbackClock = { usb.rollbackClockNegotiation() },
