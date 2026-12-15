@@ -18,6 +18,7 @@ pub(super) enum DsdOutputMode {
     /// Convert DSD to signed integer PCM at or below the requested rate.
     Pcm {
         max_output_rate: u32,
+        target_output_rate: u32,
         output_bits: u32,
         dither_seed: u64,
     },
@@ -93,9 +94,9 @@ impl<R: Read> DsdPlaybackPipeline<R> {
                 }
                 (Some(DopEncoder::new(channels)?), None)
             }
-            DsdOutputMode::Pcm { max_output_rate, output_bits, dither_seed } => {
-                (None, Some(DsdPcmConverter::new(
-                    sample_rate, channels, max_output_rate, output_bits, dither_seed,
+            DsdOutputMode::Pcm { max_output_rate, target_output_rate, output_bits, dither_seed } => {
+                (None, Some(DsdPcmConverter::new_with_output_rate(
+                    sample_rate, channels, max_output_rate, target_output_rate, output_bits, dither_seed,
                 )?))
             }
         };
@@ -267,14 +268,16 @@ impl<R: Read> DsdPcmByteProducer<R> {
         let format = format.validate().map_err(str::to_string)?;
         let pipeline = DsdPlaybackPipeline::from_dsd_reader(reader, DsdOutputMode::Pcm {
             max_output_rate: format.sample_rate,
+            target_output_rate: format.sample_rate,
             output_bits: u32::from(format.valid_bits),
             dither_seed,
         })?;
-        let actual_rate = pipeline.pcm_converter.as_ref()
-            .ok_or("DSD PCM converter was not initialized")?.output_rate();
-        if actual_rate != format.sample_rate {
+        let converter = pipeline.pcm_converter.as_ref()
+            .ok_or("DSD PCM converter was not initialized")?;
+        let decimator_rate = converter.decimator_rate();
+        if decimator_rate == 0 || decimator_rate > format.sample_rate {
             return Err(format!(
-                "DSD-to-PCM converter selected {actual_rate} Hz but output route negotiated {} Hz",
+                "DSD decimator selected invalid intermediate rate {decimator_rate} Hz for USB target {} Hz",
                 format.sample_rate
             ));
         }
@@ -635,7 +638,7 @@ mod tests {
             .collect();
         let file = build_dff(b"DSD ", &raw, 2);
         let mut pipeline = DsdPlaybackPipeline::new(file.as_slice(), DsdOutputMode::Pcm {
-            max_output_rate: 96_000, output_bits: 24, dither_seed: 0x1234,
+            max_output_rate: 96_000, target_output_rate: 96_000, output_bits: 24, dither_seed: 0x1234,
         }).unwrap();
         let mut sample_count = 0usize;
         let mut observed_rate = None;
