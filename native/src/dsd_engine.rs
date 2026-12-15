@@ -116,19 +116,20 @@ impl DsdPcmConverter {
     }
 
     /// Flushes the FIR tail at natural EOF. Do not call this on a seek boundary.
-    pub(super) fn finish(&mut self, output: &mut Vec<i32>) {
+    pub(super) fn finish(&mut self, output: &mut Vec<i32>) -> Result<(), String> {
         self.float_scratch.clear();
         self.decimator.finish(&mut self.float_scratch);
         if let Some(resampler) = self.resampler.as_mut() {
-            if let Ok(converted) = resampler.process(&self.float_scratch) {
-                self.quantizer.quantize(&converted, output);
-            }
-            if let Ok(tail) = resampler.finish() {
-                self.quantizer.quantize(&tail, output);
-            }
+            let converted = resampler.process(&self.float_scratch)
+                .map_err(|error| format!("DSD PCM sample-rate conversion failed while flushing decimator: {error}"))?;
+            self.quantizer.quantize(&converted, output);
+            let tail = resampler.finish()
+                .map_err(|error| format!("DSD PCM sample-rate conversion EOF flush failed: {error}"))?;
+            self.quantizer.quantize(&tail, output);
         } else {
             self.quantizer.quantize(&self.float_scratch, output);
         }
+        Ok(())
     }
 
     /// Starts a fresh DSD segment and deterministic dither sequence.
@@ -243,14 +244,14 @@ mod tests {
         let mut whole = DsdPcmConverter::new(2_822_400, 2, 96_000, 24, 0x1234).unwrap();
         let mut whole_output = Vec::new();
         whole.process_interleaved(&input, &mut whole_output).unwrap();
-        whole.finish(&mut whole_output);
+        whole.finish(&mut whole_output).unwrap();
 
         let mut chunked = DsdPcmConverter::new(2_822_400, 2, 96_000, 24, 0x1234).unwrap();
         let mut chunked_output = Vec::new();
         for chunk in input.chunks(2 * 137) {
             chunked.process_interleaved(chunk, &mut chunked_output).unwrap();
         }
-        chunked.finish(&mut chunked_output);
+        chunked.finish(&mut chunked_output).unwrap();
 
         assert_eq!(chunked_output, whole_output);
         assert_eq!(whole_output.len(), 4096);
@@ -263,12 +264,12 @@ mod tests {
 
         let mut first = Vec::new();
         converter.process_interleaved(&input, &mut first).unwrap();
-        converter.finish(&mut first);
+        converter.finish(&mut first).unwrap();
 
         converter.reset().unwrap();
         let mut second = Vec::new();
         converter.process_interleaved(&input, &mut second).unwrap();
-        converter.finish(&mut second);
+        converter.finish(&mut second).unwrap();
 
         assert_eq!(second, first);
     }
