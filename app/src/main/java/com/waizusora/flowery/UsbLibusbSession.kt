@@ -545,7 +545,7 @@ internal class UsbLibusbSession internal constructor(
         if (!control.supportsWrite || !ensureControlInterfaceClaimed(control.controlInterface)) {
             return Result.failure(IllegalStateException("USB DAC does not expose a writable Feature Unit volume control"))
         }
-        data class Changed(val channel: Int, val oldValue: Int)
+        data class Changed(val channel: Int, val oldValue: Int, val targetValue: Int)
         val changed = mutableListOf<Changed>()
         return try {
             var resultSnapshot: UacVolumeSnapshot? = null
@@ -567,10 +567,22 @@ internal class UsbLibusbSession internal constructor(
                     val payload = byteArrayOf(target.toByte(), (target ushr 8).toByte())
                     // Record before the request: a transport exception may occur after
                     // the device accepted the control transfer.
-                    changed += Changed(channel, oldValue)
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_SET_BEGIN unit=${control.unitId} channel=$channel " +
+                            "beforeDb256=$oldValue targetDb256=$target"
+                    )
+                    changed += Changed(channel, oldValue, target)
                     val written = volumeControlTransfer("SET_CUR_ch$channel", 0x21, UAC2_CUR, value, index, payload, 2)
                     val verified = readCurrentVolume(control, channel)
-                    if (written != 2 || verified != target) {
+                    val isVerified = written == 2 && verified == target
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_SET_VERIFY unit=${control.unitId} channel=$channel " +
+                            "targetDb256=$target transferred=$written readbackDb256=${verified ?: "unavailable"} " +
+                            "verified=$isVerified"
+                    )
+                    if (!isVerified) {
                         throw IllegalStateException("Feature Unit volume SET_CUR verification failed for channel $channel")
                     }
                 }
@@ -586,7 +598,12 @@ internal class UsbLibusbSession internal constructor(
                 }
             }
             val snapshot = resultSnapshot ?: readUacVolume(control).getOrThrow()
-            safeUsbLogI("FloweryUsbNative", "USB_VOLUME_SET unit=${control.unitId} channel=${snapshot.channel} requestedFraction=$fraction currentDb256=${snapshot.currentDb256} writable=true")
+            val changes = changed.joinToString(",") { "ch${it.channel}:${it.oldValue}->${it.targetValue}" }.ifEmpty { "unchanged" }
+            safeUsbLogI(
+                "FloweryUsbNative",
+                "USB_VOLUME_SET unit=${control.unitId} channel=${snapshot.channel} requestedFraction=$fraction " +
+                    "currentDb256=${snapshot.currentDb256} changes=$changes writable=true verified=true"
+            )
             Result.success(snapshot)
         } catch (error: Exception) {
             val rollbackErrors = mutableListOf<String>()
@@ -595,9 +612,20 @@ internal class UsbLibusbSession internal constructor(
                     val index = (control.unitId shl 8) or control.controlInterface
                     val value = (UAC_FEATURE_VOLUME_CONTROL shl 8) or change.channel
                     val payload = byteArrayOf(change.oldValue.toByte(), (change.oldValue ushr 8).toByte())
+                    safeUsbLogW(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_ROLLBACK_BEGIN unit=${control.unitId} channel=${change.channel} " +
+                            "fromDb256=${change.targetValue} restoreDb256=${change.oldValue}"
+                    )
                     val written = volumeControlTransfer("ROLLBACK_ch${change.channel}", 0x21, UAC2_CUR, value, index, payload, 2)
                     val verified = readCurrentVolume(control, change.channel)
-                    if (written != 2 || verified != change.oldValue) {
+                    val isVerified = written == 2 && verified == change.oldValue
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_ROLLBACK_VERIFY unit=${control.unitId} channel=${change.channel} " +
+                            "transferred=$written readbackDb256=${verified ?: "unavailable"} verified=$isVerified"
+                    )
+                    if (!isVerified) {
                         rollbackErrors += "channel ${change.channel} restore verification failed"
                     }
                 } catch (rollbackError: Exception) {
