@@ -326,7 +326,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             );
             return -1;
         }
-    } else if data_format != 6 && (!metadata_json.is_null() || !descriptor_snapshot.is_null()
+    } else if data_format != 5 && data_format != 6 && (!metadata_json.is_null() || !descriptor_snapshot.is_null()
         || actual_vendor_id != 0 || actual_product_id != 0)
     {
         let _ = env.throw_new(
@@ -399,13 +399,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         }
+    } else if data_format == 5 {
+        None
     } else {
         if !metadata_json.is_null() || !descriptor_snapshot.is_null()
             || actual_vendor_id != 0 || actual_product_id != 0
         {
             let _ = env.throw_new(
                 "java/lang/IllegalArgumentException",
-                "UAC2 metadata is only accepted for the profile-driven UAC2 Native DSD transport",
+                "Descriptor-backed metadata is only accepted for DoP and profile-driven UAC2 Native DSD transports",
             );
             return -1;
         }
