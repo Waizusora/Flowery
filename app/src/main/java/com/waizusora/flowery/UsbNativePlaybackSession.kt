@@ -31,6 +31,9 @@ internal data class UsbDeviceIdentity(
     val productId: Int
 )
 
+internal fun isAutoDopEligible(dsdRateHz: Int?, dopAuthorized: Boolean): Boolean =
+    dopAuthorized && (dsdRateHz == 2_822_400 || dsdRateHz == 5_644_800)
+
 internal fun isSameUsbDeviceAfterReenumeration(
     expected: UsbDeviceIdentity,
     current: UsbDeviceIdentity
@@ -1001,6 +1004,37 @@ internal class UsbNativePlaybackSession private constructor(
                         }
                         return valid
                     }
+                    fun dopPlan(rate: Int): JSONObject {
+                        val plan = JSONObject(
+                            NativeAudio.nativePlanUsbDop(rawDescriptors, device.vendorId, device.productId, rate, channels, allowDop)
+                        )
+                        if (plan.optBoolean("ok")) {
+                            val outputRate = plan.optInt("output_sample_rate", -1)
+                            val outputChannels = plan.optInt("output_channels", -1)
+                            val outputBits = plan.optInt("output_valid_bits", -1)
+                            val outputSubslot = plan.optInt("output_subslot_bytes", -1)
+                            val transport = plan.optJSONObject("plan")
+                            val exactDoPTuple = rate % 16 == 0 && outputRate == rate / 16 &&
+                                outputChannels == channels && outputBits == 24 && outputSubslot in 3..4 &&
+                                transport != null && transport.optString("data_format") == "pcm" &&
+                                transport.optBoolean("requires_uac2_clock_negotiation") &&
+                                transport.optInt("sample_rate", -1) == outputRate
+                            if (exactDoPTuple) {
+                                plan.put("rate_authority", "uac2_clock_source_get_range_pending")
+                                plan.put("requires_resampling", false)
+                                plan.put("requires_bit_depth_conversion", false)
+                                plan.put("requires_sample_format_conversion", false)
+                                plan.put("bit_perfect_candidate", true)
+                                plan.put("bit_perfect", "candidate")
+                                plan.put("bit_perfect_reason", "DSD payload framed as DoP without PCM conversion")
+                                uac2NativeDsdMetadataJson = plan.toString()
+                            } else {
+                                plan.put("ok", false)
+                                plan.put("error", "Descriptor-backed DoP planner returned an inconsistent DSD/16 PCM24 transport tuple")
+                            }
+                        }
+                        return plan
+                    }
                     when (requestedDsdMode) {
                         DsdUsbTransportMode.Pcm -> pcmPlan()
                         DsdUsbTransportMode.NativeDsd -> {
@@ -1020,46 +1054,7 @@ internal class UsbNativePlaybackSession private constructor(
                         DsdUsbTransportMode.Dop -> {
                             selectedDsdMode = DsdUsbTransportMode.Dop
                             val rate = dsdRate ?: throw IllegalStateException("DSD source rate is unavailable")
-                            val plan = JSONObject(
-                                NativeAudio.nativePlanUsbDop(
-                                    rawDescriptors,
-                                    device.vendorId,
-                                    device.productId,
-                                    rate,
-                                    channels,
-                                    allowDop
-                                )
-                            )
-                            if (plan.optBoolean("ok")) {
-                                val outputRate = plan.optInt("output_sample_rate", -1)
-                                val outputChannels = plan.optInt("output_channels", -1)
-                                val outputBits = plan.optInt("output_valid_bits", -1)
-                                val outputSubslot = plan.optInt("output_subslot_bytes", -1)
-                                val transport = plan.optJSONObject("plan")
-                                val exactDoPTuple = rate % 16 == 0 &&
-                                    outputRate == rate / 16 &&
-                                    outputChannels == channels &&
-                                    outputBits == 24 &&
-                                    outputSubslot in 3..4 &&
-                                    transport != null &&
-                                    transport.optString("data_format") == "pcm" &&
-                                    transport.optBoolean("requires_uac2_clock_negotiation") &&
-                                    transport.optInt("sample_rate", -1) == outputRate
-                                if (exactDoPTuple) {
-                                    plan.put("rate_authority", "uac2_clock_source_get_range_pending")
-                                    plan.put("requires_resampling", false)
-                                    plan.put("requires_bit_depth_conversion", false)
-                                    plan.put("requires_sample_format_conversion", false)
-                                    plan.put("bit_perfect_candidate", true)
-                                    plan.put("bit_perfect", "candidate")
-                                    plan.put("bit_perfect_reason", "DSD payload framed as DoP without PCM conversion")
-                                    uac2NativeDsdMetadataJson = plan.toString()
-                                } else {
-                                    plan.put("ok", false)
-                                    plan.put("error", "Descriptor-backed DoP planner returned an inconsistent DSD/16 PCM24 transport tuple")
-                                }
-                            }
-                            plan
+                            dopPlan(rate)
                         }
                         DsdUsbTransportMode.Auto -> {
                             if (dsdRate != null && dsdRate % 64 == 0) {
@@ -1072,8 +1067,23 @@ internal class UsbNativePlaybackSession private constructor(
                                     selectedDsdMode = DsdUsbTransportMode.NativeDsd
                                     nativePlan
                                 } else {
-                                    selectedDsdMode = DsdUsbTransportMode.Pcm
-                                    pcmPlan()
+                                    val automaticDopPlan = if (isAutoDopEligible(dsdRate, allowDop)) {
+                                        runCatching { dopPlan(dsdRate!!) }.getOrNull()
+                                    } else null
+                                    if (automaticDopPlan?.optBoolean("ok") == true) {
+                                        selectedDsdMode = DsdUsbTransportMode.Dop
+                                        Log.i("FloweryUsbNative", "USB_DSD_AUTO_SELECTION mode=dop originalDsdRateHz=$dsdRate authorized=$allowDop")
+                                        automaticDopPlan
+                                    } else {
+                                        selectedDsdMode = DsdUsbTransportMode.Pcm
+                                        Log.i(
+                                            "FloweryUsbNative",
+                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=\${dsdRate ?: -1} " +
+                                                "dopEligible=\${isAutoDopEligible(dsdRate, allowDop)} " +
+                                                "dopAvailable=\${automaticDopPlan?.optBoolean("ok") == true}"
+                                        )
+                                        pcmPlan()
+                                    }
                                 }
                             } else {
                                 selectedDsdMode = DsdUsbTransportMode.Pcm
