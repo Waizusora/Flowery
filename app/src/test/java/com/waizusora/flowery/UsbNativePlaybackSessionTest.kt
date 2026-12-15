@@ -128,6 +128,9 @@ class UsbNativePlaybackSessionTest {
         assertFalse(isSafeToFallbackToPcm(
             true, 5, IllegalStateException("DoP start failed")
         ))
+        assertFalse(isSafeToFallbackToPcm(
+            true, 5, IllegalStateException("DoP start failed")
+        ))
     }
 
     @Test
