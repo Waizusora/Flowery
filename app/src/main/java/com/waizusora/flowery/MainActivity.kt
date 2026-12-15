@@ -864,6 +864,44 @@ class MainActivity : ComponentActivity() {
     private fun extensionOf(track: AudioTrackItem): String =
         Uri.decode(track.uri.lastPathSegment.orEmpty()).substringAfterLast('.', "")
 
+    private fun isDsdTrack(track: AudioTrackItem): Boolean {
+        val extension = extensionOf(track).lowercase()
+        return extension == "dsf" || extension == "dff" || extension == "dsd"
+    }
+
+    private fun dsdPlaceholderTag(track: AudioTrackItem): AudioTag {
+        val fileName = Uri.decode(track.uri.lastPathSegment.orEmpty()).ifBlank { track.title }
+        return AudioTag(
+            uri = track.uri,
+            fileName = fileName,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            albumArtist = "",
+            genre = "",
+            year = "",
+            track = "",
+            disc = "",
+            comment = "",
+            composer = "",
+            lyrics = "",
+            pictureMime = "",
+            pictureBase64 = "",
+            tagType = "DSD",
+            fileType = "DSD",
+            writable = false,
+            sampleRate = 0,
+            bitDepth = 0,
+            channels = 0,
+            bitrateKbps = 0,
+            durationMs = track.durationMs ?: 0L,
+            replayGainTrackGain = "",
+            replayGainTrackPeak = "",
+            replayGainAlbumGain = "",
+            replayGainAlbumPeak = ""
+        )
+    }
+
     private fun readTag(track: AudioTrackItem): AudioTag {
         val jsonText = contentResolver.openFileDescriptor(track.uri, "r")?.use { descriptor ->
             NativeAudio.nativeReadTagsFromFd(descriptor.fd, extensionOf(track), cacheDir.absolutePath)
@@ -1023,8 +1061,18 @@ class MainActivity : ComponentActivity() {
         metadataIo.execute {
             try {
                 val startedAt = System.nanoTime()
-                val tag = readTag(track)
-                Log.i("FloweryDiagnostics", "TRACK_INSPECTION_READY generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} uri=${track.uri}")
+                val tag = runCatching { readTag(track) }.getOrElse { error ->
+                    if (isDsdTrack(track)) {
+                        Log.i(
+                            "FloweryDiagnostics",
+                            "TRACK_INSPECTION_DSD_PLACEHOLDER generation=$generation uri=${track.uri} reason=${error.message}"
+                        )
+                        dsdPlaceholderTag(track)
+                    } else {
+                        throw error
+                    }
+                }
+                Log.i("FloweryDiagnostics", "TRACK_INSPECTION_READY generation=$generation elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000L} uri=${track.uri} fileType=${tag.fileType} writable=${tag.writable}")
                 runOnUiThread {
                     if (generation != inspectionGeneration) return@runOnUiThread
                     infoTag = tag
@@ -1032,7 +1080,11 @@ class MainActivity : ComponentActivity() {
                         currentTag = tag
                         Log.i("FloweryDiagnostics", "TRACK_METADATA_SHARED_WITH_PLAYBACK uri=${track.uri} writable=${tag.writable}")
                     }
-                    status = "Metadata loaded with Lofty"
+                    status = when {
+                        isDsdTrack(track) && !tag.writable ->
+                            "DSD metadata is limited until the DSD tag reader is fully integrated"
+                        else -> "Metadata loaded with Lofty"
+                    }
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
@@ -1060,6 +1112,11 @@ class MainActivity : ComponentActivity() {
     private fun openTagEditor() {
         val track = selectedTrack ?: run {
             status = "Select a track before editing tags"
+            return
+        }
+        if (isDsdTrack(track)) {
+            status = "DSD tags cannot be edited in Flowery"
+            Log.i("FloweryDiagnostics", "TAG_EDITOR_DSD_UNSUPPORTED uri=${track.uri}")
             return
         }
         val cachedTag = currentTag?.takeIf { it.uri == track.uri }

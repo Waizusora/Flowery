@@ -258,16 +258,29 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             enabled = usbVolumeWritable && plusTarget != null && plusTarget > volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Add, contentDescription = "Increase DAC volume") }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("STEP", color = muted, style = MaterialTheme.typography.labelSmall)
-                        listOf(128 to "0.5", 256 to "1", 512 to "2", 768 to "3").forEach { (step, label) ->
-                            FilterChip(
-                                selected = selectedVolumeStepDb256 == step,
-                                onClick = { selectedVolumeStepDb256 = step },
-                                enabled = usbVolumeWritable,
-                                label = { Text("$label dB") }
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(128 to "0.5 dB", 256 to "1 dB", 512 to "2 dB", 768 to "3 dB").forEach { (step, label) ->
+                                FilterChip(
+                                    selected = selectedVolumeStepDb256 == step,
+                                    onClick = { selectedVolumeStepDb256 = step },
+                                    enabled = usbVolumeWritable,
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                     if (volumeSnapshot != null) {
@@ -478,20 +491,30 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             )
             HorizontalDivider(color = muted.copy(alpha = .25f))
             AudioInfoSection("SOURCE", color, muted) {
-                AudioInfoRow("File format", currentTag?.fileType?.takeIf { it.isNotBlank() } ?: "—", color, muted)
+                AudioInfoRow(
+                    "File format",
+                    currentTag?.fileType?.takeIf { it.isNotBlank() }
+                        ?: when {
+                            !active -> "—"
+                            audioSourceLabel.contains("dsd", ignoreCase = true) -> "DSD (metadata limited)"
+                            else -> "Metadata unavailable"
+                        },
+                    color,
+                    muted
+                )
                 AudioInfoRow("Sample rate", sampleRate, color, muted)
                 AudioInfoRow("Bit depth", bitDepth, color, muted)
                 AudioInfoRow("Channels", channels, color, muted)
                 AudioInfoRow("Bitrate", currentTag?.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" } ?: "—", color, muted)
             }
             AudioInfoSection("DECODER / PCM", color, muted) {
-                AudioInfoRow("Decoder", if (currentTag != null) "Symphonia" else "—", color, muted)
+                AudioInfoRow("Decoder", if (currentTag != null || (active && decodedSampleRateHz > 0)) "Symphonia" else "—", color, muted)
                 AudioInfoRow("Decoded sample rate", decodedSampleRateHz.takeIf { active && it > 0 }?.let { "$it Hz" } ?: "—", color, muted)
                 AudioInfoRow("Decoded PCM format", pcmFormat, color, muted)
                 AudioInfoRow("Resampling", resamplingLabel, color, muted)
                 AudioInfoRow("Bit-depth conversion", bitDepthConversionLabel, color, muted)
                 AudioInfoRow("Sample-format conversion", sampleFormatConversionLabel, color, muted)
-                AudioInfoRow("Flowery DSP", if (currentTag != null) "Off" else "—", color, muted)
+                AudioInfoRow("Flowery DSP", if (currentTag != null || (active && decodedSampleRateHz > 0)) "Off" else "—", color, muted)
             }
             AudioInfoSection("OUTPUT", color, muted) {
                 AudioInfoRow("Backend", route, color, muted)

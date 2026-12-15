@@ -245,7 +245,7 @@ claim beyond the named devices and captured descriptors.
 | 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
 | 6 | DSD Auto / Native / DoP | Deferred (final phase; see DSD section and [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md)) | Not applicable for the captured UAC1 descriptor |
 | 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
-| 8 | AAudio regression (non-USB path) | Pending | Pending |
+| 8 | AAudio regression (non-USB path) | PASS (2026-12-15) | PASS (same host path) |
 
 ### Phase 5 evidence (volume)
 
@@ -269,6 +269,18 @@ the UAC2 plan, completed clock verification, and resumed a clean
 `PLAYBACK_START_SUCCESS` path with locked feedback. This is recorded as a
 functional recovery PASS under the existing transition policy, not as
 gapless position continuity across disconnect.
+
+
+### Phase 8 evidence (AAudio regression)
+
+Without a USB DAC attached, AAudio playback remained stable across PCM rates
+including 44.1 kHz, 48 kHz, 88.2 kHz, and 192 kHz. Pipeline snapshots reported
+`backend=AAudio`, `callbackUnderruns=0`, and `xrunCount=0` during continuous
+play and track changes. DSD sources on AAudio decoded to PCM (for example
+DSD64 → 88.2 kHz signed PCM 24-bit) without selecting a USB Native or DoP
+transport. Android `MediaMetadataRetriever` may still fail on pure DSD
+containers for side metadata; that is recorded as a metadata limitation, not an
+AAudio transport failure.
 
 ### Limits
 
