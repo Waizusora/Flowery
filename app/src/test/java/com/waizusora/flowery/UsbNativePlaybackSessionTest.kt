@@ -68,20 +68,78 @@ class UsbNativePlaybackSessionTest {
         ))
     }
 
+    private fun dopCompatibilityPlan(
+        rate: Int = 352_800,
+        channels: Int = 2,
+        bits: Int = 24,
+        subslot: Int = 3,
+        interfaceNumber: Int = 2,
+        alternate: Int = 2,
+        endpoint: Int = 0x04,
+        transportFormat: String = "pcm"
+    ): JSONObject = JSONObject().apply {
+        put("output_sample_rate", rate)
+        put("output_channels", channels)
+        put("output_valid_bits", bits)
+        put("output_subslot_bytes", subslot)
+        put("output_data_format", "dop")
+        put("plan", transportPlan(
+            rate, channels, bits, subslot, transportFormat,
+            interfaceNumber, alternate, endpoint
+        ))
+    }
+
     @Test
-    fun validatesDopCarrierAgainstPcmTransportRepresentation() {
+    fun validatesNestedDopCarrierTupleAgainstPcmTransportRepresentation() {
         assertTrue(usbTransportPlanMatchesCompatibility(
-            compatibilityPlan(bits = 24, subslot = 3, format = "dop"),
-            transportPlan(bits = 24, subslot = 3, format = "pcm"),
+            dopCompatibilityPlan(),
+            transportPlan(rate = 352_800, interfaceNumber = 2, alternate = 2, endpoint = 0x04),
             "pcm"
         ))
         assertFalse(usbTransportPlanMatchesCompatibility(
-            compatibilityPlan(bits = 16, subslot = 2, format = "dop"),
-            transportPlan(bits = 16, subslot = 2, format = "pcm"),
+            dopCompatibilityPlan(bits = 16, subslot = 2),
+            transportPlan(rate = 352_800, bits = 16, subslot = 2, interfaceNumber = 2, alternate = 2, endpoint = 0x04),
             "pcm"
         ))
         assertFalse(usbTransportPlanMatchesCompatibility(
             compatibilityPlan(format = "pcm"), transportPlan(), "ieee_float"
+        ))
+    }
+
+    @Test
+    fun rejectsDoPNestedTupleWhenInterfaceAlternateOrEndpointDiffers() {
+        val expected = dopCompatibilityPlan()
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 352_800, interfaceNumber = 3, alternate = 2, endpoint = 0x04), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 352_800, interfaceNumber = 2, alternate = 3, endpoint = 0x04), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 352_800, interfaceNumber = 2, alternate = 2, endpoint = 0x05), "pcm"
+        ))
+    }
+
+    @Test
+    fun rejectsDoPNestedTupleWithMismatchedRateOrCarrierGeometry() {
+        val expected = dopCompatibilityPlan()
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 192_000, interfaceNumber = 2, alternate = 2, endpoint = 0x04), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 352_800, channels = 1, interfaceNumber = 2, alternate = 2, endpoint = 0x04), "pcm"
+        ))
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            expected, transportPlan(rate = 352_800, bits = 16, subslot = 2, interfaceNumber = 2, alternate = 2, endpoint = 0x04), "pcm"
+        ))
+    }
+
+    @Test
+    fun rejectsDoPCompatibilityWhenNestedTransportIsNotPcm() {
+        assertFalse(usbTransportPlanMatchesCompatibility(
+            dopCompatibilityPlan(transportFormat = "ieee_float"),
+            transportPlan(rate = 352_800, format = "pcm", interfaceNumber = 2, alternate = 2, endpoint = 0x04),
+            "pcm"
         ))
     }
 
