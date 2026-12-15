@@ -153,6 +153,37 @@ Host tests cover diagnostic formatting and distinguish a range ending at
 352800 Hz from one extending through 384000 Hz. Hardware capability still
 requires a fresh physical-device GET_RANGE capture and must not be inferred
 from host tests alone.
+## DSD-to-PCM rate selection
+
+For DSD USB PCM fallback, Flowery treats the descriptor/clock-selected DAC
+sample rate as the final transport rate, not as a mandatory decimator rate.
+
+- UAC1 discrete rates and continuous ranges are read from the AudioStreaming
+  format descriptors. DSD planning prefers 44.1 kHz when the selected
+  alternate supports it; if 44.1 kHz is unavailable, the descriptor planner
+  may select another supported rate such as 48 kHz.
+- UAC2/UAC3 AudioStreaming descriptors do not carry the PCM sample-rate list.
+  Flowery probes the active Clock Source GET_RANGE ranges, including selector
+  and multiplier topology, then rebuilds the transport plan at the nearest
+  confirmed output rate. With a 44.1 kHz preference, a supported 44.1 kHz rate
+  wins over 48 kHz; a 48 kHz-only clock path is replanned at 48 kHz.
+- The DSD decimator is constrained by the selected USB target rate. For
+  DSD64/128/256, the decimator can produce 44.1 kHz directly. When the DAC
+  target is 48 kHz, Flowery performs 44.1 -> 48 kHz PCM conversion using the
+  shared stateful 64-tap windowed-sinc resampler.
+- The decimator output rate, final USB rate, and optional resampler input/output
+  rates are recorded in the compatibility plan and
+  `USB_DSD_PCM_PLAN` diagnostics.
+- Channel count, integer PCM bit depth, subslot geometry, alternate identity,
+  endpoint packet capacity, and clock confirmation remain strict gates. A
+  resampler does not authorize a descriptor or endpoint mismatch.
+
+Regression coverage includes DSD64/128/256 decimation with a 48 kHz target,
+chunk-boundary invariance, EOF filter flushing, and UAC1 planner preference
+for 44.1 kHz with a 48 kHz-only fallback. UAC2 clock probing separately tests
+discrete GET_RANGE selection and multiplier mapping. Host tests do not replace
+physical UAC1/UAC2 DAC validation.
+
 ## USB and Android output integration
 
 The DSD source path is now recognized by the native stream decoder for DSF and
@@ -160,10 +191,13 @@ DFF inputs. It keeps a positional file reader so seeks and route reconfiguration
 do not disturb the caller's Android document descriptor offset.
 
 - [x] DSD-to-PCM byte producer is connected to the existing bounded USB PCM
-      producer queue. It uses the negotiated sample rate, channel count, valid
-      bit depth, and subslot width. A native decimator-rate query rejects USB
-      alternates whose rate cannot be produced exactly; no hidden PCM resampling
-      is inserted into this DSD path.
+      producer queue. It validates the negotiated sample rate, channel count,
+      valid bit depth, and subslot width. The DSD decimator chooses the highest
+      supported integer-decimation rate not exceeding the USB target. If that
+      intermediate rate differs from the negotiated DAC rate, a stateful
+      64-tap windowed-sinc PCM sample-rate converter runs before final
+      quantization and USB packing. FIR and resampler state persist across
+      producer chunks, and both filter tails are flushed at natural EOF.
 - [x] The AAudio stream-pump path consumes the same DSD-to-PCM byte producer.
       AAudio is fed ordinary integer PCM, never raw DSD or DoP.
 - [x] Seek rebuilds the DSD reader and decimator from the file start, then
@@ -234,10 +268,11 @@ production UAC2 profile registry is empty, current Auto selection cannot
 activate UAC2 Native DSD. If a Native DSD descriptor/profile plan is valid but
 recoverable Clock Source negotiation or producer startup fails, Auto mode
 closes that session, restores the source position, and retries through the USB
-PCM producer. A fatal clock rollback failure blocks fallback. DSD-to-PCM USB
-fallback is accepted only when the decimator can generate the negotiated output
-rate exactly; otherwise the route fails closed rather than adding an unverified
-resampling stage.
+PCM producer. A fatal clock rollback failure blocks fallback. DSD-to-PCM USB fallback requires a valid decimator rate no higher
+than the negotiated output rate. When the rates differ, the stateful
+windowed-sinc PCM stage converts the decimator output to the exact USB rate
+before packing; unsupported channel/precision/descriptor/endpoint tuples
+still fail closed.
 
 ## Current implementation status
 
