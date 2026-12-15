@@ -22,7 +22,6 @@ class UsbLibusbSessionVolumeTest {
         ): Int {
             // UAC2 RANGE is bRequest 0x02 (not UAC1 GET_MIN 0x82).
             if (requestType == 0xA1 && request == 0x02) {
-                operations += "GET_RANGE"
                 rangeRequestLengths += length
                 return -1
             }
@@ -66,6 +65,7 @@ class UsbLibusbSessionVolumeTest {
             timeoutMs: Int
         ): Int {
             if (requestType == 0xA1 && request == 0x02) {
+                operations += "GET_RANGE"
                 rangeRequestLengths += length
                 if (length < 8) return -1
                 buffer[0] = 1
