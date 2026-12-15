@@ -1078,9 +1078,9 @@ internal class UsbNativePlaybackSession private constructor(
                                         selectedDsdMode = DsdUsbTransportMode.Pcm
                                         Log.i(
                                             "FloweryUsbNative",
-                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=\${dsdRate ?: -1} " +
-                                                "dopEligible=\${isAutoDopEligible(dsdRate, allowDop)} " +
-                                                "dopAvailable=\${automaticDopPlan?.optBoolean("ok") == true}"
+                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=${dsdRate ?: -1} " +
+                                                "dopEligible=${isAutoDopEligible(dsdRate, allowDop)} " +
+                                                "dopAvailable=${automaticDopPlan?.optBoolean("ok") == true}"
                                         )
                                         pcmPlan()
                                     }
