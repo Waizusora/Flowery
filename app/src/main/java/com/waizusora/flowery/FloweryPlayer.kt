@@ -286,7 +286,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     } else {
                         initialUsbStart.getOrThrow()
                     }
-                    if (applySafeStartupVolume && directUsb.hasHardwareVolumeControl()) {
+                    if (applySafeStartupVolume && directUsb.isHardwareVolumeAvailable() && directUsb.hasHardwareVolumeControl()) {
                         safeUsbVolumeInitialized = true
                     }
                     pendingSeekMs.getAndSet(-1L).takeIf { it >= 0L }?.let { queued ->
