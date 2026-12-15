@@ -964,29 +964,42 @@ internal class UsbNativePlaybackSession private constructor(
                         DsdUsbTransportMode.Dop -> {
                             selectedDsdMode = DsdUsbTransportMode.Dop
                             val rate = dsdRate ?: throw IllegalStateException("DSD source rate is unavailable")
-                            if (rate % 16 != 0) throw IllegalArgumentException("DSD rate cannot form an integral DoP carrier clock")
-                            val carrierRate = rate / 16
-                            val plan = pcmPlan(carrierRate, 24, 1, validateDsdPcm = false)
+                            val plan = JSONObject(
+                                NativeAudio.nativePlanUsbDop(
+                                    rawDescriptors,
+                                    device.vendorId,
+                                    device.productId,
+                                    rate,
+                                    channels,
+                                    allowDop
+                                )
+                            )
                             if (plan.optBoolean("ok")) {
-                                val exactCarrier = plan.optInt("output_sample_rate", -1) == carrierRate
-                                val exactDepth = plan.optInt("output_valid_bits", -1) == 24
-                                val exactSubslot = plan.optInt("output_subslot_bytes", -1) in 3..4
-                                val exactPcm = plan.optString("output_data_format") == "pcm"
-                                val exactChannels = plan.optInt("output_channels", -1) == channels
-                                val noChannelMapping = !plan.optBoolean("requires_channel_mapping")
-                                val noConversion = !plan.optBoolean("requires_resampling") &&
-                                    !plan.optBoolean("requires_bit_depth_conversion") &&
-                                    !plan.optBoolean("requires_sample_format_conversion")
-                                val syncType = plan.optInt("synchronization_type", -1)
-                                val feedbackEndpoint = plan.optInt("feedback_endpoint_address", 0)
-                                val supportedFeedback = !plan.optBoolean("uses_implicit_feedback") &&
-                                    !(syncType == 1 && feedbackEndpoint == 0)
-                                if (exactCarrier && exactDepth && exactSubslot && exactPcm &&
-                                    exactChannels && noChannelMapping && noConversion && supportedFeedback) {
-                                    plan.put("output_data_format", "dop")
+                                val outputRate = plan.optInt("output_sample_rate", -1)
+                                val outputChannels = plan.optInt("output_channels", -1)
+                                val outputBits = plan.optInt("output_valid_bits", -1)
+                                val outputSubslot = plan.optInt("output_subslot_bytes", -1)
+                                val transport = plan.optJSONObject("plan")
+                                val exactDoPTuple = rate % 16 == 0 &&
+                                    outputRate == rate / 16 &&
+                                    outputChannels == channels &&
+                                    outputBits == 24 &&
+                                    outputSubslot in 3..4 &&
+                                    transport?.optString("data_format") == "pcm" &&
+                                    transport.optBoolean("requires_uac2_clock_negotiation") &&
+                                    transport.optInt("sample_rate", -1) == outputRate
+                                if (exactDoPTuple) {
+                                    plan.put("rate_authority", "uac2_clock_source_get_range_pending")
+                                    plan.put("requires_resampling", false)
+                                    plan.put("requires_bit_depth_conversion", false)
+                                    plan.put("requires_sample_format_conversion", false)
+                                    plan.put("bit_perfect_candidate", true)
+                                    plan.put("bit_perfect", "candidate")
+                                    plan.put("bit_perfect_reason", "DSD payload framed as DoP without PCM conversion")
+                                    uac2NativeDsdMetadataJson = plan.toString()
                                 } else {
                                     plan.put("ok", false)
-                                    plan.put("error", "DoP requires an exact 24-bit PCM alternate at DSD/16, no conversion, and supported feedback")
+                                    plan.put("error", "Descriptor-backed DoP planner returned an inconsistent DSD/16 PCM24 transport tuple")
                                 }
                             }
                             plan
@@ -1137,7 +1150,9 @@ internal class UsbNativePlaybackSession private constructor(
                         "bitDepthConversion=${compatibilityJson.optBoolean("requires_bit_depth_conversion")} " +
                         "bitPerfect=${compatibilityJson.optString("bit_perfect")}"
                 )
-                val planJson = if (selectedDsdMode == DsdUsbTransportMode.NativeDsd) {
+                val planJson = if (selectedDsdMode == DsdUsbTransportMode.NativeDsd ||
+                    selectedDsdMode == DsdUsbTransportMode.Dop
+                ) {
                     compatibilityJson
                 } else try {
                     JSONObject(
