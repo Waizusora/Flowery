@@ -1324,7 +1324,8 @@ internal class UsbNativePlaybackSession private constructor(
                         }
                 })
                 val uac2MetadataPlan = plan.optJSONObject("uac2_native_dsd_metadata")
-                val invalidUac2MetadataClockPath = uac2NativeDsdMetadataJson != null &&
+                val invalidUac2MetadataClockPath = selectedDsdMode == DsdUsbTransportMode.NativeDsd &&
+                    uac2NativeDsdMetadataJson != null &&
                     (uac2MetadataPlan == null ||
                         !uac2MetadataMatchesClockNegotiationPath(uac2MetadataPlan, clockPaths))
                 val invalidUac2ClockPlan = isUac2 && (
