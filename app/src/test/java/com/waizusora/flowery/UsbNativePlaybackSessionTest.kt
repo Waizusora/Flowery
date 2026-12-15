@@ -8,6 +8,25 @@ import org.junit.Test
 
 class UsbNativePlaybackSessionTest {
     @Test
+    fun automaticDoPEligibilityDoesNotChangeManualDoPOrPcmTupleContracts() {
+        assertTrue(isAutoDopEligible(2_822_400, true))
+        assertTrue(usbTransportPlanMatchesCompatibility(
+            dopCompatibilityPlan(),
+            transportPlan(
+                rate = 352_800, channels = 2, bits = 24, subslot = 3, format = "pcm",
+                interfaceNumber = 2, alternate = 2, endpoint = 0x04
+            ),
+            "pcm"
+        ))
+        assertTrue(usbTransportPlanMatchesCompatibility(
+            compatibilityPlan(rate = 88_200, format = "pcm"),
+            transportPlan(rate = 88_200, format = "pcm"),
+            "pcm"
+        ))
+        assertFalse(isAutoDopEligible(11_289_600, true))
+    }
+
+    @Test
     fun automaticDoPRequiresExplicitAuthorizationAndOnlySupportsDsd64And128() {
         assertTrue(isAutoDopEligible(2_822_400, true))
         assertTrue(isAutoDopEligible(5_644_800, true))
