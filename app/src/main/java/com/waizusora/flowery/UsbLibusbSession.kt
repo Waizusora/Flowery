@@ -237,6 +237,33 @@ internal fun parseUac2ClockFrequencyRanges(
     return ranges
 }
 
+/**
+ * Formats observational GET_RANGE diagnostics only. Capability decisions remain
+ * in the existing parser and clock-rate selector/negotiator.
+ */
+internal fun formatUac2ClockGetRangeDiagnostic(
+    ranges: List<Uac2ClockFrequencyRange>?,
+    rawPayload: ByteArray,
+    transferredLength: Int,
+    multipliers: List<Uac2ClockMultiplierRatio>
+): String {
+    val rangeSummary = ranges?.joinToString(";") {
+        "${it.minimumHz}-${it.maximumHz}/${it.resolutionHz}"
+    } ?: "invalid"
+    fun supportsOutput(rateHz: Int): Boolean =
+        ranges?.let { selectNearestUac2ClockOutputRate(it, rateHz, multipliers) == rateHz } == true
+    val raw = if (transferredLength in 1..rawPayload.size) {
+        rawPayload.take(transferredLength)
+            .joinToString("") { "%02X".format(it.toInt() and 0xff) }
+    } else {
+        ""
+    }
+    val ratioSummary = if (multipliers.isEmpty()) "1/1" else
+        multipliers.joinToString(";") { "${it.numerator}/${it.denominator}" }
+    return "ranges=$rangeSummary supportsOutput352800=${supportsOutput(352_800)} " +
+        "supportsOutput384000=${supportsOutput(384_000)} multipliers=$ratioSummary raw=$raw"
+}
+
 internal data class Uac2ClockMultiplierRatio(
     val numerator: Long,
     val denominator: Long
@@ -750,6 +777,12 @@ internal class UsbLibusbSession internal constructor(
                     0xA1, 0x02, 0x0100, sourceIndex, rangeBuffer, rangeBuffer.size, 1_000
                 )
                 val ranges = parseUac2ClockFrequencyRanges(rangeBuffer, transferred)
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC2_CLOCK_PROBE_GET_RANGE entity=${path.sourceEntityId} " +
+                        "requestedOutputHz=$requestedOutputRateHz transferred=$transferred " +
+                        formatUac2ClockGetRangeDiagnostic(ranges, rangeBuffer, transferred, ratios)
+                )
                 if (ranges == null) {
                     failures += "Clock Source GET_RANGE returned an invalid response"
                     continue
