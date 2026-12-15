@@ -81,8 +81,12 @@ The planned resolver order is:
 2. If Native DSD is unavailable or a recoverable runtime clock/startup failure
    occurs, convert DSD to PCM and use the negotiated USB PCM output. A fatal
    clock rollback failure blocks fallback.
-3. DoP 1.1 is available only after the user explicitly selects DoP in Settings
-   > Audio > DSD USB Output. It requires an exact DSD/16 PCM Type I alternate.
+3. DoP 1.1 is considered after Native DSD fails in Auto mode, but only when
+   the user has explicitly authorized DoP in Settings > Audio > DSD USB Output
+   and the original source rate is exactly DSD64 or DSD128. The descriptor-backed
+   planner must return an exact DSD/16 PCM Type I UAC2 alternate with valid
+   PCM24 geometry and clock negotiation metadata. Unsupported rates (including
+   DSD256), unauthorized DoP, and rejected descriptors continue to PCM.
 4. AAudio receives only Flowery-converted PCM; Android's normal PCM mixer is
    never treated as a DSD or DoP transport.
 
@@ -176,9 +180,10 @@ do not disturb the caller's Android document descriptor offset.
       implicit-feedback alternates are rejected. The session performs Clock
       Source GET_RANGE/SET_CUR/GET_CUR negotiation at DSD/64 before start.
 - [x] DoP uses a PCM Type I alternate at exactly DSD/16, with 24 valid bits and
-      3- or 4-byte subslots, supported feedback, and no conversion. The user can
-      explicitly select it in Settings > Audio > DSD USB Output; it is never
-      selected by Auto mode.
+      3- or 4-byte subslots, supported feedback, and no conversion. Explicit DoP
+      selection remains available. Auto may select DoP only after Native DSD is
+      unavailable, DoP is explicitly authorized, and the source is DSD64/DSD128;
+      otherwise Auto preserves the PCM fallback (including DSD256).
 - [x] Add a deny-by-default UAC2 Native DSD profile resolver keyed by VID/PID,
       interface, and alternate setting. It validates the exact RAW_DATA descriptor
       tuple, channel/subslot/bit geometry, packing metadata, endpoint, and negotiated
@@ -272,3 +277,17 @@ resampling stage.
       does not populate the production profile registry.
 - [ ] Run physical DAC verification for Native DSD and DoP, including a real
       device-specific UAC2 profile before enabling any UAC2 Native DSD device.
+
+
+## Automatic DoP selection regression contract
+
+Auto first evaluates the existing Native DSD path. If that candidate is not
+usable, it may evaluate DoP only for original DSD64 (2.8224 MHz) or DSD128
+(5.6448 MHz) sources and only when the explicit DoP authorization flag is set.
+The same descriptor-backed DoP planner and exact DSD/16 PCM24 tuple validation
+are shared with manual DoP selection, preventing the two modes from drifting.
+A rejected or unavailable Auto DoP candidate falls back to the existing exact
+DSD-to-PCM decimator path. DSD256 and other unsupported rates are not sent to
+the DoP planner. Manual DoP remains fail-closed and never silently falls back
+to PCM. Unit tests cover the rate/authorization eligibility matrix; physical
+DoP qualification remains a separate hardware test.
