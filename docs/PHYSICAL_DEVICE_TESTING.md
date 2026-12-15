@@ -2,7 +2,7 @@
 
 ## Tested
 
-Physical-device results updated through 2026-12-15.
+Physical-device results updated through 2026-12-15 (phase checklist 1–7 closed for the tested DACs).
 
 ### Speaker
 
@@ -219,6 +219,66 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 - SSA sidecar parsing and display: PASS
 
 ASS and SSA results were confirmed by the tester from the uploaded Flowery diagnostics log. This confirms that the files were discovered and parsed into lyric lines; it is not a claim that every ASS/SSA feature or styling directive is rendered.
+
+
+## USB Direct phase checklist (2026-12-14 – 2026-12-15)
+
+Structured functional phases exercised on two physical DACs. These results
+complement the narrative USB Direct sections above; they do not expand the
+claim beyond the named devices and captured descriptors.
+
+### Devices under test
+
+| Role | Identity | Protocol |
+|------|----------|----------|
+| UAC2 DAC | JadeAudio JA11 (`VID:PID 0x2972:0x0102`) | UAC2, High-Speed |
+| UAC1 DAC | AB17X USB Audio (`VID:PID 0x001f:0x0b23`) | UAC1, Full-Speed |
+
+### Phase results
+
+| Phase | Scope | UAC2 (JA11) | UAC1 (AB17X) |
+|-------|--------|-------------|--------------|
+| 1 | Descriptor probe, alternate selection, transport plan | PASS | PASS |
+| 2 | Exact-match PCM / bit-perfect candidate when the DAC advertises the rate and depth | PASS (44.1 / 48 / 96 / 192 kHz within advertised capability) | PASS (44.1 / 48 kHz) |
+| 3 | Adaptive conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
+| 4 | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
+| 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
+| 6 | DSD Auto / Native / DoP | Deferred (final phase; see DSD section and [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md)) | Not applicable for the captured UAC1 descriptor |
+| 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
+| 8 | AAudio regression (non-USB path) | Pending | Pending |
+
+### Phase 5 evidence (volume)
+
+On both DACs, slider commits produced `USB_VOLUME_CONTROL_TRANSFER` `SET_CUR`
+operations on each writable channel, followed by `USB_VOLUME_SET_VERIFIED` and
+`USB_VOLUME_COMMAND_COMPLETE … verified=true`. Startup applied a safe Feature
+Unit level before the isochronous stream (`USB_VOLUME_SAFE_STARTUP_COMPLETE`).
+Audible level tracking was confirmed by the tester while the USB stream
+remained free of transfer and packet errors in the captured windows.
+
+### Phase 7 evidence (recovery)
+
+Unplug and route-change handling follows the current output-transition policy:
+
+- Playback pauses when the active output changes.
+- Resume requires an explicit user action.
+- Playback restarts from the beginning of the track (0:00).
+
+After the JadeAudio JA11 was reattached, Flowery re-opened the device, rebuilt
+the UAC2 plan, completed clock verification, and resumed a clean
+`PLAYBACK_START_SUCCESS` path with locked feedback. This is recorded as a
+functional recovery PASS under the existing transition policy, not as
+gapless position continuity across disconnect.
+
+### Limits
+
+- Results apply only to the two DACs and host phone used in these sessions.
+- Phase 3 rate conversion is proven on the UAC1 AB17X path; the JA11 path is
+  primarily exact-match within a 192 kHz ceiling.
+- Phase 6 (DSD) remains open pending a dedicated DSD physical pass.
+- Phase 8 (AAudio regression) is the next software-path check before DSD.
+- No electrical loopback, THD, or bus-analyzer capture is claimed.
+
 
 ## Test notes
 
