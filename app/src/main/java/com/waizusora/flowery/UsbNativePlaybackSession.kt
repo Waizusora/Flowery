@@ -37,6 +37,9 @@ internal fun isAutoDopEligible(dsdRateHz: Int?, dopAuthorized: Boolean): Boolean
 internal fun isHardwareVolumeAvailableForTransport(dataFormat: Int): Boolean =
     dataFormat !in 4..6
 
+internal fun allowsFeatureUnitVolumeTransfers(dataFormat: Int): Boolean =
+    isHardwareVolumeAvailableForTransport(dataFormat)
+
 internal fun isSameUsbDeviceAfterReenumeration(
     expected: UsbDeviceIdentity,
     current: UsbDeviceIdentity
@@ -518,7 +521,7 @@ internal class UsbNativePlaybackSession private constructor(
 
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
-        if (dataFormat in 4..6) {
+        if (!allowsFeatureUnitVolumeTransfers(dataFormat)) {
             return Result.failure(IllegalStateException("Hardware volume control is disabled for bit-preserving DSD transport"))
         }
         val control = uacVolumeControl
@@ -529,7 +532,7 @@ internal class UsbNativePlaybackSession private constructor(
     @Synchronized
     fun setVolumeFraction(fraction: Float): Result<UacVolumeSnapshot> {
         volumeWriteVerified = false
-        if (dataFormat in 4..6) {
+        if (!allowsFeatureUnitVolumeTransfers(dataFormat)) {
             return Result.failure(IllegalStateException("Volume changes are disabled for bit-preserving DSD transport"))
         }
         val control = uacVolumeControl
