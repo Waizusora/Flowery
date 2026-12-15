@@ -6,6 +6,7 @@
 
 use dsd_pcm::dop::DopPacker;
 use dsd_pcm::{BitOrder, Decimator, Quantizer};
+use crate::high_quality_resampler::SincResampler;
 
 /// Stateful DSD-to-PCM conversion for one playback stream.
 ///
@@ -15,6 +16,9 @@ pub(super) struct DsdPcmConverter {
     dsd_rate: u32,
     channels: usize,
     max_output_rate: u32,
+    target_output_rate: u32,
+    decimator_output_rate: u32,
+    resampler: Option<SincResampler>,
     output_bits: u32,
     dither_seed: u64,
     decimator: Decimator,
@@ -30,25 +34,43 @@ impl DsdPcmConverter {
         output_bits: u32,
         dither_seed: u64,
     ) -> Result<Self, String> {
+        Self::new_with_output_rate(
+            dsd_rate, channels, max_output_rate, max_output_rate, output_bits, dither_seed,
+        )
+    }
+
+    pub(super) fn new_with_output_rate(
+        dsd_rate: u32,
+        channels: usize,
+        max_decimator_rate: u32,
+        target_output_rate: u32,
+        output_bits: u32,
+        dither_seed: u64,
+    ) -> Result<Self, String> {
+        if target_output_rate == 0 {
+            return Err("DSD PCM target output rate must be non-zero".into());
+        }
         let decimator = Decimator::with_max_output_rate(
-            dsd_rate,
-            channels,
-            max_output_rate,
+            dsd_rate, channels, max_decimator_rate,
         )
         .map_err(|error| format!("Unable to initialize DSD decimator: {error:?}"))?
         .with_bit_order(BitOrder::MsbFirst);
+        let decimator_output_rate = decimator.output_rate();
+        let resampler = if decimator_output_rate == target_output_rate {
+            None
+        } else {
+            Some(SincResampler::new(decimator_output_rate, target_output_rate, channels)
+                .map_err(|error| format!("Unable to initialize DSD PCM sample-rate converter: {error}"))?)
+        };
         let quantizer = Quantizer::new(output_bits)
             .map_err(|error| format!("Unsupported DSD PCM output depth: {error:?}"))?
             .with_seed(dither_seed);
 
         Ok(Self {
-            dsd_rate,
-            channels,
-            max_output_rate,
-            output_bits,
-            dither_seed,
-            decimator,
-            quantizer,
+            dsd_rate, channels,
+            max_output_rate: max_decimator_rate,
+            target_output_rate, decimator_output_rate, resampler,
+            output_bits, dither_seed, decimator, quantizer,
             float_scratch: Vec::new(),
         })
     }
@@ -58,7 +80,11 @@ impl DsdPcmConverter {
     }
 
     pub(super) fn output_rate(&self) -> u32 {
-        self.decimator.output_rate()
+        self.target_output_rate
+    }
+
+    pub(super) fn decimator_rate(&self) -> u32 {
+        self.decimator_output_rate
     }
 
     pub(super) fn output_bits(&self) -> u32 {
@@ -79,7 +105,13 @@ impl DsdPcmConverter {
         self.decimator
             .process_interleaved(input, &mut self.float_scratch)
             .map_err(|error| format!("DSD-to-PCM conversion failed: {error:?}"))?;
-        self.quantizer.quantize(&self.float_scratch, output);
+        if let Some(resampler) = self.resampler.as_mut() {
+            let converted = resampler.process(&self.float_scratch)
+                .map_err(|error| format!("DSD PCM sample-rate conversion failed: {error}"))?;
+            self.quantizer.quantize(&converted, output);
+        } else {
+            self.quantizer.quantize(&self.float_scratch, output);
+        }
         Ok(())
     }
 
@@ -87,18 +119,32 @@ impl DsdPcmConverter {
     pub(super) fn finish(&mut self, output: &mut Vec<i32>) {
         self.float_scratch.clear();
         self.decimator.finish(&mut self.float_scratch);
-        self.quantizer.quantize(&self.float_scratch, output);
+        if let Some(resampler) = self.resampler.as_mut() {
+            if let Ok(converted) = resampler.process(&self.float_scratch) {
+                self.quantizer.quantize(&converted, output);
+            }
+            if let Ok(tail) = resampler.finish() {
+                self.quantizer.quantize(&tail, output);
+            }
+        } else {
+            self.quantizer.quantize(&self.float_scratch, output);
+        }
     }
 
     /// Starts a fresh DSD segment and deterministic dither sequence.
     pub(super) fn reset(&mut self) -> Result<(), String> {
         self.decimator = Decimator::with_max_output_rate(
-            self.dsd_rate,
-            self.channels,
-            self.max_output_rate,
+            self.dsd_rate, self.channels, self.max_output_rate,
         )
         .map_err(|error| format!("Unable to reset DSD decimator: {error:?}"))?
         .with_bit_order(BitOrder::MsbFirst);
+        self.decimator_output_rate = self.decimator.output_rate();
+        self.resampler = if self.decimator_output_rate == self.target_output_rate {
+            None
+        } else {
+            Some(SincResampler::new(self.decimator_output_rate, self.target_output_rate, self.channels)
+                .map_err(|error| format!("Unable to reset DSD PCM sample-rate converter: {error}"))?)
+        };
         self.quantizer = Quantizer::new(self.output_bits)
             .map_err(|error| format!("Unable to reset DSD quantizer: {error:?}"))?
             .with_seed(self.dither_seed);
