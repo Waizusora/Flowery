@@ -514,6 +514,8 @@ internal class UsbNativePlaybackSession private constructor(
     /** True only when at least one Feature Unit channel advertises host-writable volume. */
     fun hasWritableHardwareVolumeControl(): Boolean = uacVolumeControl?.supportsWrite == true
 
+    fun isHardwareVolumeAvailable(): Boolean = isHardwareVolumeAvailableForTransport(dataFormat)
+
     @Synchronized
     fun volumeSnapshot(): Result<UacVolumeSnapshot> {
         if (dataFormat in 4..6) {
