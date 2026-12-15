@@ -34,8 +34,13 @@ impl DsdPcmConverter {
         output_bits: u32,
         dither_seed: u64,
     ) -> Result<Self, String> {
+        let target_output_rate = Decimator::with_max_output_rate(
+            dsd_rate, channels, max_output_rate,
+        )
+        .map_err(|error| format!("Unable to inspect DSD decimator output rate: {error:?}"))?
+        .output_rate();
         Self::new_with_output_rate(
-            dsd_rate, channels, max_output_rate, max_output_rate, output_bits, dither_seed,
+            dsd_rate, channels, max_output_rate, target_output_rate, output_bits, dither_seed,
         )
     }
 
