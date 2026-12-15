@@ -283,7 +283,9 @@ resampling stage.
 
 Auto first evaluates the existing Native DSD path. If that candidate is not
 usable, it may evaluate DoP only for original DSD64 (2.8224 MHz) or DSD128
-(5.6448 MHz) sources and only when the explicit DoP authorization flag is set.
+(5.6448 MHz) sources and only when the separately persisted **Allow DoP in Auto**
+setting is enabled. The setting defaults to disabled. The Auto/DoP/PCM mode
+selection does not implicitly grant this authorization.
 The same descriptor-backed DoP planner and exact DSD/16 PCM24 tuple validation
 are shared with manual DoP selection, preventing the two modes from drifting.
 A rejected or unavailable Auto DoP candidate falls back to the existing exact
