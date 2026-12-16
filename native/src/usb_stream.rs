@@ -477,7 +477,7 @@ fn start_pcm_producer(
             }
             let transport = match config.data_format { 4 => "native-uac3", 6 => "native-uac2-profile", _ => "dop" };
             log_usb_diagnostic(&format!(
-                "USB_DSD_DIRECT_PIPELINE mode={transport} sourceRate={source_rate} transportRate={} channels={} bits={} subslot={}",
+                "USB_DSD_DIRECT_PIPELINE mode={transport} preparedRateHz={source_rate} transportRateHz={} channels={} bits={} subslot={}",
                 config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
             ));
             let frame_bytes = usize::from(config.channels)
@@ -563,7 +563,7 @@ fn start_pcm_producer(
             guard.configure_dsd_pcm_output(output_format, dither_seed)?;
         }
         log_usb_diagnostic(&format!(
-            "USB_DSD_PCM_PIPELINE dsdRate={source_rate} outputRate={} channels={} bits={} subslot={}",
+            "USB_DSD_PCM_PIPELINE preparedRateHz={source_rate} outputRateHz={} channels={} bits={} subslot={}",
             config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
         ));
         let frame_bytes = usize::from(config.channels)
