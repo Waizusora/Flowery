@@ -404,3 +404,8 @@ followed by the stateful 44,100 -> 48,000 Hz PCM resampler. A host regression
 test does not replace a physical 48 kHz run; capture the final negotiated clock,
 resampler input/output rates, and clean natural-EOF transfer summary before
 marking that path physically validated.
+
+## Rate preference for USB DSD-to-PCM
+
+DSD-to-PCM USB rate selection prefers 88.2 kHz when the DAC advertises it, then 44.1 kHz, then 48 kHz.
+

@@ -944,7 +944,7 @@ internal class UsbNativePlaybackSession private constructor(
                 var uac2NativeDsdMetadataJson: String? = null
                 val compatibilityJson = try {
                     fun pcmPlan(
-                        rate: Int = if (dsdSourceInfo != null) 44_100 else sampleRate,
+                        rate: Int = sampleRate,
                         bits: Int = sourceBits,
                         format: Int = sourceDataFormat,
                         validateDsdPcm: Boolean = true
@@ -1007,6 +1007,40 @@ internal class UsbNativePlaybackSession private constructor(
                         }
                         return plan
                     }
+                    // DSD→PCM rate preference from DAC capability:
+                    // 88.2 kHz when advertised, else 44.1 kHz, else 48 kHz.
+                    fun planBestDsdPcm(): JSONObject {
+                        if (dsdSourceInfo == null) {
+                            return pcmPlan()
+                        }
+                        val preferredRates = listOf(88_200, 44_100, 48_000)
+                        var firstOk: JSONObject? = null
+                        for (preferred in preferredRates) {
+                            val plan = pcmPlan(rate = preferred)
+                            if (!plan.optBoolean("ok")) {
+                                continue
+                            }
+                            if (firstOk == null) {
+                                firstOk = plan
+                            }
+                            val outputRate = plan.optInt("output_sample_rate", -1)
+                            if (outputRate == preferred) {
+                                Log.i(
+                                    "FloweryUsbNative",
+                                    "USB_DSD_PCM_RATE_PREFERENCE preferredHz=$preferred selectedHz=$outputRate"
+                                )
+                                return plan
+                            }
+                        }
+                        val fallback = firstOk ?: pcmPlan(rate = 44_100)
+                        Log.i(
+                            "FloweryUsbNative",
+                            "USB_DSD_PCM_RATE_PREFERENCE preferredHz=none " +
+                                "selectedHz=${fallback.optInt("output_sample_rate", -1)} " +
+                                "ok=${fallback.optBoolean("ok")}"
+                        )
+                        return fallback
+                    }
                     val dsdRate = dsdSourceInfo?.getOrNull(0)?.toInt()
                     fun validateUac2NativeDsdCandidate(plan: JSONObject): Boolean {
                         val metadata = plan.optJSONObject("uac2_native_dsd_metadata") ?: return true
@@ -1065,7 +1099,7 @@ internal class UsbNativePlaybackSession private constructor(
                         return plan
                     }
                     when (requestedDsdMode) {
-                        DsdUsbTransportMode.Pcm -> pcmPlan()
+                        DsdUsbTransportMode.Pcm -> if (dsdSourceInfo != null) planBestDsdPcm() else pcmPlan()
                         DsdUsbTransportMode.NativeDsd -> {
                             selectedDsdMode = DsdUsbTransportMode.NativeDsd
                             val nativePlan = JSONObject(
@@ -1111,12 +1145,12 @@ internal class UsbNativePlaybackSession private constructor(
                                                 "dopEligible=${isAutoDopEligible(dsdRate, allowDop)} " +
                                                 "dopAvailable=${automaticDopPlan?.optBoolean("ok") == true}"
                                         )
-                                        pcmPlan()
+                                        planBestDsdPcm()
                                     }
                                 }
                             } else {
                                 selectedDsdMode = DsdUsbTransportMode.Pcm
-                                pcmPlan()
+                                planBestDsdPcm()
                             }
                         }
                     }
