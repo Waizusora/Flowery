@@ -455,8 +455,17 @@ mod tests {
     }
 
     fn build_dff(sound_id: &[u8; 4], sound_data: &[u8], channels: u16) -> Vec<u8> {
+        build_dff_with_rate(sound_id, sound_data, channels, 2_822_400)
+    }
+
+    fn build_dff_with_rate(
+        sound_id: &[u8; 4],
+        sound_data: &[u8],
+        channels: u16,
+        sample_rate: u32,
+    ) -> Vec<u8> {
         let mut prop = b"SND ".to_vec();
-        put_chunk(&mut prop, b"FS  ", &2_822_400u32.to_be_bytes());
+        put_chunk(&mut prop, b"FS  ", &sample_rate.to_be_bytes());
         let mut layout = channels.to_be_bytes().to_vec();
         for index in 0..channels {
             layout.extend_from_slice(if index == 0 { b"SLFT" } else if index == 1 { b"SRGT" } else { b"C000" });
@@ -706,6 +715,49 @@ mod tests {
         assert!(total_bytes > 0);
         assert_eq!(total_bytes % 6, 0);
         assert_eq!(producer.next_bytes().unwrap(), None);
+    }
+
+    #[test]
+    fn dsd64_128_and_256_byte_producers_resample_to_48khz_and_flush_eof() {
+        let raw: Vec<u8> = (0usize..2 * 32_768)
+            .map(|index| (index.wrapping_mul(23).wrapping_add(11) & 0xff) as u8)
+            .collect();
+        let format = crate::pcm_format::PcmFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+
+        for dsd_rate in [2_822_400_u32, 5_644_800, 11_289_600] {
+            let file = build_dff_with_rate(b"DSD ", &raw, 2, dsd_rate);
+            let mut producer = super::DsdPcmByteProducer::new(
+                file.as_slice(), format, 0x7788,
+            ).unwrap();
+
+            let converter = producer.pipeline.pcm_converter.as_ref()
+                .expect("DSD PCM converter must be initialized");
+            assert_eq!(converter.decimator_rate(), 44_100, "DSD rate {dsd_rate}");
+            assert_eq!(converter.output_rate(), 48_000, "DSD rate {dsd_rate}");
+
+            let mut total_bytes = 0usize;
+            while let Some(bytes) = producer.next_bytes().unwrap() {
+                assert!(!bytes.is_empty(), "DSD rate {dsd_rate}");
+                assert_eq!(bytes.len() % 6, 0, "DSD rate {dsd_rate}");
+                total_bytes += bytes.len();
+            }
+            assert_eq!(producer.next_bytes().unwrap(), None);
+
+            let actual_frames = total_bytes / 6;
+            let expected_frames = (
+                raw.len() as f64 * 8.0 / 2.0 / f64::from(dsd_rate) * 48_000.0
+            ).round() as usize;
+            assert!(
+                actual_frames.abs_diff(expected_frames) <= 64,
+                "DSD rate {dsd_rate}: expected about {expected_frames} frames, got {actual_frames}"
+            );
+        }
     }
 
     #[test]
