@@ -374,3 +374,33 @@ they do not enable or introduce volume requests during DoP/Native DSD.
 Physical validation should confirm PCM -> DoP -> PCM transitions on a real DAC,
 inspect the absence of volume transfers during DSD, and verify a real PCM
 SET_CUR/readback sequence in the log.
+
+
+## Physical DSD-to-PCM fallback — 2026-12-16
+
+A new UAC1 physical capture in [flowery.log](https://github.com/Waizusora/log/blob/main/flowery.log)
+covers a stereo DSD128 source at 5,644,800 Hz. The descriptor snapshot identifies
+VID:PID `0x001F:0x0B23` and exposes a 24-bit PCM alternate with discrete
+44,100 Hz and 48,000 Hz rates.
+
+The observed Auto selection was PCM because the source was not eligible for
+Native DSD and DoP was not available. The PCM planner selected 44,100 Hz;
+the DSD decimator also produced 44,100 Hz, so no subsequent PCM resampling
+was required. UAC1 SET_CUR and GET_CUR both confirmed 44,100 Hz. Playback
+reached natural EOF with 11,775 completed transfers, 4,154,220 played frames,
+matching expected/actual byte counts, and zero transfer errors, packet errors,
+zero-padded frames, or ring-dry events. This is a physical DSD128-to-PCM
+fallback PASS for the 44.1 kHz path only; it is not DoP or Native DSD.
+
+The capture's generic decoder tuple reports a prepared PCM rate of 88,200 Hz.
+That is not the original DSD rate and is not the negotiated USB output rate.
+Diagnostics now label this tuple `preparedRateHz`, the selected USB tuple
+`outputRateHz`, and the DSD USB transport rate separately. The original DSD
+rate remains available from `DSD_SOURCE_METADATA.originalDsdRateHz`.
+
+The 48 kHz conversion path remains a separate test requirement. When the DAC
+only offers 48,000 Hz, the expected pipeline is DSD decimation to 44,100 Hz
+followed by the stateful 44,100 -> 48,000 Hz PCM resampler. A host regression
+test does not replace a physical 48 kHz run; capture the final negotiated clock,
+resampler input/output rates, and clean natural-EOF transfer summary before
+marking that path physically validated.
