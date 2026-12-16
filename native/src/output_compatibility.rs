@@ -509,6 +509,29 @@ mod tests {
         assert_eq!(fallback.output_sample_rate, Some(48_000));
         assert!(fallback.requires_resampling);
     }
+    #[test]
+    fn dsd_pcm_source_prefers_88200_when_dac_advertises_it() {
+        let source = SourcePcm {
+            sample_rate: 88_200,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats(
+            &[
+                format(44_100, 24, 3),
+                format(48_000, 24, 3),
+                format(88_200, 24, 3),
+                format(96_000, 24, 3),
+            ],
+            Vec::new(),
+            source,
+        );
+        assert!(plan.ok, "88.2 kHz DSD PCM preference failed: {:?}", plan.error);
+        assert_eq!(plan.output_sample_rate, Some(88_200));
+        assert!(!plan.requires_resampling);
+    }
+
 
     #[test]
     fn twenty_four_bit_source_on_sixteen_bit_48khz_dac_requires_resampling_and_dithered_reduction() {

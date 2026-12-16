@@ -243,7 +243,7 @@ claim beyond the named devices and captured descriptors.
 | 3 | Adaptive conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
 | 4 | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
 | 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
-| 6 | DSD Auto / Native / DoP | D1 AAudio DSD→PCM PASS; USB DSD→PCM fallback PASS (see DSD section). Native/DoP not supported on JA11 | Not applicable for the captured UAC1 descriptor |
+| 6 | DSD Auto / Native / DoP | D1–D3 PASS for playback. DSD→PCM rate preference is 88.2→44.1→48 from DAC capability (planner fix after D3 observed 44.1 on JA11). Native remains profile-gated | Not applicable for the captured UAC1 descriptor |
 | 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
 | 8 | AAudio regression (non-USB path) | PASS (2026-12-15) | PASS (same host path) |
 

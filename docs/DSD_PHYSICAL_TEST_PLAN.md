@@ -2,6 +2,9 @@
 
 ## Scope and current gate
 
+DSD-to-PCM USB rate selection prefers 88.2 kHz when the DAC advertises it, then 44.1 kHz, then 48 kHz.
+
+
 This plan covers DSD playback on the UAC2 DAC separately from the completed PCM
 validation. The DAC's stated DSD capability is DSD128; the available sample
 library contains only three free sample files. Test only a source that Flowery
