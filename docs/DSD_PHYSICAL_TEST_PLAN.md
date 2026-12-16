@@ -217,3 +217,68 @@ Add regression fixtures for the exact descriptor and profile tuple. Test
 negative cases for wrong VID/PID, interface/alternate, descriptor digest,
 packing, bit order, clock divisor, feedback association, and clock readback.
 Physical tests supplement these checks; they do not replace them.
+
+
+## Stage 5 — DSD-to-PCM fallback rate qualification (44.1 / 48 kHz)
+
+This stage is separate from Native DSD and DoP qualification. A DSD source
+playing through `USB_DSD_PCM_PIPELINE` is a PCM fallback result.
+
+### 5A — 44.1 kHz preferred path
+
+The 2026-12-16 physical capture in
+[flowery.log](https://github.com/Waizusora/log/blob/main/flowery.log)
+establishes a UAC1 DSD128-to-PCM 24-bit / 44,100 Hz PASS for VID:PID
+`0x001F:0x0B23`. The descriptor snapshot offers both 44,100 and 48,000 Hz,
+so the planner correctly prefers 44,100 Hz. The capture reached natural EOF
+with verified UAC1 SET_CUR/GET_CUR and zero transfer, packet, padding, or
+ring-dry errors. Do not use this dual-rate device to claim the 48 kHz-only
+fallback path was physically tested.
+
+### 5B — 48 kHz-only fallback path
+
+Use a DAC/alternate whose selected PCM Type I format supports 48,000 Hz but
+does not offer 44,100 Hz. Do not force an unsupported rate and do not disable
+descriptor validation to manufacture this scenario. If the DAC advertises
+both rates, the 44.1 kHz preference should win and that run does not qualify
+as a 48 kHz fallback test.
+
+1. Record the exact VID/PID, UAC version, selected streaming interface and
+   alternate, endpoint attributes, packet capacity, and the full advertised
+   sample-rate list (or UAC2 Clock Source GET_RANGE response).
+2. Confirm that the selected stereo PCM alternate supports 24-bit integer PCM
+   and 48,000 Hz, and that no selected alternate supports 44,100 Hz.
+3. Use the same known-good DSD128 sample used for the 44.1 kHz baseline.
+   Record its original DSD rate and channel count before playback.
+4. Clear Logcat and start USB Direct playback in Auto or PCM mode:
+   ```sh
+   adb logcat -c
+   # Start the DSD128 sample in Flowery.
+   adb logcat -d -v threadtime -s FloweryUsbNative FloweryDiagnostics FloweryPlayer > flowery-dsd128-pcm-48k.log
+   ```
+5. Require the selected compatibility tuple, USB transport plan, session
+   startup, and clock readback all to identify exactly 48,000 Hz. The DSD
+   decimator is expected to produce 44,100 Hz and the stateful PCM resampler
+   must convert 44,100 -> 48,000 Hz before 24-bit USB packing.
+6. Require the output mode to remain PCM. Do not accept
+   `USB_DSD_DIRECT_PIPELINE mode=dop` or a Native DSD event as evidence for
+   this test.
+7. Play to natural EOF. Require `USB_STREAM_END status=0 error=none`,
+   matching expected/actual byte counts, and zero transfer errors, packet
+   errors, zero-padded frames, and ring-dry events. Inspect the log for
+   underruns, clock rollback, endpoint restart, or unexpected rate changes.
+8. Repeat with a longer uninterrupted run only after the first run passes.
+
+A 48 kHz physical PASS requires all three rates to be unambiguous in evidence:
+original DSD source rate, 44,100 Hz decimator intermediate rate, and exact
+48,000 Hz USB/clock output rate. A successful host test or a DAC descriptor
+that merely lists 48 kHz is not physical playback qualification.
+
+### 5C — software regression coverage
+
+The Rust regression suite covers DSD64/128/256 decimation to 44,100 Hz,
+44,100 -> 48,000 Hz resampling, chunk-boundary invariance, EOF filter flushing,
+and the USB byte-producer boundary. The 48 kHz integration test verifies
+stereo 24-bit subslot alignment, the exact intermediate/output rates, and
+output frame count against the DSD source duration for all three DSD rates.
+These tests do not replace Stage 5B physical validation.
