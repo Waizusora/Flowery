@@ -19,6 +19,13 @@ If the diagnostic reports `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`,
 the native UAC2 transport path was selected. If it reports `mode=pcm`, only
 DSD decoding and PCM fallback were exercised.
 
+## AAudio DSD→PCM (phase D1) — 2026-12-15
+
+Reconfirmed on the host speaker path without a USB DAC. Diagnostics reported
+`backend=AAudio`, decoded and output rate 88.2 kHz, signed PCM 24-bit, and zero
+callback underruns / xruns during continuous play across track changes. This
+satisfies the non-USB DSD decode gate before USB Auto evaluation.
+
 ## Latest physical DSD log baseline — 2026-12-15
 
 Evidence source: [flowery-dsd.log](https://github.com/Waizusora/log/blob/main/flowery-dsd.log).

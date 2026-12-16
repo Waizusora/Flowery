@@ -2,7 +2,7 @@
 
 ## Tested
 
-Physical-device results updated through 2026-12-15 (phase checklist 1–7 closed for the tested DACs).
+Physical-device results updated through 2026-12-15 (phase checklist 1–8 closed; DSD D1 AAudio reconfirmed).
 
 ### Speaker
 
@@ -243,7 +243,7 @@ claim beyond the named devices and captured descriptors.
 | 3 | Adaptive conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
 | 4 | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
 | 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
-| 6 | DSD Auto / Native / DoP | Deferred (final phase; see DSD section and [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md)) | Not applicable for the captured UAC1 descriptor |
+| 6 | DSD Auto / Native / DoP | D1 AAudio DSD→PCM PASS; USB DSD→PCM fallback PASS (see DSD section). Native/DoP not supported on JA11 | Not applicable for the captured UAC1 descriptor |
 | 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
 | 8 | AAudio regression (non-USB path) | PASS (2026-12-15) | PASS (same host path) |
 
@@ -271,6 +271,15 @@ functional recovery PASS under the existing transition policy, not as
 gapless position continuity across disconnect.
 
 
+
+### DSD phase D1 evidence (AAudio, 2026-12-15)
+
+Without a USB DAC, DSD sources decoded to PCM on AAudio at 88.2 kHz signed
+24-bit (`sourceRate=88200`, `backend=AAudio`). Continuous snapshots reported
+`callbackUnderruns=0` and `xrunCount=0` across multiple track generations. This
+reconfirms the non-USB DSD→PCM path required before USB Auto DSD checks. It is
+not a Native DSD or DoP result.
+
 ### Phase 8 evidence (AAudio regression)
 
 Without a USB DAC attached, AAudio playback remained stable across PCM rates
@@ -287,8 +296,8 @@ AAudio transport failure.
 - Results apply only to the two DACs and host phone used in these sessions.
 - Phase 3 rate conversion is proven on the UAC1 AB17X path; the JA11 path is
   primarily exact-match within a 192 kHz ceiling.
-- Phase 6 (DSD) remains open pending a dedicated DSD physical pass.
-- Phase 8 (AAudio regression) is the next software-path check before DSD.
+- Phase 6 DSD-to-PCM paths are PASS on the tested host (AAudio D1 and USB PCM fallback). Native DSD and DoP remain not supported on the JA11 descriptor.
+- Phase 8 (AAudio regression) is PASS, including DSD→PCM on the speaker path.
 - No electrical loopback, THD, or bus-analyzer capture is claimed.
 
 
