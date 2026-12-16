@@ -1403,7 +1403,7 @@ internal class UsbNativePlaybackSession private constructor(
                         invalidClockPaths ||
                         invalidUac2MetadataClockPath
                     )
-                Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName sampleRate=$sampleRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
+                Log.i("FloweryUsbNative", "USB_PLAN device=${device.deviceName} interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} rawMaxPacketSize=$packet interval=$interval synchronizationType=$synchronizationType synchronization=$synchronizationName preparedRateHz=$sampleRate outputRateHz=$outputRate channels=$channels validBits=$bits subslotBytes=$subslot dataFormat=$planDataFormat uac2=$isUac2 feedbackEndpoint=0x${feedbackEndpoint.toString(16)} feedbackPacketBytes=$feedbackPacket feedbackInterval=$feedbackInterval clockControlInterface=$clockControlInterface clockSourceEntity=$clockSourceEntity clockControls=$clockControls")
                 val transportTupleMatches = when (selectedDsdMode) {
                     DsdUsbTransportMode.NativeDsd ->
                         planDataFormat == "native_dsd" && if (uac2NativeDsdMetadataJson != null) {
@@ -1485,7 +1485,7 @@ internal class UsbNativePlaybackSession private constructor(
                     Log.w("FloweryUsbNative", "USB_SUPERSPEED_COMPANION_REJECTED device=${device.deviceName} bytesPerInterval=$packet maxBurst=${plan.optInt("ss_max_burst", -1)} mult=${plan.optInt("ss_mult", -1)}")
                     continue
                 }
-                Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=$busSpeed interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$sampleRate")
+                Log.i("FloweryUsbNative", "USB_NATIVE_SESSION_READY device=${device.deviceName} busSpeed=$busSpeed interface=$interfaceNumber alternate=$alternate endpoint=0x${endpoint.toString(16)} requestedRate=$outputRate")
                 if (isUac2 && selectedDsdMode != DsdUsbTransportMode.NativeDsd) {
                     val probedRate = native.probeNearestUac2ClockOutputRate(
                         clockControlInterface,
