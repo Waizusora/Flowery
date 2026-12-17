@@ -95,7 +95,7 @@ internal object LyricsRepository {
 
         return try {
             val parsed = context.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = input.readBytes()
+                val bytes = input.use { LyricsInputLimits.readBounded(it) }
                 val decoded = decodeLyricsText(bytes)
                 LrcParser.parseDownloaded(decoded, extension).also { lines ->
                     if (extension == "ass" || extension == "ssa") {
@@ -190,7 +190,7 @@ internal object LyricsRepository {
             .firstOrNull { (_, file) -> file.isFile }
             ?.let { (extension, file) ->
                 runCatching {
-                    LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), extension)
+                    LrcParser.parseDownloaded(LyricsInputLimits.readBounded(file.inputStream()).toString(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
         return privateLyrics?.takeIf { it.isNotEmpty() }
