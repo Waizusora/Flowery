@@ -849,7 +849,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun readTrackLyrics(track: AudioTrackItem, tag: AudioTag?): List<LyricLine> {
-        val embedded = tag?.lyrics?.takeIf { it.isNotBlank() }?.let { content ->
+        val embedded = tag?.lyrics?.takeIf { it.isNotBlank() && it.length <= LyricsInputLimits.MAX_LYRICS_BYTES }?.let { content ->
             runCatching {
                 val timed = LrcParser.parse(content)
                 if (timed.isNotEmpty()) timed else LrcParser.parsePlain(content)
