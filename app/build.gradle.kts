@@ -13,11 +13,11 @@ val signingKeyAlias = System.getenv("KEY_ALIAS")
 val signingKeyPassword = System.getenv("KEY_PASSWORD")
 
 // Pin the upstream font source to an immutable Google Fonts commit.
-val notoSansRevision = "86aced91de05cd4f96a06838124cca45be337b2b"
+val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
 val generatedNotoRes = layout.buildDirectory.dir("generated/noto-res/main")
-val notoSansFile = generatedNotoRes.map { it.file("font/noto_sans.ttf") }
+val interFile = generatedNotoRes.map { it.file("font/inter.ttf") }
 
-val downloadNotoSans by tasks.registering {
+val downloadInter by tasks.registering {
     val outputFile = notoSansFile
     outputs.file(outputFile)
     outputs.upToDateWhen { outputFile.get().asFile.isFile && outputFile.get().asFile.length() > 100_000 }
@@ -25,10 +25,10 @@ val downloadNotoSans by tasks.registering {
         val destination = outputFile.get().asFile
         if (!destination.isFile || destination.length() <= 100_000) {
             destination.parentFile.mkdirs()
-            val source = URL("https://raw.githubusercontent.com/google/fonts/$notoSansRevision/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf")
+            val source = URL("https://raw.githubusercontent.com/google/fonts/$notoSansRevision/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf")
             val temporary = destination.resolveSibling(destination.name + ".download")
             source.openStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-            require(temporary.length() > 100_000) { "Downloaded Noto Sans font is unexpectedly small." }
+            require(temporary.length() > 100_000) { "Downloaded Inter font is unexpectedly small." }
             check(temporary.renameTo(destination)) { "Unable to install the Noto Sans font resource." }
         }
     }
