@@ -14,8 +14,8 @@ val signingKeyPassword = System.getenv("KEY_PASSWORD")
 
 // Pin the upstream font source to an immutable Google Fonts commit.
 val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
-val generatedInterRes = layout.buildDirectory.dir("generated/noto-res/main")
-val interFile = generatedNotoRes.map { it.file("font/inter.ttf") }
+val generatedInterRes = layout.buildDirectory.dir("generated/inter-res/main")
+val interFile = generatedInterRes.map { it.file("font/inter.ttf") }
 
 val downloadInter by tasks.registering {
     val outputFile = interFile
@@ -39,7 +39,7 @@ android {
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
-    sourceSets.getByName("main").res.srcDir(generatedNotoRes)
+    sourceSets.getByName("main").res.srcDir(generatedInterRes)
 
     defaultConfig {
         applicationId = "com.waizusora.flowery"
