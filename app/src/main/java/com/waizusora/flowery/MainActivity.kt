@@ -350,6 +350,9 @@ class MainActivity : ComponentActivity() {
             if (reportedStatus == "Stopped" || reportedStatus == "Playback finished") hasPlaybackSession = false
             if (nextTrack != null && !sameTrackSelection(selectedTrack, nextTrack)) {
                 selectedTrack = nextTrack
+                // A new identity invalidates the previous track's artwork immediately.
+                albumArtBytes = null
+                playbackPositionMs = 0L
                 val generation = ++playbackMetadataGeneration
                 inspectionGeneration++
                 invalidateTagEditorLoad()
@@ -372,6 +375,12 @@ class MainActivity : ComponentActivity() {
                             putExtra(PlaybackService.EXTRA_TITLE,
                                 if (virtualTitle) nextTrack.title else tag?.title?.ifBlank { nextTrack.title } ?: nextTrack.title)
                             putExtra(PlaybackService.EXTRA_ARTIST, tag?.artist?.ifBlank { "Unknown artist" } ?: "Unknown artist")
+                            putExtra(PlaybackService.EXTRA_CURRENT_URI, nextTrack.uri.toString())
+                            putExtra(PlaybackService.EXTRA_CURRENT_CUE_START, nextTrack.cueStartMs ?: 0L)
+                            putExtra(PlaybackService.EXTRA_CURRENT_CUE_PLAYLIST, nextTrack.cuePlaylist.orEmpty())
+                            putExtra(PlaybackService.EXTRA_CURRENT_PLAYLIST_NAME, nextTrack.playlistName.orEmpty())
+                            putExtra(PlaybackService.EXTRA_CURRENT_PLAYLIST_ORDER, nextTrack.playlistOrder ?: -1)
+                            putExtra(PlaybackService.EXTRA_DURATION, durationMs)
                         }
                     }
                     lyricsIo.execute {
@@ -980,6 +989,8 @@ class MainActivity : ComponentActivity() {
         inspectionGeneration++
         invalidateTagEditorLoad()
         selectedTrack = track
+        // Never keep the previous track's cover visible while the new one loads.
+        albumArtBytes = null
         persistLastPlayedTrack(track)
         applyNowPlayingIdentity(track)
         hasPlaybackSession = false
@@ -1032,9 +1043,14 @@ class MainActivity : ComponentActivity() {
                 playbackDurationMs = durationMs
                 status = if (tag == null) "Tags unavailable · playback continues" else "Playing · metadata loaded"
                 sendPlaybackCommand(PlaybackService.ACTION_UPDATE_METADATA) {
-                    val virtualTitle = track.cuePlaylist != null || track.playlistName != null
                     putExtra(PlaybackService.EXTRA_TITLE, displayTitleFor(track, tag))
                     putExtra(PlaybackService.EXTRA_ARTIST, displayArtistFor(track, tag))
+                    putExtra(PlaybackService.EXTRA_CURRENT_URI, track.uri.toString())
+                    putExtra(PlaybackService.EXTRA_CURRENT_CUE_START, track.cueStartMs ?: 0L)
+                    putExtra(PlaybackService.EXTRA_CURRENT_CUE_PLAYLIST, track.cuePlaylist.orEmpty())
+                    putExtra(PlaybackService.EXTRA_CURRENT_PLAYLIST_NAME, track.playlistName.orEmpty())
+                    putExtra(PlaybackService.EXTRA_CURRENT_PLAYLIST_ORDER, track.playlistOrder ?: -1)
+                    putExtra(PlaybackService.EXTRA_DURATION, durationMs)
                 }
                 applyNowPlayingIdentity(track, tag)
             }
