@@ -145,6 +145,10 @@ Battery optimization is intentionally not changed by Flowery. On each target OEM
 
 Record whether the OEM permits a media foreground service to continue. If an OEM explicitly restricts or force-stops the app, document the behavior and provide only a user-directed Settings path; do not silently change battery settings or claim immunity from OEM process management.
 
+## MediaSession metadata synchronization
+
+Each asynchronous metadata update carries the complete playback identity (document URI, CUE start, CUE playlist, playlist name, and playlist order). `PlaybackService` rejects an update unless that identity still matches the active queue entry. This prevents delayed tag reads from a previous track from overwriting the current MediaSession title, artist, or duration. The Activity clears the previous track's artwork as soon as a new track identity is selected; the service independently clears its artwork before publishing the new track's initial MediaSession metadata. Position remains published from the playback engine on the existing 500 ms service cadence, allowing Android to interpolate between authoritative updates.
+
 ## Acceptance criteria
 
 - No automatic playback after process recreation.
