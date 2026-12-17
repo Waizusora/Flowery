@@ -82,7 +82,7 @@ android {
     packaging { jniLibs.useLegacyPackaging = false }
 }
 
-tasks.named("preBuild").configure { dependsOn(downloadNotoSans) }
+tasks.named("preBuild").configure { dependsOn(downloadInter) }
 
 dependencies {
     // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.4.21 compiler.
