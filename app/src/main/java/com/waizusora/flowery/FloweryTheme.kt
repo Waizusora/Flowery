@@ -88,10 +88,10 @@ internal fun FloweryTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) FloweryDarkColors else FloweryLightColors,
-        typography = Typography().withFloweryFont(FloweryNotoSans),
+        typography = Typography().withFloweryFont(FloweryInter),
         content = {
             CompositionLocalProvider(
-                LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FloweryNotoSans),
+                LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FloweryInter),
                 content = content
             )
         }
