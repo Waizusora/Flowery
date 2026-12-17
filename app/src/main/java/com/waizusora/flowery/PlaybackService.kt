@@ -559,11 +559,28 @@ class PlaybackService : Service() {
             }
 
             ACTION_UPDATE_METADATA -> {
+                val requestedIdentity = PlaybackMetadataIdentity(
+                    uri = intent.getStringExtra(EXTRA_CURRENT_URI).orEmpty(),
+                    cueStartMs = intent.getLongExtra(EXTRA_CURRENT_CUE_START, 0L),
+                    cuePlaylist = intent.getStringExtra(EXTRA_CURRENT_CUE_PLAYLIST).orEmpty().ifBlank { null },
+                    playlistName = intent.getStringExtra(EXTRA_CURRENT_PLAYLIST_NAME).orEmpty().ifBlank { null },
+                    playlistOrder = intent.getIntExtra(EXTRA_CURRENT_PLAYLIST_ORDER, -1).takeIf { it >= 0 },
+                )
+                val activeIdentity = PlaybackMetadataIdentity(
+                    uri = queue.getOrNull(queueIndex).orEmpty(),
+                    cueStartMs = queueCueStarts.getOrNull(queueIndex) ?: 0L,
+                    cuePlaylist = queueCuePlaylists.getOrNull(queueIndex)?.ifBlank { null },
+                    playlistName = queuePlaylistNames.getOrNull(queueIndex)?.ifBlank { null },
+                    playlistOrder = queuePlaylistOrders.getOrNull(queueIndex)?.takeIf { it >= 0 },
+                )
+                if (!requestedIdentity.matches(activeIdentity)) {
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_UPDATE_REJECTED requested=$requestedIdentity active=$activeIdentity")
+                    return START_NOT_STICKY
+                }
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: currentArtist
-                publishTrackMetadata(
-                    player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
-                )
+                val requestedDuration = intent.getLongExtra(EXTRA_DURATION, 0L)
+                publishTrackMetadata(requestedDuration.takeIf { it > 0L } ?: sourceMetadataDurationMs)
                 publishState("Metadata updated")
             }
         }
