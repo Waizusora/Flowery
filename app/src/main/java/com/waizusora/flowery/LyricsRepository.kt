@@ -190,7 +190,7 @@ internal object LyricsRepository {
             .firstOrNull { (_, file) -> file.isFile }
             ?.let { (extension, file) ->
                 runCatching {
-                    LrcParser.parseDownloaded(LyricsInputLimits.readBounded(file.inputStream()).toString(Charsets.UTF_8), extension)
+                    LrcParser.parseDownloaded(file.inputStream().use { LyricsInputLimits.readBounded(it) }.toString(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
         return privateLyrics?.takeIf { it.isNotEmpty() }
