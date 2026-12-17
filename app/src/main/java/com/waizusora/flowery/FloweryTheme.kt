@@ -12,8 +12,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.LocalTextStyle
 
-private val FloweryNotoSans = FontFamily(
-    Font(R.font.noto_sans, weight = FontWeight.Normal)
+private val FloweryInter = FontFamily(
+    Font(R.font.inter, weight = FontWeight.Normal)
 )
 
 private val FloweryLightColors = lightColorScheme(
@@ -77,9 +77,9 @@ private fun Typography.withFloweryFont(fontFamily: FontFamily): Typography = cop
 )
 
 /**
- * Applies the Flowery palette and the bundled Noto Sans typeface.
+ * Applies the Flowery palette and the bundled Inter typeface.
  * Android's native font fallback chain supplies additional Noto script
- * families for glyphs not covered by the bundled Latin/Greek/Cyrillic face.
+ * families for glyphs not covered by the bundled Inter face.
  */
 @Composable
 internal fun FloweryTheme(
