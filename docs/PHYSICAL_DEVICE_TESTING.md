@@ -2,7 +2,7 @@
 
 ## Tested
 
-Physical-device results updated through 2026-12-15 (phase checklist 1–8 closed; DSD D1 AAudio reconfirmed).
+Physical-device results updated through 2026-12-18 (phase checklist 1–8 and DSD D1–D3 closed for the tested DACs).
 
 ### Speaker
 
@@ -221,7 +221,7 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 ASS and SSA results were confirmed by the tester from the uploaded Flowery diagnostics log. This confirms that the files were discovered and parsed into lyric lines; it is not a claim that every ASS/SSA feature or styling directive is rendered.
 
 
-## USB Direct phase checklist (2026-12-14 – 2026-12-15)
+## USB Direct phase checklist (2026-12-14 – 2026-12-18)
 
 Structured functional phases exercised on two physical DACs. These results
 complement the narrative USB Direct sections above; they do not expand the
@@ -243,7 +243,7 @@ claim beyond the named devices and captured descriptors.
 | 3 | Adaptive conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
 | 4 | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
 | 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
-| 6 | DSD Auto / Native / DoP | D1–D3 PASS for playback. DSD→PCM rate preference is 88.2→44.1→48 from DAC capability (planner fix after D3 observed 44.1 on JA11). Native remains profile-gated | Not applicable for the captured UAC1 descriptor |
+| 6 | DSD Auto / Native / DoP | D1–D3 PASS. After the 88.2 preference fix, UAC2 DSD→PCM selects 88.2 kHz; UAC1 selects 44.1 kHz. Native DSD remains profile-gated | DSD→PCM PASS at 44.1 kHz |
 | 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
 | 8 | AAudio regression (non-USB path) | PASS (2026-12-15) | PASS (same host path) |
 
@@ -280,6 +280,26 @@ Without a USB DAC, DSD sources decoded to PCM on AAudio at 88.2 kHz signed
 reconfirms the non-USB DSD→PCM path required before USB Auto DSD checks. It is
 not a Native DSD or DoP result.
 
+
+### DSD phase D2–D3 evidence (USB, 2026-12-17 – 2026-12-18)
+
+**D2 (Auto):** On the JadeAudio JA11, Auto could select a stable DoP carrier when the
+clock range advertised 352.8 kHz / 176.4 kHz. Playback completed with locked
+feedback and zero transfer errors. This is recorded as a functional Auto PASS on
+this DAC; it does not expand the empty Native DSD profile registry.
+
+**D3 (explicit Pcm mode, post rate-preference fix):**
+
+- JA11 (UAC2): `USB_DSD_PCM_RATE_PREFERENCE preferredHz=88200 selectedHz=88200`,
+  `USB_DSD_PCM_PLAN` / pipeline at 88.2 kHz 24-bit, clock verified, feedback locked,
+  `transferErrors=0`.
+- AB17X (UAC1): DSD→PCM at **44.1 kHz** with `UAC1_SET_CUR` verified and clean EOF.
+- Preference order confirmed in the field: 88.2 kHz when advertised, else 44.1 kHz,
+  else 48 kHz.
+
+Together with D1 (AAudio), DSD-to-PCM validation for the tested host and DACs is
+complete. UAC3, SuperSpeed, and Native DSD on other hardware remain out of scope.
+
 ### Phase 8 evidence (AAudio regression)
 
 Without a USB DAC attached, AAudio playback remained stable across PCM rates
@@ -296,8 +316,9 @@ AAudio transport failure.
 - Results apply only to the two DACs and host phone used in these sessions.
 - Phase 3 rate conversion is proven on the UAC1 AB17X path; the JA11 path is
   primarily exact-match within a 192 kHz ceiling.
-- Phase 6 DSD-to-PCM paths are PASS on the tested host (AAudio D1 and USB PCM fallback). Native DSD and DoP remain not supported on the JA11 descriptor.
+- Phase 6 DSD D1–D3 are PASS on the tested host (AAudio, USB Auto, USB Pcm). UAC2 DSD→PCM uses 88.2 kHz when advertised; UAC1 uses 44.1 kHz. Native DSD stays deny-by-default without a validated profile.
 - Phase 8 (AAudio regression) is PASS, including DSD→PCM on the speaker path.
+- No further functional physical phases are open for the JA11 and AB17X configurations under test.
 - No electrical loopback, THD, or bus-analyzer capture is claimed.
 
 

@@ -22,6 +22,18 @@ If the diagnostic reports `USB_DSD_DIRECT_PIPELINE mode=native-uac2-profile`,
 the native UAC2 transport path was selected. If it reports `mode=pcm`, only
 DSD decoding and PCM fallback were exercised.
 
+
+## D3 explicit Pcm rate preference — 2026-12-18
+
+After preferring 88.2 kHz when the DAC advertises it (then 44.1 kHz, then 48 kHz):
+
+- JadeAudio JA11 (UAC2): `USB_DSD_PCM_RATE_PREFERENCE preferredHz=88200 selectedHz=88200`
+  with stable 88.2 kHz 24-bit USB PCM, verified clock, and zero transfer errors.
+- AB17X (UAC1): DSD→PCM at 44.1 kHz through EOF.
+
+This closes the DSD-to-PCM physical matrix for the tested devices. Native DSD
+remains gated by an empty production profile registry.
+
 ## AAudio DSD→PCM (phase D1) — 2026-12-15
 
 Reconfirmed on the host speaker path without a USB DAC. Diagnostics reported
