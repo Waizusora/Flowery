@@ -75,6 +75,7 @@ object NativeAudio {
     external fun nativeGetOutputDiagnostics(): LongArray
     external fun nativeGetLastOutputOpenDiagnostics(): LongArray
     external fun nativeReadTagsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String): String
+    external fun nativeReadEmbeddedLyricsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String): String
     external fun nativeWriteTagsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String, title: String, artist: String, album: String, albumArtist: String, genre: String, year: String, track: String, disc: String, comment: String, composer: String, lyrics: String, artwork: ByteArray): String
     external fun nativeSetOutputVolume(volume: Float)
     external fun nativeStopOutput()

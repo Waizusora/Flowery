@@ -708,12 +708,15 @@ class MainActivity : ComponentActivity() {
         io.execute {
             try {
                 require(roots.isNotEmpty()) { "No enabled library folders" }
-                val found = LibraryScanner(this).scan(roots, previousIndex = tracks.toList())
+                val previousLyrics = libraryIndexStore.loadAllLyrics()
+                val scan = LibraryScanner(this).scan(
+                    roots, previousIndex = tracks.toList(), previousLyrics = previousLyrics,
+                )
+                libraryIndexStore.save(scan.tracks, scan.lyricsByTrack)
                 runOnUiThread {
                     tracks.clear()
-                    tracks.addAll(found)
-                    persistScannedTracks()
-                    finishLibraryScan(generation, startedAt, "full", found.size)
+                    tracks.addAll(scan.tracks)
+                    finishLibraryScan(generation, startedAt, "full", scan.tracks.size)
                 }
             } catch (error: Throwable) {
                 runOnUiThread { finishLibraryScan(generation, startedAt, "full", null, error) }
@@ -726,12 +729,23 @@ class MainActivity : ComponentActivity() {
         val (generation, startedAt) = run
         io.execute {
             try {
-                val refreshed = LibraryScanner(this).scan(listOf(folder), previousIndex = tracks.toList())
+                val previousTracks = tracks.toList()
+                val previousLyrics = libraryIndexStore.loadAllLyrics()
+                val refreshed = LibraryScanner(this).scan(
+                    listOf(folder), previousIndex = previousTracks, previousLyrics = previousLyrics,
+                )
+                val replacedKeys = previousTracks
+                    .filter { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
+                    .map(LibraryIndexStore::stableKey).toSet()
+                val mergedTracks = previousTracks.filterNot {
+                    it.folder == folder.name || it.folder.startsWith("${folder.name}/")
+                } + refreshed.tracks
+                val mergedLyrics = previousLyrics.filterKeys { it !in replacedKeys } + refreshed.lyricsByTrack
+                libraryIndexStore.save(mergedTracks, mergedLyrics)
                 runOnUiThread {
-                    tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
-                    tracks.addAll(refreshed)
-                    persistScannedTracks()
-                    finishLibraryScan(generation, startedAt, "refresh", refreshed.size)
+                    tracks.clear()
+                    tracks.addAll(mergedTracks)
+                    finishLibraryScan(generation, startedAt, "refresh", refreshed.tracks.size)
                 }
             } catch (error: Throwable) {
                 runOnUiThread { finishLibraryScan(generation, startedAt, "refresh", null, error) }
@@ -849,7 +863,23 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun readTrackLyrics(track: AudioTrackItem, tag: AudioTag?): List<LyricLine> {
-        val embedded = tag?.lyrics?.takeIf { it.isNotBlank() && it.length <= LyricsInputLimits.MAX_LYRICS_BYTES }?.let { content ->
+        val indexed = runCatching { libraryIndexStore.loadLyrics(track) }.getOrDefault(emptyList())
+        val indexedEmbedded = indexed.firstOrNull { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
+            ?.let { record ->
+                runCatching {
+                    val timed = LrcParser.parse(record.content)
+                    if (timed.isNotEmpty()) timed else LrcParser.parsePlain(record.content)
+                }.getOrNull()
+            }.orEmpty()
+        if (indexedEmbedded.isNotEmpty()) return indexedEmbedded
+        val indexedSidecar = indexed.firstOrNull { it.source == TrackLyricsRecord.SOURCE_SIDECAR }
+            ?.let { record -> runCatching { LrcParser.parseDownloaded(record.content, record.format) }.getOrNull() }
+            .orEmpty()
+        if (indexedSidecar.isNotEmpty()) return indexedSidecar
+
+        val embedded = tag?.lyrics?.takeIf {
+            it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= LyricsInputLimits.MAX_LYRICS_BYTES
+        }?.let { content ->
             runCatching {
                 val timed = LrcParser.parse(content)
                 if (timed.isNotEmpty()) timed else LrcParser.parsePlain(content)

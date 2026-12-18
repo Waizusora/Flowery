@@ -50,23 +50,50 @@ internal class LibraryIndexStore(context: Context) {
         return legacy
     }
 
-    /** Replace the catalog atomically after a successful scan or metadata edit. */
-    fun save(tracks: List<AudioTrackItem>) {
+    /** Replace the catalog atomically. A null lyrics map preserves existing indexed lyrics. */
+    fun save(
+        tracks: List<AudioTrackItem>,
+        lyricsByTrack: Map<String, List<TrackLyricsRecord>>? = null,
+    ) {
         val database = helper.writableDatabase
         database.beginTransaction()
         try {
-            database.delete(TABLE_TRACKS, null, null)
+            database.execSQL("CREATE TEMP TABLE IF NOT EXISTS scan_track_keys (stable_key TEXT PRIMARY KEY NOT NULL)")
+            database.delete("scan_track_keys", null, null)
             tracks.forEach { track ->
-                val rowId = database.insertWithOnConflict(
-                    TABLE_TRACKS,
-                    null,
-                    track.toContentValues(),
-                    SQLiteDatabase.CONFLICT_REPLACE,
+                val key = stableKey(track)
+                database.insertWithOnConflict(
+                    "scan_track_keys", null,
+                    ContentValues().apply { put("stable_key", key) },
+                    SQLiteDatabase.CONFLICT_IGNORE,
                 )
-                if (rowId == -1L) {
-                    throw SQLiteException("Failed to persist catalog track: ${track.uri}")
+                val values = track.toContentValues()
+                val exists = database.query(
+                    TABLE_TRACKS, arrayOf("stable_key"), "stable_key = ?", arrayOf(key),
+                    null, null, null, "1"
+                ).use { it.moveToFirst() }
+                if (exists) {
+                    database.update(TABLE_TRACKS, values, "stable_key = ?", arrayOf(key))
+                } else {
+                    val rowId = database.insertWithOnConflict(
+                        TABLE_TRACKS, null, values, SQLiteDatabase.CONFLICT_ABORT
+                    )
+                    if (rowId == -1L) throw SQLiteException("Failed to persist catalog track: ${track.uri}")
+                }
+                if (lyricsByTrack != null) {
+                    database.delete(TABLE_TRACK_LYRICS, "stable_key = ?", arrayOf(key))
+                    lyricsByTrack[key].orEmpty().forEach { record ->
+                        val lyricId = database.insertWithOnConflict(
+                            TABLE_TRACK_LYRICS, null, record.toContentValues(key),
+                            SQLiteDatabase.CONFLICT_ABORT,
+                        )
+                        if (lyricId == -1L) throw SQLiteException("Failed to persist lyrics for track: ${track.uri}")
+                    }
                 }
             }
+            database.execSQL(
+                "DELETE FROM $TABLE_TRACKS WHERE stable_key NOT IN (SELECT stable_key FROM scan_track_keys)"
+            )
             database.setTransactionSuccessful()
         } finally {
             database.endTransaction()
@@ -77,6 +104,48 @@ internal class LibraryIndexStore(context: Context) {
             .remove("scanned_tracks")
             .apply()
     }
+
+    /** Load indexed lyrics in one query for incremental scanner refreshes. */
+    fun loadAllLyrics(): Map<String, List<TrackLyricsRecord>> =
+        helper.readableDatabase.rawQuery(
+            "SELECT stable_key, source, format, content, synchronized, content_hash, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
+            null,
+        ).use { cursor ->
+            buildMap {
+                while (cursor.moveToNext()) {
+                    val key = cursor.getString(0)
+                    val record = TrackLyricsRecord(
+                        source = cursor.getString(1),
+                        format = cursor.getString(2),
+                        content = cursor.getString(3),
+                        synchronized = cursor.getInt(4) != 0,
+                        contentHash = cursor.getString(5),
+                        sourceUri = cursor.getStringOrNull("source_uri"),
+                        lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
+                    )
+                    put(key, get(key).orEmpty() + record)
+                }
+            }
+        }
+
+    /** Read cached lyrics for one playable queue identity. */
+    fun loadLyrics(track: AudioTrackItem): List<TrackLyricsRecord> =
+        helper.readableDatabase.rawQuery(
+            "SELECT source, format, content, synchronized, content_hash, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS WHERE stable_key = ? ORDER BY CASE source WHEN 'embedded' THEN 0 ELSE 1 END",
+            arrayOf(stableKey(track)),
+        ).use { cursor -> buildList {
+            while (cursor.moveToNext()) {
+                add(TrackLyricsRecord(
+                    source = cursor.getString(0),
+                    format = cursor.getString(1),
+                    content = cursor.getString(2),
+                    synchronized = cursor.getInt(3) != 0,
+                    contentHash = cursor.getString(4),
+                    sourceUri = cursor.getStringOrNull("source_uri"),
+                    lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
+                ))
+            }
+        } }
 
     /** Query-plan details exposed internally for instrumentation regression tests. */
     internal fun explainQueryPlan(sql: String, args: Array<String>): List<String> =
@@ -242,6 +311,10 @@ internal class LibraryIndexStore(context: Context) {
 
     private class CatalogDatabase(context: Context) :
         SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            db.setForeignKeyConstraintsEnabled(true)
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -271,6 +344,7 @@ internal class LibraryIndexStore(context: Context) {
             )
             db.execSQL("CREATE INDEX idx_tracks_folder_title ON $TABLE_TRACKS(folder, title COLLATE NOCASE, uri)")
             createCategoryIndexes(db)
+            createLyricsTable(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -297,6 +371,27 @@ internal class LibraryIndexStore(context: Context) {
                 // real genre index. It is not part of any current query path.
                 db.execSQL("DROP INDEX IF EXISTS idx_tracks_genre_placeholder")
             }
+            if (oldVersion < 5) createLyricsTable(db)
+        }
+
+        private fun createLyricsTable(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_TRACK_LYRICS (
+                    stable_key TEXT NOT NULL,
+                    source TEXT NOT NULL CHECK(source IN ('embedded', 'sidecar')),
+                    format TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    synchronized INTEGER NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    source_uri TEXT,
+                    last_modified_ms INTEGER,
+                    PRIMARY KEY(stable_key, source),
+                    FOREIGN KEY(stable_key) REFERENCES $TABLE_TRACKS(stable_key) ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_track_lyrics_hash ON $TABLE_TRACK_LYRICS(content_hash)")
         }
 
         private fun createCategoryIndexes(db: SQLiteDatabase) {
@@ -361,12 +456,13 @@ internal class LibraryIndexStore(context: Context) {
     }
 
     companion object {
-        const val INDEX_VERSION = 4
+        const val INDEX_VERSION = 5
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
         private const val TABLE_TRACKS = "tracks"
+        private const val TABLE_TRACK_LYRICS = "track_lyrics"
 
         fun stableKey(track: AudioTrackItem): String =
             listOf(

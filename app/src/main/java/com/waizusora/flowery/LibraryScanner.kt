@@ -7,13 +7,6 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Indexed audio track from the library catalog.
- *
- * [title] and [artist] are filled from embedded tags when available (lossy and
- * lossless). When tags are missing, [title] falls back to the file stem and
- * [artist] is empty so the UI can show a neutral placeholder.
- */
 data class AudioTrackItem(
     val uri: Uri,
     val title: String,
@@ -36,15 +29,20 @@ data class AudioTrackItem(
     val metadataVersion: Int = 0,
 )
 
+internal data class LibraryScanResult(
+    val tracks: List<AudioTrackItem>,
+    val lyricsByTrack: Map<String, List<TrackLyricsRecord>>,
+)
+
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
 class LibraryScanner(private val context: Context) {
-    companion object {
-        const val METADATA_VERSION = 1
-    }
+    companion object { const val METADATA_VERSION = 1 }
+
     fun scan(
         roots: List<LibraryFolder>,
         previousIndex: List<AudioTrackItem> = emptyList(),
-    ): List<AudioTrackItem> {
+        previousLyrics: Map<String, List<TrackLyricsRecord>> = emptyMap(),
+    ): LibraryScanResult {
         val previousByKey = previousIndex.associateBy { LibraryIndexStore.stableKey(it) }
         val documentStats = HashMap<String, Pair<Long?, Long?>>()
         val snapshot = JSONArray()
@@ -53,9 +51,9 @@ class LibraryScanner(private val context: Context) {
             val hasReadGrant = context.contentResolver.persistedUriPermissions.any {
                 it.uri == rootUri && it.isReadPermission
             }
-            if (!hasReadGrant) {
-                throw SecurityException("Missing persisted read access for folder ${root.name}; select the folder again")
-            }
+            if (!hasReadGrant) throw SecurityException(
+                "Missing persisted read access for folder ${root.name}; select the folder again"
+            )
             val document = DocumentFile.fromTreeUri(context, rootUri)
                 ?: throw IllegalStateException("Unable to open selected folder: ${root.name}")
             if (!document.exists() || !document.canRead()) {
@@ -65,12 +63,16 @@ class LibraryScanner(private val context: Context) {
             collect(document, "", entries, documentStats)
             snapshot.put(JSONObject().put("name", root.name).put("entries", entries))
         }
-        val tracks = JSONObject(
+
+        val catalog = JSONObject(
             NativeAudio.nativeBuildLibraryCatalog(JSONObject().put("roots", snapshot).toString())
         ).getJSONArray("tracks")
-        return buildList(tracks.length()) {
-            for (index in 0 until tracks.length()) {
-                val item = tracks.getJSONObject(index)
+        val lyricsByTrack = linkedMapOf<String, List<TrackLyricsRecord>>()
+        val embeddedByUri = HashMap<String, TrackLyricsRecord?>()
+        val sidecarByUri = HashMap<String, TrackLyricsRecord?>()
+        val scannedTracks = buildList(catalog.length()) {
+            for (index in 0 until catalog.length()) {
+                val item = catalog.getJSONObject(index)
                 val uri = Uri.parse(item.getString("uri"))
                 val catalogTitle = item.getString("title")
                 val isVirtual = !item.isNull("cuePlaylist") || !item.isNull("playlistName")
@@ -90,7 +92,8 @@ class LibraryScanner(private val context: Context) {
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                 )
-                val previous = previousByKey[LibraryIndexStore.stableKey(candidate)]
+                val key = LibraryIndexStore.stableKey(candidate)
+                val previous = previousByKey[key]
                 val unchanged = previous != null &&
                     previous.sizeBytes == sizeBytes &&
                     previous.lastModifiedMs == lastModifiedMs &&
@@ -128,62 +131,86 @@ class LibraryScanner(private val context: Context) {
                         coverCachePath = previous?.coverCachePath,
                     )
                 }
+
+                val priorRecords = previousLyrics[key].orEmpty()
+                val embedded = if (unchanged || isVirtual) {
+                    priorRecords.firstOrNull { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
+                        ?: embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
+                } else {
+                    embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
+                }
+                val sidecarUri = candidate.sidecarLyricsUri
+                val sidecar = sidecarUri?.let { lyricUri ->
+                    val uriText = lyricUri.toString()
+                    val modified = documentStats[uriText]?.second
+                    val cached = priorRecords.firstOrNull {
+                        it.source == TrackLyricsRecord.SOURCE_SIDECAR &&
+                            it.sourceUri == uriText && modified != null && it.lastModifiedMs == modified
+                    }
+                    cached ?: sidecarByUri.getOrPut(uriText) { readSidecarLyrics(lyricUri, modified) }
+                }
+                lyricsByTrack[key] = listOfNotNull(embedded, sidecar)
                 add(track)
             }
         }
+        return LibraryScanResult(scannedTracks, lyricsByTrack)
     }
 
-    /**
-     * Reads title and artist from the audio document for list display.
-     * Uses MediaMetadataRetriever so both lossy and lossless containers are
-     * covered without staging a full Lofty temp file. Falls back to the
-     * catalog file-stem title when tags are absent.
-     */
     private data class DisplayMetadata(
-        val title: String,
-        val artist: String,
-        val album: String,
-        val albumArtist: String,
-        val genre: String,
-        val durationMs: Long?,
+        val title: String, val artist: String, val album: String,
+        val albumArtist: String, val genre: String, val durationMs: Long?,
     )
 
     private fun readDisplayMetadata(uri: Uri, fallbackTitle: String): DisplayMetadata {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
-            val taggedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                ?.trim()
-                .orEmpty()
-            val taggedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                ?.trim()
-                .orEmpty()
-            val taggedAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                ?.trim()
-                .orEmpty()
-            val taggedAlbumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-                ?.trim()
-                .orEmpty()
-            val taggedGenre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
-                ?.trim()
-                .orEmpty()
-            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull()
-                ?.takeIf { it > 0L }
-            DisplayMetadata(
-                title = taggedTitle.ifBlank { fallbackTitle },
-                artist = taggedArtist,
-                album = taggedAlbum,
-                albumArtist = taggedAlbumArtist,
-                genre = taggedGenre,
-                durationMs = durationMs,
-            )
+            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim().orEmpty()
+            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim().orEmpty()
+            val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
+            val albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim().orEmpty()
+            val genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim().orEmpty()
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.takeIf { it > 0L }
+            DisplayMetadata(title.ifBlank { fallbackTitle }, artist, album, albumArtist, genre, duration)
         } catch (_: Exception) {
             DisplayMetadata(fallbackTitle, "", "", "", "", null)
         } finally {
             runCatching { retriever.release() }
         }
     }
+
+    private fun readEmbeddedLyrics(uri: Uri): TrackLyricsRecord? = runCatching {
+        val extension = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfterLast('.', "").lowercase()
+        val content = context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            NativeAudio.nativeReadEmbeddedLyricsFromFd(descriptor.fd, extension, context.cacheDir.absolutePath)
+        }.orEmpty()
+        if (content.isBlank() || content.toByteArray(Charsets.UTF_8).size > LyricsInputLimits.MAX_LYRICS_BYTES) {
+            return@runCatching null
+        }
+        val synchronized = runCatching { LrcParser.parse(content).isNotEmpty() }.getOrDefault(false)
+        TrackLyricsRecord.create(
+            TrackLyricsRecord.SOURCE_EMBEDDED,
+            if (synchronized) "lrc" else "text",
+            content,
+            synchronized,
+            sourceUri = uri.toString(),
+        )
+    }.getOrNull()
+
+    private fun readSidecarLyrics(uri: Uri, lastModifiedMs: Long?): TrackLyricsRecord? = runCatching {
+        val extension = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfterLast('.', "txt").lowercase()
+        val bytes = context.contentResolver.openInputStream(uri)?.use { LyricsInputLimits.readBounded(it) }
+            ?: return@runCatching null
+        val content = LyricsRepository.decodeLyricsText(bytes)
+        if (content.isBlank()) return@runCatching null
+        val parsed = LrcParser.parseDownloaded(content, extension)
+        if (parsed.isEmpty()) return@runCatching null
+        TrackLyricsRecord.create(
+            TrackLyricsRecord.SOURCE_SIDECAR, extension, content, extension != "txt",
+            sourceUri = uri.toString(), lastModifiedMs = lastModifiedMs,
+        )
+    }.getOrNull()
 
     private fun collect(
         directory: DocumentFile,
@@ -196,17 +223,13 @@ class LibraryScanner(private val context: Context) {
             val name = child.name ?: return@forEach
             val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
             if (child.isFile) {
-                val size = child.length().takeIf { it >= 0L }
-                val modified = child.lastModified().takeIf { it > 0L }
-                documentStats[child.uri.toString()] = size to modified
+                documentStats[child.uri.toString()] =
+                    child.length().takeIf { it >= 0L } to child.lastModified().takeIf { it > 0L }
             }
             val entry = JSONObject()
-                .put("path", path)
-                .put("name", name)
-                .put("uri", child.uri.toString())
+                .put("path", path).put("name", name).put("uri", child.uri.toString())
                 .put("mimeType", child.type ?: JSONObject.NULL)
-                .put("directory", child.isDirectory)
-                .put("text", JSONObject.NULL)
+                .put("directory", child.isDirectory).put("text", JSONObject.NULL)
             if (child.isFile && isPlaylistText(name)) {
                 val encoding = if (name.endsWith(".m3u8", ignoreCase = true)) "UTF-8"
                 else context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE)
@@ -225,9 +248,6 @@ class LibraryScanner(private val context: Context) {
     private fun isPlaylistText(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in setOf("cue", "m3u", "m3u8", "pls")
 
-    private fun JSONObject.nullableLong(key: String): Long? =
-        if (isNull(key)) null else optLong(key)
-
-    private fun JSONObject.nullableInt(key: String): Int? =
-        if (isNull(key)) null else optInt(key)
+    private fun JSONObject.nullableLong(key: String): Long? = if (isNull(key)) null else optLong(key)
+    private fun JSONObject.nullableInt(key: String): Int? = if (isNull(key)) null else optInt(key)
 }

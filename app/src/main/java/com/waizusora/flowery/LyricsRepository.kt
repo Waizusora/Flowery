@@ -38,7 +38,7 @@ internal object LyricsRepository {
             // Read legacy files created by SAF providers that appended .txt to a lyric extension.
             ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
 
-    private fun decodeLyricsText(bytes: ByteArray): String {
+    internal fun decodeLyricsText(bytes: ByteArray): String {
         if (bytes.size >= 3 &&
             bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
         ) return bytes.copyOfRange(3, bytes.size).toString(Charsets.UTF_8)
