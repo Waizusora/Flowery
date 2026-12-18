@@ -298,7 +298,7 @@ impl UsbPcmSamples {
         Ok(match decoded {
             GenericAudioBufferRef::U8(buffer) => Self::U8(interleave(&buffer)),
             GenericAudioBufferRef::S16(buffer) => Self::S16(interleave(&buffer)),
-            GenericAudioBufferRef::S24(buffer) => Self::S24(interleave(&buffer).into_iter().map(|sample| sample.inner()).collect()),
+            GenericAudioBufferRef::S24(buffer) => Self::S24(buffer.iter_interleaved().map(|sample| sample.inner()).collect()),
             GenericAudioBufferRef::S32(buffer) => Self::S32(interleave(&buffer)),
             GenericAudioBufferRef::F32(buffer) => Self::F32(interleave(&buffer)),
             GenericAudioBufferRef::F64(buffer) => Self::F64(interleave(&buffer)),
@@ -336,6 +336,29 @@ impl UsbPcmSamples {
             Self::S32(values) => values.clear(),
             Self::F32(values) => values.clear(),
             Self::F64(values) => values.clear(),
+        }
+    }
+
+    /// Discard a bounded prefix without allocating a temporary PCM chunk.
+    /// All variants contain Copy sample types, so compaction is a direct move.
+    pub fn discard_prefix(&mut self, count: usize) -> usize {
+        macro_rules! discard {
+            ($values:expr) => {{
+                let take = count.min($values.len());
+                let remaining = $values.len() - take;
+                $values.copy_within(take.., 0);
+                $values.truncate(remaining);
+                take
+            }};
+        }
+        match self {
+            Self::Empty => 0,
+            Self::U8(values) => discard!(values),
+            Self::S16(values) => discard!(values),
+            Self::S24(values) => discard!(values),
+            Self::S32(values) => discard!(values),
+            Self::F32(values) => discard!(values),
+            Self::F64(values) => discard!(values),
         }
     }
 
@@ -452,6 +475,36 @@ mod reusable_pcm_chunk_tests {
             assert_eq!(next_capacity, capacity, "chunk buffer allocation should be retained");
             source.drain_into(2, &mut output).unwrap();
             assert_eq!(output.len(), 0);
+        }
+    }
+
+    #[test]
+    fn discard_prefix_compacts_samples_without_changing_capacity() {
+        let mut cases = [
+            UsbPcmSamples::U8(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S16(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S24(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S32(vec![1, 2, 3, 4]),
+            UsbPcmSamples::F32(vec![1.0, 2.0, 3.0, 4.0]),
+            UsbPcmSamples::F64(vec![1.0, 2.0, 3.0, 4.0]),
+        ];
+        for samples in &mut cases {
+            let capacity = samples.capacity();
+            assert_eq!(samples.discard_prefix(2), 2);
+            assert_eq!(samples.len(), 2);
+            assert_eq!(samples.capacity(), capacity);
+            match samples {
+                UsbPcmSamples::U8(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S16(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S24(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S32(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::F32(values) => assert_eq!(values, &[3.0, 4.0]),
+                UsbPcmSamples::F64(values) => assert_eq!(values, &[3.0, 4.0]),
+                UsbPcmSamples::Empty => unreachable!(),
+            }
+            assert_eq!(samples.discard_prefix(usize::MAX), 2);
+            assert_eq!(samples.len(), 0);
+            assert_eq!(samples.discard_prefix(1), 0);
         }
     }
 
