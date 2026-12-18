@@ -208,6 +208,17 @@ mod tests {
     }
 
     #[test]
+    fn matches_supported_subtitle_sidecar_when_no_lrc_exists() {
+        let input = r#"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/song.flac","name":"song.flac","uri":"content://song","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/SONG.vtt","name":"SONG.vtt","uri":"content://vtt","mimeType":"text/vtt","directory":false,"text":null}
+        ]}]}"#;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+        assert_eq!(catalog.tracks.len(), 1);
+        assert_eq!(catalog.tracks[0].sidecar_lyrics_uri.as_deref(), Some("content://vtt"));
+    }
+
+    #[test]
     fn matches_sidecars_by_directory_and_builds_playlist_and_cue_tracks() {
         let input = r##"{"roots":[{"name":"Music","entries":[
             {"path":"Album/list.m3u","name":"list.m3u","uri":"content://list","mimeType":null,"directory":false,"text":"#EXTM3U\n#EXTINF:1,First\nsong.flac\n"},

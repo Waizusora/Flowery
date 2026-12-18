@@ -35,7 +35,7 @@ internal data class LibraryScanResult(
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
-class LibraryScanner(private val context: Context) {
+internal class LibraryScanner(private val context: Context) {
     companion object { const val METADATA_VERSION = 1 }
 
     fun scan(
@@ -133,7 +133,7 @@ class LibraryScanner(private val context: Context) {
                 }
 
                 val priorRecords = previousLyrics[key].orEmpty()
-                val embedded = if (unchanged || isVirtual) {
+                val embedded = if (unchanged) {
                     priorRecords.firstOrNull { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
                         ?: embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
                 } else {
