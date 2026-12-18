@@ -12,8 +12,28 @@
 - Existing parsers continue to support LRC, plain text, SRT, WebVTT, ASS/SSA,
   TTML, and SAMI/SMI.
 
+## MP-4 and MP-5 SQLite lyric index
+
+- Embedded tag lyrics are read through a dedicated Lofty/JNI path during a
+  library scan; album-art payloads are not decoded as part of lyric indexing.
+- Sidecar matching is case-insensitive and uses the same directory and stem.
+  Preferred formats are LRC, ASS/SSA, WebVTT, SRT, TTML, SAMI/SMI, then TXT.
+- `track_lyrics` stores one embedded and one sidecar record per stable queue
+  identity, including format, synchronization flag, SHA-256 content hash,
+  source URI, and sidecar modification time.
+- Catalog rows and lyric rows are updated in one SQLite transaction. Existing
+  lyric rows survive metadata-only saves; removed tracks cascade-delete their
+  lyric records. Schema v4 upgrades add the lyric table without dropping tracks.
+- Cached lyrics are loaded before playback falls back to reading the audio or
+  sidecar document. Each lyric document remains bounded to 2 MiB.
+
 ## Automated validation
 
+- `TrackLyricsRecordTest` verifies content hashing and input validation.
+- `LibraryIndexStoreLyricsIntegrationTest` verifies source separation,
+  persistence, metadata-only preservation, transactional rollback, cascade
+  cleanup, and v4 schema migration.
+- Native catalog tests verify sidecar format precedence and matching.
 - `LyricsInputLimitsTest` verifies empty input, the exact 2 MiB boundary, and
   rejection above the limit.
 - Existing parser golden fixtures and format-specific tests remain part of CI.
