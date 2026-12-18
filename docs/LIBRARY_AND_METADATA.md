@@ -211,3 +211,63 @@ flowery-sqlite-benchmark. The measurements above are emulator diagnostics,
 not physical-device performance claims. They do not measure USB transport
 throughput, DAC behavior, AAudio callback deadline/jitter, or sustained
 hardware playback. Those remain part of MP-9 physical validation.
+
+## MP-8 regression and benchmark validation
+
+MP-8 validates the completed MP-7 changes against the branch CI pipeline. The
+successful CI run on 2026-12-18 (workflow run 50331794545, commit
+3172e1ee033327d6698ffec5dfa4c2f2c165c7f7) completed all build jobs:
+
+- 501 Rust unit tests passed; 0 failed.
+- Android JVM unit tests, Kotlin/JNI declaration checks, native Android target
+  compilation, Android ABI/libusb checks, Rust Clippy, APK builds, and Android
+  lint completed successfully.
+- Android emulator instrumentation completed 24 tests; 0 skipped and 0 failed.
+- The benchmark-report collection verified 9 audio-decode rows (three
+  durations multiplied by three repetitions) and 3 SQLite catalog rows.
+- Debug and release APK assembly completed successfully.
+
+This is a regression/CI result for the tested commit, not a guarantee of
+physical USB compatibility. Emulator tests do not validate a real USB host
+controller, USB DAC firmware, isochronous transport timing, or analog output.
+Compiler warnings remain non-fatal and should be reviewed separately from
+test failures.
+
+## MP-9 physical Android and USB DAC validation
+
+MP-9 must be performed on physical Android hardware with the target USB DAC.
+Record the Android device/model, Android version/build, DAC manufacturer/model,
+USB bus speed, firmware (if available), cable/adapter, power arrangement, and
+the exact Flowery commit/APK under test. Preserve logs and descriptor snapshots
+for every failure.
+
+Run the following checks in order:
+
+1. Connect and disconnect the DAC repeatedly. Verify USB permission prompts,
+   interface discovery, clean session teardown, and recovery after reconnect.
+2. Capture the raw configuration descriptors. Verify the selected AudioControl
+   and AudioStreaming interfaces, alternate settings, endpoint addresses,
+   endpoint attributes/lengths, and feedback endpoint association.
+3. Exercise UAC1 and UAC2 devices separately where available. Verify clock
+   source/selector/multiplier topology and that unsupported or malformed
+   descriptor graphs are rejected without starting playback.
+4. Test each DAC-advertised PCM format, valid bit depth, channel count, and
+   sample rate. Confirm that the selected alternate setting and packet sizing
+   match the negotiated stream configuration.
+5. Test asynchronous feedback operation where the DAC advertises it. Record
+   feedback values, underruns/overruns, playback status, and any USB transfer
+   errors; verify stable long-duration playback.
+6. Exercise start, pause, resume, seek, stop, track change, app backgrounding,
+   screen lock/unlock, route changes, unplug during playback, and reconnect.
+   Verify that resources are released and playback state remains coherent.
+7. Run sustained playback for at least 60 minutes for each representative
+   device/format combination. Record dropouts, audible glitches, disconnects,
+   CPU/memory observations, and device temperature if available.
+8. Repeat after a cold app launch and after Android process recreation. Confirm
+   that no stale USB session or descriptor state is reused.
+
+A physical test record is complete only when the device/DAC details, selected
+UAC version, descriptors, format/rate/channel matrix, test duration, observed
+errors, and pass/fail outcome are attached. Do not mark MP-9 passed based on an
+emulator run or a successful build alone. The physical validation remains
+pending until these records are collected and reviewed.
