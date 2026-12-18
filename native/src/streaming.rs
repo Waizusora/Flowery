@@ -2148,3 +2148,98 @@ mod tests {
     }
 
 }
+
+/// Diagnostic full-stream decoder benchmark used by Android instrumentation tests.
+/// It decodes to EOF without opening an audio output device and reuses the typed
+/// destination buffer, matching the decoder's worker-side chunk ownership model.
+/// Result: [frames, packets, sample_rate, channels, valid_bits, data_format,
+/// duration_ms, peak_combined_typed_buffer_capacity_samples].
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStreamForBenchmark(
+    mut env: JNIEnv, _class: JClass, fd: jint, extension: JString,
+) -> jni::sys::jlongArray {
+    let extension = match env.get_string(&extension) {
+        Ok(value) => value.to_string_lossy().into_owned(),
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let mut decoder = match StreamDecoder::new(fd, &extension) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    if decoder.is_dsd() {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "The MP-7 PCM decoder benchmark accepts PCM codecs, not DSD streams",
+        );
+        return std::ptr::null_mut();
+    }
+
+    let sample_rate = decoder.source_rate;
+    let channels = decoder.channels;
+    let valid_bits = decoder.source_bits;
+    let data_format = decoder.source_data_format;
+    let mut decoded_frames = 0_u64;
+    let mut decoded_packets = 0_u64;
+    let mut reusable_output = crate::pcm_format::UsbPcmSamples::Empty;
+    let mut peak_buffer_capacity = 0_usize;
+
+    loop {
+        match decoder.decode_packet() {
+            Ok(true) => {
+                decoded_packets = decoded_packets.saturating_add(1);
+                let Some(pending) = decoder.usb_pending.as_mut() else {
+                    let _ = env.throw_new("java/lang/IllegalStateException", "Decoder produced no pending PCM buffer");
+                    return std::ptr::null_mut();
+                };
+                let take = pending.len();
+                if take == 0 {
+                    continue;
+                }
+                if let Err(error) = pending.drain_into(take, &mut reusable_output) {
+                    let _ = env.throw_new("java/lang/IllegalStateException", error);
+                    return std::ptr::null_mut();
+                }
+                decoded_frames = decoded_frames.saturating_add((reusable_output.len() / channels) as u64);
+                peak_buffer_capacity = peak_buffer_capacity.max(
+                    pending.capacity().saturating_add(reusable_output.capacity()),
+                );
+            }
+            Ok(false) => break,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalStateException", error);
+                return std::ptr::null_mut();
+            }
+        }
+    }
+
+    let duration_ms = decoder.duration_ms;
+    let values: [jni::sys::jlong; 8] = [
+        decoded_frames.min(i64::MAX as u64) as jni::sys::jlong,
+        decoded_packets.min(i64::MAX as u64) as jni::sys::jlong,
+        sample_rate.min(i64::MAX as usize) as jni::sys::jlong,
+        channels.min(i64::MAX as usize) as jni::sys::jlong,
+        i64::from(valid_bits) as jni::sys::jlong,
+        i64::from(data_format) as jni::sys::jlong,
+        duration_ms.min(i64::MAX as u64) as jni::sys::jlong,
+        peak_buffer_capacity.min(i64::MAX as usize) as jni::sys::jlong,
+    ];
+    let output = match env.new_long_array(values.len() as i32) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    if let Err(error) = env.set_long_array_region(&output, 0, &values) {
+        let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
