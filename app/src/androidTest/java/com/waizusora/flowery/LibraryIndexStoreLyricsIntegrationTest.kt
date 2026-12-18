@@ -149,7 +149,7 @@ class LibraryIndexStoreLyricsIntegrationTest {
         val store = LibraryIndexStore(context)
         try {
             assertEquals(1, store.countFolder("/legacy"))
-            assertTrue(store.loadAllLyrics().isEmpty())
+            assertTrue(store.loadAllLyricsMetadata().isEmpty())
             val database = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
             val tableExists = database.rawQuery(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='track_lyrics'", null,
