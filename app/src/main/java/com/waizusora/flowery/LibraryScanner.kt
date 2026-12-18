@@ -135,12 +135,27 @@ internal class LibraryScanner(private val context: Context) {
                 val priorSources = previousLyrics[key].orEmpty()
                 val sourcesToReplace = linkedSetOf<String>()
                 val recordsToWrite = mutableListOf<TrackLyricsRecord>()
-                val hadEmbedded = priorSources.any { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
-                if (!unchanged || !hadEmbedded) {
-                    val embedded = embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
+                val previousEmbedded = priorSources.firstOrNull {
+                    it.source == TrackLyricsRecord.SOURCE_EMBEDDED
+                }
+                val embeddedUnchanged = previousEmbedded?.sourceUri == uri.toString() &&
+                    previousEmbedded.lastModifiedMs == lastModifiedMs &&
+                    previousEmbedded.sourceSizeBytes == sizeBytes
+                if (!embeddedUnchanged) {
+                    val embedded = embeddedByUri.getOrPut(uri.toString()) {
+                        readEmbeddedLyrics(uri, sizeBytes, lastModifiedMs)
+                    }
                     if (embedded != null) {
                         sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
                         recordsToWrite += embedded
+                    } else if (previousEmbedded != null && (
+                            previousEmbedded.sourceUri != uri.toString() ||
+                                (sizeBytes != null && previousEmbedded.sourceSizeBytes != sizeBytes) ||
+                                (lastModifiedMs != null && previousEmbedded.lastModifiedMs != lastModifiedMs)
+                            )) {
+                        // The audio source is observably different; do not keep lyrics
+                        // extracted from its previous contents when re-extraction fails.
+                        sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
                     }
                 }
 
@@ -152,19 +167,26 @@ internal class LibraryScanner(private val context: Context) {
                     if (previousSidecar != null) sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
                 } else {
                     val uriText = sidecarUri.toString()
-                    val modified = documentStats[uriText]?.second
+                    val sidecarStats = documentStats[uriText]
+                    val modified = sidecarStats?.second
+                    val sidecarSize = sidecarStats?.first
                     val unchangedSidecar = previousSidecar?.sourceUri == uriText &&
-                        modified != null && previousSidecar.lastModifiedMs == modified
+                        previousSidecar.lastModifiedMs == modified &&
+                        previousSidecar.sourceSizeBytes == sidecarSize
                     if (!unchangedSidecar) {
                         val sidecar = sidecarByUri.getOrPut(uriText) {
-                            readSidecarLyrics(sidecarUri, modified)
+                            readSidecarLyrics(sidecarUri, modified, sidecarSize)
                         }
                         if (sidecar != null) {
                             sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
                             recordsToWrite += sidecar
-                        } else if (previousSidecar?.sourceUri != uriText) {
-                            // Do not discard a previously indexed sidecar on a
-                            // transient read/permission failure for the same URI.
+                        } else if (previousSidecar != null && (
+                                previousSidecar.sourceUri != uriText ||
+                                    (sidecarSize != null && previousSidecar.sourceSizeBytes != sidecarSize) ||
+                                    (modified != null && previousSidecar.lastModifiedMs != modified)
+                                )) {
+                            // A changed source that cannot be read must invalidate
+                            // its old record; unchanged/unverifiable sources are preserved.
                             sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
                         }
                     }
@@ -202,7 +224,7 @@ internal class LibraryScanner(private val context: Context) {
         }
     }
 
-    private fun readEmbeddedLyrics(uri: Uri): TrackLyricsRecord? = runCatching {
+    private fun readEmbeddedLyrics(uri: Uri, sizeBytes: Long?, lastModifiedMs: Long?): TrackLyricsRecord? = runCatching {
         val extension = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfterLast('.', "").lowercase()
         val content = context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             NativeAudio.nativeReadEmbeddedLyricsFromFd(descriptor.fd, extension, context.cacheDir.absolutePath)
@@ -220,10 +242,12 @@ internal class LibraryScanner(private val context: Context) {
             content,
             synchronized,
             sourceUri = uri.toString(),
+            lastModifiedMs = lastModifiedMs,
+            sourceSizeBytes = sizeBytes,
         )
     }.getOrNull()
 
-    private fun readSidecarLyrics(uri: Uri, lastModifiedMs: Long?): TrackLyricsRecord? = runCatching {
+    private fun readSidecarLyrics(uri: Uri, lastModifiedMs: Long?, sizeBytes: Long?): TrackLyricsRecord? = runCatching {
         val extension = LyricsRepository.sidecarFormat(uri.lastPathSegment.orEmpty())
         val bytes = context.contentResolver.openInputStream(uri)?.use { LyricsInputLimits.readBounded(it) }
             ?: return@runCatching null
@@ -234,6 +258,7 @@ internal class LibraryScanner(private val context: Context) {
         TrackLyricsRecord.create(
             TrackLyricsRecord.SOURCE_SIDECAR, extension, content, extension != "txt",
             sourceUri = uri.toString(), lastModifiedMs = lastModifiedMs,
+            sourceSizeBytes = sizeBytes,
         )
     }.getOrNull()
 
