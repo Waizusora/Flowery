@@ -27,3 +27,27 @@ class TrackLyricsRecordTest {
         }
     }
 }
+
+    @Test
+    fun lyricsUpdateRequiresRecordsToMatchReplacedSources() {
+        val record = TrackLyricsRecord.create("embedded", "lrc", "line", false)
+        val update = TrackLyricsUpdate(setOf("embedded"), listOf(record))
+
+        assertEquals(setOf("embedded"), update.sources)
+        assertEquals(listOf(record), update.records)
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackLyricsUpdate(setOf("sidecar"), listOf(record))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackLyricsUpdate(setOf("remote"), emptyList())
+        }
+    }
+
+    @Test
+    fun lyricsMetadataRetainsSourceFreshnessIdentity() {
+        val metadata = TrackLyricsMetadata("sidecar", "content://lyrics/song.lrc", 1234L)
+
+        assertEquals("sidecar", metadata.source)
+        assertEquals("content://lyrics/song.lrc", metadata.sourceUri)
+        assertEquals(1234L, metadata.lastModifiedMs)
+    }
