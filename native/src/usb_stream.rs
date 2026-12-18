@@ -2651,6 +2651,12 @@ pub(super) fn set_paused(session: i64, paused: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// A missing feedback sample is stale only when the selected stream actually requires feedback.
+/// Synchronous/adaptive endpoints legitimately have no feedback endpoint or telemetry.
+fn feedback_stale_for_status(feedback_configured: bool, tracker_stale: bool) -> bool {
+    feedback_configured && tracker_stale
+}
+
 #[cfg(target_os = "android")]
 pub(super) fn status(
     session: i64,
@@ -2658,15 +2664,17 @@ pub(super) fn status(
     let map = workers().lock().unwrap_or_else(|e| e.into_inner());
     match map.get(&session) {
         Some(worker) => {
-            let (rate, last_rate, age_ms, samples, rejected, stale) =
+            let (rate, last_rate, age_ms, samples, rejected, tracker_stale) =
                 worker.feedback_telemetry.snapshot();
+            let feedback_configured = worker.config.feedback_endpoint.is_some();
             (
                 worker.status.load(Ordering::Acquire),
                 worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 worker.played_frames.load(Ordering::Acquire),
                 worker.pause_drained.load(Ordering::Acquire),
-                rate, last_rate, age_ms, samples, rejected, stale,
-                worker.config.feedback_endpoint.is_some(),
+                rate, last_rate, age_ms, samples, rejected,
+                feedback_stale_for_status(feedback_configured, tracker_stale),
+                feedback_configured,
             )
         }
         None => (-1, "USB stream worker is not running".into(), 0, false,
@@ -2679,6 +2687,18 @@ mod tests {
     use super::PcmQueue;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
+
+    #[test]
+    fn absent_feedback_endpoint_is_not_reported_as_stale() {
+        assert!(!super::feedback_stale_for_status(false, true));
+        assert!(!super::feedback_stale_for_status(false, false));
+    }
+
+    #[test]
+    fn configured_feedback_preserves_stale_tracking() {
+        assert!(super::feedback_stale_for_status(true, true));
+        assert!(!super::feedback_stale_for_status(true, false));
+    }
 
     #[test]
     fn startup_prebuffer_waits_until_watermark_is_reached() {
