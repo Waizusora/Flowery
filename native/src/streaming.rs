@@ -2183,8 +2183,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
 
     let sample_rate = decoder.source_rate;
     let channels = decoder.channels;
-    let valid_bits = decoder.source_bits;
-    let data_format = decoder.source_data_format;
+    let mut valid_bits = decoder.source_bits;
+    let mut data_format = decoder.source_data_format;
     let mut decoded_frames = 0_u64;
     let mut decoded_packets = 0_u64;
     let mut reusable_output = crate::pcm_format::UsbPcmSamples::Empty;
@@ -2205,6 +2205,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
                 if let Err(error) = pending.drain_into(take, &mut reusable_output) {
                     let _ = env.throw_new("java/lang/IllegalStateException", error);
                     return std::ptr::null_mut();
+                }
+                if decoded_packets == 1 {
+                    // WAV and other lossless container probes may omit sample_format.
+                    // Publish the representation actually emitted by Symphonia.
+                    match crate::pcm_format::decoded_output_format(&reusable_output, valid_bits) {
+                        Ok((actual_bits, actual_format)) => {
+                            valid_bits = actual_bits;
+                            data_format = actual_format;
+                        }
+                        Err(error) => {
+                            let _ = env.throw_new("java/lang/IllegalStateException", error);
+                            return std::ptr::null_mut();
+                        }
+                    }
                 }
                 decoded_frames = decoded_frames.saturating_add((reusable_output.len() / channels) as u64);
                 peak_buffer_capacity = peak_buffer_capacity.max(
