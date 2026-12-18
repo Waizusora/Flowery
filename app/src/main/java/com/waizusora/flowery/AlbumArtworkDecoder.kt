@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import java.io.ByteArrayInputStream
-import java.security.MessageDigest
 
 /**
  * Decodes embedded artwork to a bounded bitmap for MediaSession metadata.
@@ -29,14 +28,13 @@ internal object AlbumArtworkDecoder {
             (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    @Synchronized
     fun decode(encoded: ByteArray): DecodedArtwork? {
         if (encoded.isEmpty() || encoded.size > MAX_ENCODED_BYTES) return null
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest(encoded)
-            .joinToString("") { byte -> "%02x".format(byte) }
+        val key = ArtworkCacheKey.sha256(encoded)
 
-        cache.get(key)?.let { return DecodedArtwork(key, it) }
+        synchronized(cache) {
+            cache.get(key)?.let { return DecodedArtwork(key, it) }
+        }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ByteArrayInputStream(encoded).use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -67,7 +65,13 @@ internal object AlbumArtworkDecoder {
             decoded
         }
 
-        cache.put(key, output)
+        synchronized(cache) {
+            cache.get(key)?.let { cached ->
+                if (cached !== output) output.recycle()
+                return DecodedArtwork(key, cached)
+            }
+            cache.put(key, output)
+        }
         return DecodedArtwork(key, output)
     }
 
