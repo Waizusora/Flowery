@@ -22,7 +22,7 @@ class LibraryIndexStoreLyricsIntegrationTest {
         val embedded = TrackLyricsRecord.create("embedded", "lrc", "[00:01.00]embedded", true)
         val sidecar = TrackLyricsRecord.create(
             "sidecar", "vtt", "00:00:01.000 --> 00:00:02.000\nsidecar",
-            true, "content://lyrics/track.vtt", 1234L,
+            true, "content://lyrics/track.vtt", 1234L, 42L,
         )
         val store = LibraryIndexStore(context)
         try {
@@ -99,6 +99,104 @@ class LibraryIndexStoreLyricsIntegrationTest {
             store.save(emptyList())
             assertTrue(store.loadAllLyricsMetadata().isEmpty())
             assertEquals(0, store.load().size)
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
+    @Test
+    fun versionFiveUpgradeAddsSourceSizeAndPreservesIndexedLyrics() {
+        val context = freshContext()
+        val file = context.getDatabasePath(DATABASE_NAME)
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+            database.execSQL(
+                """
+                CREATE TABLE tracks (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album_artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    genre TEXT NOT NULL,
+                    metadata_version INTEGER NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent(),
+            )
+            database.execSQL(
+                """
+                CREATE TABLE track_lyrics (
+                    stable_key TEXT NOT NULL,
+                    source TEXT NOT NULL CHECK(source IN ('embedded', 'sidecar')),
+                    format TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    synchronized INTEGER NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    source_uri TEXT,
+                    last_modified_ms INTEGER,
+                    PRIMARY KEY(stable_key, source),
+                    FOREIGN KEY(stable_key) REFERENCES tracks(stable_key) ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            database.execSQL(
+                """
+                INSERT INTO tracks (
+                    stable_key, uri, title, artist, album_artist, album, genre, metadata_version, folder
+                ) VALUES ('v5-key', 'content://music/v5', 'Version Five', '', '', '', '', 1, '/v5')
+                """.trimIndent(),
+            )
+            database.execSQL(
+                """
+                INSERT INTO track_lyrics (
+                    stable_key, source, format, content, synchronized, content_hash, source_uri, last_modified_ms
+                ) VALUES (
+                    'v5-key', 'sidecar', 'lrc', '[00:01.00]legacy', 1,
+                    'legacy-hash', 'content://lyrics/legacy.lrc', 5678
+                )
+                """.trimIndent(),
+            )
+            database.execSQL("PRAGMA user_version = 5")
+        }
+
+        val store = LibraryIndexStore(context)
+        try {
+            val legacyTrack = AudioTrackItem(
+                uri = Uri.parse("content://music/v5"),
+                title = "Version Five",
+                folder = "/v5",
+            )
+            val lyrics = store.loadLyrics(legacyTrack).single()
+            assertEquals("legacy-hash", lyrics.contentHash)
+            assertEquals("content://lyrics/legacy.lrc", lyrics.sourceUri)
+            assertEquals(5678L, lyrics.lastModifiedMs)
+            assertEquals(null, lyrics.sourceSizeBytes)
+            assertEquals(1, store.countFolder("/v5"))
+
+            val columns = SQLiteDatabase.openDatabase(
+                file.path, null, SQLiteDatabase.OPEN_READONLY,
+            ).use { database ->
+                database.rawQuery("PRAGMA table_info(track_lyrics)", null).use { cursor ->
+                    buildSet {
+                        val nameColumn = cursor.getColumnIndexOrThrow("name")
+                        while (cursor.moveToNext()) add(cursor.getString(nameColumn))
+                    }
+                }
+            }
+            assertTrue("v6 migration must add source_size_bytes", "source_size_bytes" in columns)
         } finally {
             store.close()
             context.deleteDatabase(DATABASE_NAME)
