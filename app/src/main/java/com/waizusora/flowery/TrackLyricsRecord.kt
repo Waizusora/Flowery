@@ -47,7 +47,16 @@ internal data class TrackLyricsMetadata(
     val sourceUri: String?,
     val lastModifiedMs: Long?,
     val sourceSizeBytes: Long? = null,
-)
+) {
+    fun matches(uri: String, modifiedMs: Long?, sizeBytes: Long?): Boolean =
+        sourceUri == uri && lastModifiedMs == modifiedMs && sourceSizeBytes == sizeBytes
+
+    /** True only when a changed source attribute was actually observed. */
+    fun differsFromKnown(uri: String, modifiedMs: Long?, sizeBytes: Long?): Boolean =
+        sourceUri != uri ||
+            (modifiedMs != null && lastModifiedMs != modifiedMs) ||
+            (sizeBytes != null && sourceSizeBytes != sizeBytes)
+}
 
 /** Source-scoped changes produced by one library scan for a stable track identity. */
 internal data class TrackLyricsUpdate(
