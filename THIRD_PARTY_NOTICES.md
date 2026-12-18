@@ -13,6 +13,9 @@ The copyright attribution column identifies the upstream notice or project autho
 | dsd-file | 0.1.0 | Streaming DSF and DSDIFF reader | otoya-studio contributors; retain upstream notices | MIT OR Apache-2.0 |
 | dsd-dst | 0.1.0 | Lossless DST frame decoding | otoya-studio contributors; retain upstream notices | MIT OR Apache-2.0 |
 | symphonia-opus | 0.1.1 | Pure-Rust Opus decoding | The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution | MPL-2.0 |
+| dsd-pcm | 0.1.0 | DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking | otoya-studio contributors; retain upstream notices | MIT OR Apache-2.0 |
+| dsd-file | 0.1.0 | Streaming DSF and DSDIFF reader | otoya-studio contributors; retain upstream notices | MIT OR Apache-2.0 |
+| dsd-dst | 0.1.0 | Lossless DST frame decoding | otoya-studio contributors; retain upstream notices | MIT OR Apache-2.0 |
 | Lofty | 0.25.5 | Audio metadata and tag reading/writing | Serial and Lofty contributors; retain upstream notices | MIT OR Apache-2.0 |
 | jni | 0.21.x | Rust/JVM native interface | Josh Chase and JNI-RS contributors; retain upstream notices | MIT OR Apache-2.0 |
 | serde | 1.x | Data serialization | Erick Tryzelaar, David Tolnay, and contributors | MIT OR Apache-2.0 |
@@ -35,17 +38,17 @@ The copyright attribution column identifies the upstream notice or project autho
 | DocumentFile | 1.1.0 | Document provider access | Android Open Source Project contributors | Apache-2.0 |
 | AndroidX Core KTX | 1.16.0 | Android platform compatibility utilities | Android Open Source Project contributors | Apache-2.0 |
 
-## Noto Sans
+## Inter
 
-Flowery bundles the Noto Sans variable font for application typography. The Android build downloads the unmodified font from the Google Fonts repository at the immutable revision pinned in `app/build.gradle.kts`.
+Flowery bundles the Inter variable font for application typography. The Android build downloads the unmodified font from the Google Fonts repository at the immutable revision pinned in `app/build.gradle.kts`.
 
-- Font: Noto Sans variable (width and weight axes), `NotoSans[wdth,wght].ttf`
-- Copyright: Copyright 2022 The Noto Project Authors
+- Font: Inter variable (`Inter[opsz,wght].ttf`), packaged as `res/font/inter.ttf`
+- Copyright: Copyright 2020 The Inter Project Authors
 - License: SIL Open Font License 1.1 (OFL-1.1)
-- License text: [LICENSES/NotoSans-OFL.txt](LICENSES/NotoSans-OFL.txt)
-- Upstream source: https://github.com/google/fonts/tree/86aced91de05cd4f96a06838124cca45be337b2b/ofl/notosans
+- License text: [LICENSES/Inter-OFL.txt](LICENSES/Inter-OFL.txt)
+- Upstream source: https://github.com/google/fonts/tree/dbfdcd6cf817c18d0ea706577a40d9c490f2d821/ofl/inter
 
-The bundled font covers its supported Latin, Greek, and Cyrillic glyphs. Other scripts use Android's platform font fallback.
+Inter is downloaded at build time and bundled into the Android application; the source file is not checked into the repository.
 
 ## Android platform APIs
 
