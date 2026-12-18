@@ -38,3 +38,26 @@ internal data class TrackLyricsRecord(
         }
     }
 }
+
+/** Lightweight source identity used to decide whether an indexed lyric needs rereading. */
+internal data class TrackLyricsMetadata(
+    val source: String,
+    val sourceUri: String?,
+    val lastModifiedMs: Long?,
+)
+
+/** Source-scoped changes produced by one library scan for a stable track identity. */
+internal data class TrackLyricsUpdate(
+    val sources: Set<String>,
+    val records: List<TrackLyricsRecord>,
+) {
+    init {
+        require(sources.all {
+            it == TrackLyricsRecord.SOURCE_EMBEDDED ||
+                it == TrackLyricsRecord.SOURCE_SIDECAR
+        }) { "Unsupported lyrics update source." }
+        require(records.all { it.source in sources }) {
+            "Lyrics records must belong to a source being replaced."
+        }
+    }
+}
