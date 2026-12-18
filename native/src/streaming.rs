@@ -888,8 +888,9 @@ impl StreamDecoder {
                     let decoded_frames = (samples.len() / self.channels) as u64;
                     let discard_samples = self.discard_source_frames.min(decoded_frames) as usize * self.channels;
                     if discard_samples > 0 {
-                        let _ = samples.drain(discard_samples);
-                        self.discard_source_frames -= (discard_samples / self.channels) as u64;
+                        let discarded = samples.discard_prefix(discard_samples);
+                        debug_assert_eq!(discarded, discard_samples);
+                        self.discard_source_frames -= (discarded / self.channels) as u64;
                     }
                     if let Some(pending) = self.usb_pending.as_mut() {
                         pending.append(samples).map_err(str::to_string)?;
