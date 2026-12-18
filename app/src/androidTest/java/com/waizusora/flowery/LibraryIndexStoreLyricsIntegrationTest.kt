@@ -145,6 +145,7 @@ class LibraryIndexStoreLyricsIntegrationTest {
             uri = Uri.parse("content://music/v5"),
             title = "Version Five",
             folder = "/v5",
+            mimeType = "audio/flac",
         )
         val legacyKey = LibraryIndexStore.stableKey(legacyTrack)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
