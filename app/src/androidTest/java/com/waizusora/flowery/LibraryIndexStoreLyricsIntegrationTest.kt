@@ -26,9 +26,9 @@ class LibraryIndexStoreLyricsIntegrationTest {
         )
         val store = LibraryIndexStore(context)
         try {
-            store.save(listOf(track), mapOf(key to listOf(embedded, sidecar)))
+            store.save(listOf(track), mapOf(key to TrackLyricsUpdate(setOf("embedded", "sidecar"), listOf(embedded, sidecar))))
             assertEquals(listOf(embedded, sidecar), store.loadLyrics(track))
-            assertEquals(setOf(key), store.loadAllLyrics().keys)
+            assertEquals(setOf(key), store.loadAllLyricsMetadata().keys)
 
             store.save(listOf(track.copy(title = "Edited title")))
             assertEquals(listOf(embedded, sidecar), store.loadLyrics(track))
@@ -48,7 +48,7 @@ class LibraryIndexStoreLyricsIntegrationTest {
         val replacementLyrics = TrackLyricsRecord.create("sidecar", "lrc", "[00:01.00]replacement", true)
         val store = LibraryIndexStore(context)
         try {
-            store.save(listOf(original), mapOf(key to listOf(originalLyrics)))
+            store.save(listOf(original), mapOf(key to TrackLyricsUpdate(setOf("embedded"), listOf(originalLyrics))))
             SQLiteDatabase.openDatabase(
                 context.getDatabasePath(DATABASE_NAME).path, null, SQLiteDatabase.OPEN_READWRITE,
             ).use { database ->
@@ -68,7 +68,7 @@ class LibraryIndexStoreLyricsIntegrationTest {
             try {
                 store.save(
                     listOf(original.copy(title = "Should roll back")),
-                    mapOf(key to listOf(replacementLyrics)),
+                    mapOf(key to TrackLyricsUpdate(setOf("sidecar"), listOf(replacementLyrics))),
                 )
             } catch (_: SQLiteException) {
                 failed = true
@@ -91,10 +91,13 @@ class LibraryIndexStoreLyricsIntegrationTest {
         try {
             store.save(
                 listOf(track),
-                mapOf(key to listOf(TrackLyricsRecord.create("embedded", "text", "lyrics", false))),
+                mapOf(key to TrackLyricsUpdate(
+                    setOf("embedded"),
+                    listOf(TrackLyricsRecord.create("embedded", "text", "lyrics", false)),
+                )),
             )
             store.save(emptyList())
-            assertTrue(store.loadAllLyrics().isEmpty())
+            assertTrue(store.loadAllLyricsMetadata().isEmpty())
             assertEquals(0, store.load().size)
         } finally {
             store.close()

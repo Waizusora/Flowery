@@ -708,11 +708,11 @@ class MainActivity : ComponentActivity() {
         io.execute {
             try {
                 require(roots.isNotEmpty()) { "No enabled library folders" }
-                val previousLyrics = libraryIndexStore.loadAllLyrics()
+                val previousLyrics = libraryIndexStore.loadAllLyricsMetadata()
                 val scan = LibraryScanner(this).scan(
                     roots, previousIndex = tracks.toList(), previousLyrics = previousLyrics,
                 )
-                libraryIndexStore.save(scan.tracks, scan.lyricsByTrack)
+                libraryIndexStore.save(scan.tracks, scan.lyricsUpdates)
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(scan.tracks)
@@ -740,8 +740,7 @@ class MainActivity : ComponentActivity() {
                 val mergedTracks = previousTracks.filterNot {
                     it.folder == folder.name || it.folder.startsWith("${folder.name}/")
                 } + refreshed.tracks
-                val mergedLyrics = previousLyrics.filterKeys { it !in replacedKeys } + refreshed.lyricsByTrack
-                libraryIndexStore.save(mergedTracks, mergedLyrics)
+                libraryIndexStore.save(mergedTracks, refreshed.lyricsUpdates)
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(mergedTracks)
