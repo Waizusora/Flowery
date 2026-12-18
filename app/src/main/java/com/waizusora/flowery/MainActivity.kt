@@ -730,7 +730,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             try {
                 val previousTracks = tracks.toList()
-                val previousLyrics = libraryIndexStore.loadAllLyrics()
+                val previousLyrics = libraryIndexStore.loadAllLyricsMetadata()
                 val refreshed = LibraryScanner(this).scan(
                     listOf(folder), previousIndex = previousTracks, previousLyrics = previousLyrics,
                 )

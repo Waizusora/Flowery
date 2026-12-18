@@ -18,7 +18,9 @@ preserves lyric rows; a scan explicitly replaces indexed lyric sources.
 
 - Lyrics are extracted through a dedicated Lofty JNI entry point.
 - The extraction path does not serialize or base64-encode album artwork.
-- Unchanged tracks reuse their indexed embedded lyric record.
+- Unchanged tracks reuse their indexed embedded lyric record. An empty
+  embedded record marks a successful scan of a file with no embedded lyrics,
+  avoiding repeated tag reads on every later scan.
 - Changed audio files trigger a fresh embedded lyric extraction.
 - Unsupported or malformed tags do not abort the library scan.
 

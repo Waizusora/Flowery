@@ -197,10 +197,13 @@ internal class LibraryScanner(private val context: Context) {
         val content = context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             NativeAudio.nativeReadEmbeddedLyricsFromFd(descriptor.fd, extension, context.cacheDir.absolutePath)
         }.orEmpty()
-        if (content.isBlank() || content.toByteArray(Charsets.UTF_8).size > LyricsInputLimits.MAX_LYRICS_BYTES) {
+        if (content.toByteArray(Charsets.UTF_8).size > LyricsInputLimits.MAX_LYRICS_BYTES) {
             return@runCatching null
         }
-        val synchronized = runCatching { LrcParser.parse(content).isNotEmpty() }.getOrDefault(false)
+        // Persist an empty sentinel so files without embedded lyrics are not
+        // re-opened by Lofty on every subsequent library scan.
+        val synchronized = content.isNotBlank() &&
+            runCatching { LrcParser.parse(content).isNotEmpty() }.getOrDefault(false)
         TrackLyricsRecord.create(
             TrackLyricsRecord.SOURCE_EMBEDDED,
             if (synchronized) "lrc" else "text",
