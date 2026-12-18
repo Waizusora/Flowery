@@ -658,3 +658,21 @@ validation must confirm that ordinary playback starts without
 `USB_RING_DRY`, including resampled 96/192 kHz sources routed to a 44.1/48 kHz
 UAC1 DAC. The change does not alter UAC1 descriptor parsing, endpoint
 synchronization, clock negotiation, or UAC2 behavior.
+
+
+## Feedback status semantics when an endpoint is not configured
+
+The runtime status field `feedbackStale` now applies only when the selected
+stream has an explicit feedback endpoint. If `feedbackEndpointConfigured=false`,
+then `feedbackStale=false`: the absence of feedback samples is expected and is
+not a stale-clock condition. This covers synchronous and adaptive endpoint
+modes that do not use explicit feedback. For streams with an explicit feedback
+endpoint, the existing 500 ms freshness threshold and feedback reacquisition
+behavior are unchanged.
+
+Native regression tests cover both cases: an absent endpoint never reports
+stale, while a configured endpoint preserves the tracker's stale/fresh result.
+The change affects diagnostics only; it does not alter endpoint selection,
+clock negotiation, or packet scheduling. On the captured AB17X descriptor,
+both playback alternates are synchronous (sync type 3) and have no feedback
+endpoint, so `feedbackStale` is not applicable to those streams.
