@@ -43,11 +43,22 @@ class TrackLyricsRecordTest {
     }
 
     @Test
+    fun sourceFreshnessUsesUriModificationTimeAndSize() {
+        val metadata = TrackLyricsMetadata("sidecar", "content://lyrics/song.lrc", 1234L, 42L)
+
+        assertEquals(true, metadata.matches("content://lyrics/song.lrc", 1234L, 42L))
+        assertEquals(false, metadata.matches("content://lyrics/song.lrc", 1234L, 43L))
+        assertEquals(true, metadata.differsFromKnown("content://lyrics/song.lrc", 1234L, 43L))
+        assertEquals(false, metadata.differsFromKnown("content://lyrics/song.lrc", null, null))
+    }
+
+    @Test
     fun lyricsMetadataRetainsSourceFreshnessIdentity() {
-        val metadata = TrackLyricsMetadata("sidecar", "content://lyrics/song.lrc", 1234L)
+        val metadata = TrackLyricsMetadata("sidecar", "content://lyrics/song.lrc", 1234L, 42L)
 
         assertEquals("sidecar", metadata.source)
         assertEquals("content://lyrics/song.lrc", metadata.sourceUri)
         assertEquals(1234L, metadata.lastModifiedMs)
+        assertEquals(42L, metadata.sourceSizeBytes)
     }
 }
