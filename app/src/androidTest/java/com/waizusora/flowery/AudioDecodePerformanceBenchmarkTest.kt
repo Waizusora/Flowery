@@ -15,53 +15,52 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
-/** Diagnostic codec-start benchmark: container probing plus the first decoded PCM packet. */
+/** Full-stream PCM decoder benchmark plus output-format regression checks. */
 @RunWith(AndroidJUnit4::class)
 class AudioDecodePerformanceBenchmarkTest {
     @Test
-    fun benchmarkPcmWavDecoderStartupAndVerifyDecodedFormat() {
+    fun benchmarkFullPcmWavDecodeAndVerifyDecodedFormatAndFrameCount() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sampleRate = 48_000
         val channels = 2
         val bitsPerSample = 16
 
         for (durationSeconds in listOf(1, 10, 30)) {
-            val audioFile = File(context.cacheDir, "mp7-decode-${durationSeconds}s.wav")
+            val audioFile = File(context.cacheDir, "mp7-decode-\${durationSeconds}s.wav")
             writePcm16Wav(audioFile, durationSeconds, sampleRate, channels)
-            repeat(3) { repetition ->
-                val before = processSnapshot()
-                val started = SystemClock.elapsedRealtimeNanos()
-                val descriptor = ParcelFileDescriptor.open(audioFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                var decoder = 0L
-                var session = 0L
-                try {
-                    decoder = NativeAudio.nativeCreateStreamDecoder(descriptor.fd, "wav")
-                    assertTrue("WAV decoder creation failed", decoder > 0)
-                    val metadata = NativeAudio.nativePreparePlaybackSession(decoder)
-                    assertTrue("Decoder did not produce a priming PCM packet", metadata.size == 6)
-                    session = metadata[0]
-                    assertTrue("Playback session was not created", session > 0)
-                    assertEquals("Sample rate changed during decode", sampleRate.toLong(), metadata[2])
-                    assertEquals("Channel count changed during decode", channels.toLong(), metadata[3])
-                    assertEquals("PCM bit depth changed during decode", bitsPerSample.toLong(), metadata[4])
-                    assertEquals("PCM sample representation changed during decode", 1L, metadata[5])
-                    assertTrue("Decoded WAV duration was not discovered",
-                        NativeAudio.nativeGetStreamDurationMs(decoder) >= durationSeconds * 1_000L - 1L)
-                } finally {
-                    if (session > 0) NativeAudio.nativeClosePlaybackSession(session)
-                    if (decoder > 0) NativeAudio.nativeCloseStreamDecoder(decoder)
-                    descriptor.close()
+            try {
+                repeat(3) { repetition ->
+                    val before = processSnapshot()
+                    val started = SystemClock.elapsedRealtimeNanos()
+                    val descriptor = ParcelFileDescriptor.open(audioFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                    val result = try {
+                        NativeAudio.nativeDecodeStreamForBenchmark(descriptor.fd, "wav")
+                    } finally {
+                        descriptor.close()
+                    }
+                    val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+                    val after = processSnapshot()
+
+                    assertEquals("Decoded frame count differs from the WAV source",
+                        (durationSeconds * sampleRate).toLong(), result[0])
+                    assertTrue("Decoder produced no PCM packets", result[1] > 0)
+                    assertEquals("Sample rate changed during decode", sampleRate.toLong(), result[2])
+                    assertEquals("Channel count changed during decode", channels.toLong(), result[3])
+                    assertEquals("PCM bit depth changed during decode", bitsPerSample.toLong(), result[4])
+                    assertEquals("PCM sample representation changed during decode", 1L, result[5])
+                    assertTrue("Decoded duration is shorter than the WAV source",
+                        result[6] >= durationSeconds * 1_000L - 1L)
+                    assertTrue("Reusable PCM buffers were not allocated", result[7] > 0)
+                    Log.i(TAG,
+                        "MP7_AUDIO_BENCHMARK,\${durationSeconds},\${repetition},\${audioFile.length()},\${elapsedMs}," +
+                            "\${after.cpuMs - before.cpuMs},\${before.pssKb},\${after.pssKb}," +
+                            "\${after.pssKb - before.pssKb},\${delta(after, before, "rchar")}," +
+                            "\${delta(after, before, "read_bytes")},\${result[0]},\${result[1]},\${result[7]}")
+                    assertTrue("Decoder timing must be non-negative", elapsedMs >= 0)
                 }
-                val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-                val after = processSnapshot()
-                Log.i(TAG,
-                    "MP7_AUDIO_BENCHMARK,$durationSeconds,$repetition,${audioFile.length()},$elapsedMs," +
-                        "${after.cpuMs - before.cpuMs},${before.pssKb},${after.pssKb}," +
-                        "${after.pssKb - before.pssKb},${delta(after, before, "rchar")}," +
-                        "${delta(after, before, "read_bytes")}")
-                assertTrue("Decoder startup timing must be non-negative", elapsedMs >= 0)
+            } finally {
+                check(audioFile.delete()) { "Unable to remove generated WAV benchmark file" }
             }
-            check(audioFile.delete()) { "Unable to remove generated WAV benchmark file" }
         }
     }
 
