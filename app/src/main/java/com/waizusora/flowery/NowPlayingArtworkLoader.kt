@@ -64,6 +64,10 @@ internal object NowPlayingArtworkLoader {
         }
 
         synchronized(cache) {
+            cache.get(key)?.let { cached ->
+                if (cached !== output) output.recycle()
+                return cached
+            }
             cache.put(key, output)
         }
         return output
