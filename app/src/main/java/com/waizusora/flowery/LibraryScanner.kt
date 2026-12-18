@@ -137,9 +137,11 @@ internal class LibraryScanner(private val context: Context) {
                 val recordsToWrite = mutableListOf<TrackLyricsRecord>()
                 val hadEmbedded = priorSources.any { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
                 if (!unchanged || !hadEmbedded) {
-                    sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
-                    embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
-                        ?.let(recordsToWrite::add)
+                    val embedded = embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
+                    if (embedded != null) {
+                        sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
+                        recordsToWrite += embedded
+                    }
                 }
 
                 val sidecarUri = candidate.sidecarLyricsUri
@@ -154,9 +156,17 @@ internal class LibraryScanner(private val context: Context) {
                     val unchangedSidecar = previousSidecar?.sourceUri == uriText &&
                         modified != null && previousSidecar.lastModifiedMs == modified
                     if (!unchangedSidecar) {
-                        sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
-                        sidecarByUri.getOrPut(uriText) { readSidecarLyrics(sidecarUri, modified) }
-                            ?.let(recordsToWrite::add)
+                        val sidecar = sidecarByUri.getOrPut(uriText) {
+                            readSidecarLyrics(sidecarUri, modified)
+                        }
+                        if (sidecar != null) {
+                            sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
+                            recordsToWrite += sidecar
+                        } else if (previousSidecar?.sourceUri != uriText) {
+                            // Do not discard a previously indexed sidecar on a
+                            // transient read/permission failure for the same URI.
+                            sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
+                        }
                     }
                 }
                 if (sourcesToReplace.isNotEmpty()) {
