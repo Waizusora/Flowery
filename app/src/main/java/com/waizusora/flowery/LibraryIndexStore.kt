@@ -475,6 +475,17 @@ internal class LibraryIndexStore(context: Context) {
     }
 }
 
+private fun TrackLyricsRecord.toContentValues(stableKey: String): ContentValues = ContentValues().apply {
+    put("stable_key", stableKey)
+    put("source", source)
+    put("format", format)
+    put("content", content)
+    put("synchronized", if (synchronized) 1 else 0)
+    put("content_hash", contentHash)
+    putNullable("source_uri", sourceUri)
+    putNullable("last_modified_ms", lastModifiedMs)
+}
+
 private fun AudioTrackItem.toContentValues(): ContentValues = ContentValues().apply {
     put("stable_key", LibraryIndexStore.stableKey(this@toContentValues))
     put("uri", uri.toString())
