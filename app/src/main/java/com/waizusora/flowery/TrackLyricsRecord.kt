@@ -10,6 +10,7 @@ internal data class TrackLyricsRecord(
     val contentHash: String,
     val sourceUri: String? = null,
     val lastModifiedMs: Long? = null,
+    val sourceSizeBytes: Long? = null,
 ) {
     init {
         require(source == SOURCE_EMBEDDED || source == SOURCE_SIDECAR) { "Unsupported lyrics source." }
@@ -30,11 +31,12 @@ internal data class TrackLyricsRecord(
             synchronized: Boolean,
             sourceUri: String? = null,
             lastModifiedMs: Long? = null,
+            sourceSizeBytes: Long? = null,
         ): TrackLyricsRecord {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(content.toByteArray(Charsets.UTF_8))
                 .joinToString("") { byte -> "%02x".format(byte) }
-            return TrackLyricsRecord(source, format.lowercase(), content, synchronized, digest, sourceUri, lastModifiedMs)
+            return TrackLyricsRecord(source, format.lowercase(), content, synchronized, digest, sourceUri, lastModifiedMs, sourceSizeBytes)
         }
     }
 }
@@ -44,6 +46,7 @@ internal data class TrackLyricsMetadata(
     val source: String,
     val sourceUri: String?,
     val lastModifiedMs: Long?,
+    val sourceSizeBytes: Long? = null,
 )
 
 /** Source-scoped changes produced by one library scan for a stable track identity. */
