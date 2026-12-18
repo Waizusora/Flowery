@@ -160,3 +160,54 @@ continue through the existing scan flow.
 JVM tests cover empty input, input exactly at the configured limit, and
 rejection immediately above the limit. The cap applies to playlist text only;
 it does not truncate audio documents or change playback decoding.
+
+### MP-7D performance and audio regression benchmarks
+
+The MP-7D Android instrumentation suite records diagnostic CPU, memory, I/O,
+and full-stream PCM decode measurements. It is not a performance pass/fail
+threshold: results depend on emulator hardware, process scheduling, filesystem
+cache state, and Android runtime warm-up.
+
+LibraryIndexStoreBenchmarkTest measures the complete catalog workload at
+10,000, 50,000, and 100,000 tracks. In addition to insert, metadata rewrite,
+summary, and first-page timings, it records process CPU time, PSS snapshots,
+logical process I/O (rchar/wchar), storage I/O (read_bytes/write_bytes),
+and SQLite database/WAL size.
+
+The successful CI emulator run produced this single-run sample:
+
+| Tracks | Insert | Metadata rewrite | CPU time | PSS delta | Database |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 2,483 ms | 10,254 ms | 5,312 ms | -1,553 KiB | 6.56 MB |
+| 50,000 | 16,237 ms | 26,813 ms | 27,504 ms | +1,677 KiB | 32.53 MB |
+| 100,000 | 29,380 ms | 38,510 ms | 54,039 ms | +7,290 KiB | 65.07 MB |
+
+AudioDecodePerformanceBenchmarkTest generates deterministic PCM16 stereo
+WAV inputs at 48 kHz for 1, 10, and 30 seconds. Each input is decoded completely
+three times through Symphonia into a reusable typed PCM destination buffer,
+without opening AAudio or a USB output device. The test verifies exact decoded
+frame counts, packet production, sample rate, channels, valid bit depth, actual
+PCM representation, duration, and reusable-buffer capacity. It records wall
+time, process CPU time, PSS before/after/delta, logical and storage read bytes,
+decoded frames/packets, and combined typed-buffer capacity.
+
+Median values from the same emulator run:
+
+| WAV duration | Decoded frames | Median wall time | Median CPU time | Median PSS delta | Typed-buffer capacity |
+|---:|---:|---:|---:|---:|---:|
+| 1 s | 48,000 | 2 ms | 16 ms | +60 KiB | 6,400 samples |
+| 10 s | 480,000 | 7 ms | 12 ms | +19 KiB | 6,400 samples |
+| 30 s | 1,440,000 | 28 ms | 23 ms | +16 KiB | 6,400 samples |
+
+PSS values are before/after snapshots, not peak-memory measurements. rchar
+and wchar are logical process byte counts; read_bytes and write_bytes reflect
+storage I/O and can be zero when data is served from the page cache. Process
+counters include the instrumentation process and should be compared only under
+equivalent conditions. The first short-file run also includes runtime warm-up,
+so medians are more representative than that cold sample.
+
+CI publishes the CSV reports as flowery-mp7-audio-benchmark and
+flowery-sqlite-benchmark. The measurements above are emulator diagnostics,
+not physical-device performance claims. They do not measure USB transport
+throughput, DAC behavior, AAudio callback deadline/jitter, or sustained
+hardware playback. Those remain part of MP-9 physical validation.
