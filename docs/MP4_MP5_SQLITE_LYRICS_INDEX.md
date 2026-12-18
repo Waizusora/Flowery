@@ -8,7 +8,7 @@ The `track_lyrics` table is keyed by `(stable_key, source)` and stores:
 - `content`: decoded UTF-8 lyric content, bounded to 2 MiB.
 - `synchronized`: whether the content uses timed lyric/subtitle cues.
 - `content_hash`: SHA-256 of the stored UTF-8 content.
-- `source_uri` and `last_modified_ms`: source identity and sidecar freshness.
+- `source_uri`, `last_modified_ms`, and `source_size_bytes`: source identity and freshness fingerprint. The v6 schema adds `source_size_bytes`; the v5→v6 migration preserves existing tracks and lyric rows, leaving the new field NULL until the next successful source read.
 
 The foreign key references `tracks(stable_key)` with `ON DELETE CASCADE`.
 Catalog and lyric updates share one transaction. A metadata-only catalog save
@@ -37,10 +37,14 @@ preserves lyric rows; a scan explicitly replaces indexed lyric sources.
 
 ## Regression coverage
 
-- Database v4 migration retains catalog rows and creates `track_lyrics`.
+- Database v4→v5 migration retains catalog rows and creates `track_lyrics`; v5→v6 adds `source_size_bytes` without dropping existing lyric rows.
+- Source freshness compares URI, modification time, and byte size. A known source change followed by an unsuccessful read invalidates that source's stale lyric row; an unchanged or unverifiable source is preserved after transient read failures.
+- Source-scoped invalidation removes only the requested source and leaves the other lyric source intact.
 - Embedded and sidecar records coexist for one track identity.
 - Metadata-only saves preserve indexed lyrics.
 - A forced lyric insert failure rolls back both track and lyric updates.
+- Source-scoped invalidation removes stale sidecar rows without deleting embedded lyrics.
+- v5→v6 migration preserves existing lyric content and adds the source-size column.
 - Removing a track cascades its lyric records.
 - Native catalog tests cover LRC precedence and fallback to a supported
   subtitle sidecar.
