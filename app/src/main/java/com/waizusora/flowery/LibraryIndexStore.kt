@@ -68,17 +68,17 @@ internal class LibraryIndexStore(context: Context) {
                     SQLiteDatabase.CONFLICT_IGNORE,
                 )
                 val values = track.toContentValues()
-                val exists = database.query(
-                    TABLE_TRACKS, arrayOf("stable_key"), "stable_key = ?", arrayOf(key),
-                    null, null, null, "1"
-                ).use { it.moveToFirst() }
-                if (exists) {
-                    database.update(TABLE_TRACKS, values, "stable_key = ?", arrayOf(key))
-                } else {
-                    val rowId = database.insertWithOnConflict(
-                        TABLE_TRACKS, null, values, SQLiteDatabase.CONFLICT_ABORT
-                    )
-                    if (rowId == -1L) throw SQLiteException("Failed to persist catalog track: ${track.uri}")
+                // Attempt the insert first. A primary-key conflict identifies an
+                // existing stable identity without a separate SELECT per track.
+                // Updating in place preserves the parent row and its lyric FK rows.
+                val rowId = database.insertWithOnConflict(
+                    TABLE_TRACKS, null, values, SQLiteDatabase.CONFLICT_IGNORE
+                )
+                if (rowId == -1L) {
+                    val updated = database.update(TABLE_TRACKS, values, "stable_key = ?", arrayOf(key))
+                    if (updated != 1) {
+                        throw SQLiteException("Failed to persist catalog track: ${track.uri}")
+                    }
                 }
                 lyricsUpdates?.get(key)?.let { update ->
                     update.sources.forEach { source ->
@@ -115,18 +115,19 @@ internal class LibraryIndexStore(context: Context) {
             "SELECT stable_key, source, source_uri, last_modified_ms, source_size_bytes FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
             null,
         ).use { cursor ->
-            buildMap {
-                while (cursor.moveToNext()) {
-                    val key = cursor.getString(0)
-                    val metadata = TrackLyricsMetadata(
+            val grouped = HashMap<String, MutableList<TrackLyricsMetadata>>()
+            while (cursor.moveToNext()) {
+                val key = cursor.getString(0)
+                grouped.getOrPut(key) { ArrayList(2) }.add(
+                    TrackLyricsMetadata(
                         source = cursor.getString(1),
                         sourceUri = cursor.getStringOrNull("source_uri"),
                         lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
                         sourceSizeBytes = cursor.getLongOrNull("source_size_bytes"),
                     )
-                    put(key, get(key).orEmpty() + metadata)
-                }
+                )
             }
+            grouped.mapValues { (_, metadata) -> metadata.toList() }
         }
 
     /** Read cached lyrics for one playable queue identity. */
