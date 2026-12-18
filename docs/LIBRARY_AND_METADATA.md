@@ -145,3 +145,18 @@ publishing a successful benchmark with no measurements.
 The enhanced LRC at `app/src/test/resources/lyrics/Idol.lrc` is copied from [Waizusora/log](https://github.com/Waizusora/log/blob/main/Idol.lrc) and is the authoritative golden source. It contains 87 timestamped lines and 597 word markers. Generated sidecars cover every supported sidecar extension: SRT, WebVTT, ASS, SSA, TTML, SAMI (`.sami` and its `.smi` alias), and plain text. Synchronized formats are checked against the LRC line timestamps and visible line text; plain text is checked for exact line content and intentionally has no timing. Enhanced per-word timestamps remain exclusive to LRC because the current normalized parsers for other sidecar formats expose line-level timing only.
 
 Run `python3 scripts/generate_lyrics_fixtures.py --check` to verify that generated fixtures have not drifted from the golden LRC. Android JVM tests parse every synchronized exported format and compare all lines against the expected LRC timeline. A Rust native unit test checks the source LRC itself, including all 597 word markers. Both checks run in the normal CI build.
+
+### Library scan I/O and playlist input bounds
+
+During SAF scans, directory enumeration iterates the provider-returned
+`DocumentFile` array directly instead of copying it into an additional Kotlin
+list. Playlist text (CUE, M3U, M3U8, and PLS) is read through
+`LibraryTextInputLimits`, which caps each playlist at 4 MiB before charset
+decoding and native parsing. This prevents an unexpectedly large or malformed
+playlist from causing an unbounded byte-array allocation. A playlist that
+exceeds the limit is not passed to the catalog parser; other files and roots
+continue through the existing scan flow.
+
+JVM tests cover empty input, input exactly at the configured limit, and
+rejection immediately above the limit. The cap applies to playlist text only;
+it does not truncate audio documents or change playback decoding.
