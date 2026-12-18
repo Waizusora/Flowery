@@ -26,7 +26,6 @@ class TrackLyricsRecordTest {
             TrackLyricsRecord.create("embedded", "text", "x".repeat(LyricsInputLimits.MAX_LYRICS_BYTES + 1), false)
         }
     }
-}
 
     @Test
     fun lyricsUpdateRequiresRecordsToMatchReplacedSources() {
@@ -51,3 +50,4 @@ class TrackLyricsRecordTest {
         assertEquals("content://lyrics/song.lrc", metadata.sourceUri)
         assertEquals(1234L, metadata.lastModifiedMs)
     }
+}
