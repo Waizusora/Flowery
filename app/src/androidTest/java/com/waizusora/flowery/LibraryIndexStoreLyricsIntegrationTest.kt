@@ -109,6 +109,12 @@ class LibraryIndexStoreLyricsIntegrationTest {
     fun versionFiveUpgradeAddsSourceSizeAndPreservesIndexedLyrics() {
         val context = freshContext()
         val file = context.getDatabasePath(DATABASE_NAME)
+        val legacyTrack = AudioTrackItem(
+            uri = Uri.parse("content://music/v5"),
+            title = "Version Five",
+            folder = "/v5",
+        )
+        val legacyKey = LibraryIndexStore.stableKey(legacyTrack)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
             database.execSQL(
                 """
@@ -156,29 +162,26 @@ class LibraryIndexStoreLyricsIntegrationTest {
                 """
                 INSERT INTO tracks (
                     stable_key, uri, title, artist, album_artist, album, genre, metadata_version, folder
-                ) VALUES ('v5-key', 'content://music/v5', 'Version Five', '', '', '', '', 1, '/v5')
+                ) VALUES (?, 'content://music/v5', 'Version Five', '', '', '', '', 1, '/v5')
                 """.trimIndent(),
+                arrayOf(legacyKey),
             )
             database.execSQL(
                 """
                 INSERT INTO track_lyrics (
                     stable_key, source, format, content, synchronized, content_hash, source_uri, last_modified_ms
                 ) VALUES (
-                    'v5-key', 'sidecar', 'lrc', '[00:01.00]legacy', 1,
+                    ?, 'sidecar', 'lrc', '[00:01.00]legacy', 1,
                     'legacy-hash', 'content://lyrics/legacy.lrc', 5678
                 )
                 """.trimIndent(),
+                arrayOf(legacyKey),
             )
             database.execSQL("PRAGMA user_version = 5")
         }
 
         val store = LibraryIndexStore(context)
         try {
-            val legacyTrack = AudioTrackItem(
-                uri = Uri.parse("content://music/v5"),
-                title = "Version Five",
-                folder = "/v5",
-            )
             val lyrics = store.loadLyrics(legacyTrack).single()
             assertEquals("legacy-hash", lyrics.contentHash)
             assertEquals("content://lyrics/legacy.lrc", lyrics.sourceUri)
