@@ -40,6 +40,38 @@ class LibraryIndexStoreLyricsIntegrationTest {
     }
 
     @Test
+    fun sourceInvalidationDeletesOnlyTheReplacedLyricsSource() {
+        val context = freshContext()
+        val track = track()
+        val key = LibraryIndexStore.stableKey(track)
+        val embedded = TrackLyricsRecord.create("embedded", "text", "embedded", false)
+        val sidecar = TrackLyricsRecord.create(
+            "sidecar", "lrc", "[00:01.00]sidecar", true,
+            "content://lyrics/track.lrc", 1234L, 42L,
+        )
+        val store = LibraryIndexStore(context)
+        try {
+            store.save(
+                listOf(track),
+                mapOf(key to TrackLyricsUpdate(setOf("embedded", "sidecar"), listOf(embedded, sidecar))),
+            )
+            store.save(
+                listOf(track),
+                mapOf(key to TrackLyricsUpdate(setOf("sidecar"), emptyList())),
+            )
+
+            assertEquals(listOf(embedded), store.loadLyrics(track))
+            assertEquals(
+                listOf(TrackLyricsMetadata("embedded", null, null, null)),
+                store.loadAllLyricsMetadata()[key],
+            )
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
+    @Test
     fun lyricWriteFailureRollsBackTrackAndLyricsTogether() {
         val context = freshContext()
         val original = track()
