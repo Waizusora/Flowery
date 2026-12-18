@@ -264,7 +264,7 @@ internal class LibraryScanner(private val context: Context) {
         output: JSONArray,
         documentStats: MutableMap<String, Pair<Long?, Long?>>,
     ) {
-        val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        val children = runCatching { directory.listFiles() }.getOrElse { emptyArray() }
         children.forEach { child ->
             val name = child.name ?: return@forEach
             val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
@@ -282,7 +282,7 @@ internal class LibraryScanner(private val context: Context) {
                     .getString("library_text_encoding", "UTF-8") ?: "UTF-8"
                 runCatching {
                     context.contentResolver.openInputStream(child.uri)?.use {
-                        LibraryTextEncoding.decode(it.readBytes(), encoding)
+                        LibraryTextEncoding.decode(LibraryTextInputLimits.readBounded(it), encoding)
                     }
                 }.getOrNull()?.let { entry.put("text", it) }
             }
