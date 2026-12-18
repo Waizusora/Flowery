@@ -303,10 +303,9 @@ pub fn feedback_completion_timeout(interval_us: u32) -> std::time::Duration {
         .max(std::time::Duration::from_millis(500))
 }
 
-/// Classify a feedback callback interval as delayed relative to the descriptor
-/// polling interval. Two polling periods are allowed for host scheduling jitter.
-/// Return a callback interval only when both timestamps belong to the same cadence epoch.
-/// A missing baseline or a non-monotonic timestamp starts a fresh epoch.
+/// Compute elapsed time between accepted feedback callback completions.
+/// Only monotonic timestamps from the same cadence epoch produce an interval.
+/// Delayed classification is performed separately by feedback_interval_is_delayed.
 pub fn feedback_cadence_interval_us(previous_sample_at_us: Option<u64>, current_sample_at_us: u64) -> Option<u64> {
     previous_sample_at_us
         .filter(|previous| current_sample_at_us > *previous)
@@ -638,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn feedback_cadence_allows_two_periods_and_flags_longer_gaps() {
+    fn feedback_cadence_allows_four_periods_and_flags_longer_gaps() {
         assert!(!feedback_interval_is_delayed(1_000, 1_000));
         assert!(!feedback_interval_is_delayed(4_000, 1_000));
         assert!(feedback_interval_is_delayed(4_001, 1_000));
