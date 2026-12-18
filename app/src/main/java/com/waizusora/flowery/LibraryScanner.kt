@@ -138,9 +138,9 @@ internal class LibraryScanner(private val context: Context) {
                 val previousEmbedded = priorSources.firstOrNull {
                     it.source == TrackLyricsRecord.SOURCE_EMBEDDED
                 }
-                val embeddedUnchanged = previousEmbedded?.sourceUri == uri.toString() &&
-                    previousEmbedded.lastModifiedMs == lastModifiedMs &&
-                    previousEmbedded.sourceSizeBytes == sizeBytes
+                val embeddedUnchanged = previousEmbedded?.matches(
+                    uri.toString(), lastModifiedMs, sizeBytes,
+                ) == true
                 if (!embeddedUnchanged) {
                     val embedded = embeddedByUri.getOrPut(uri.toString()) {
                         readEmbeddedLyrics(uri, sizeBytes, lastModifiedMs)
@@ -149,9 +149,7 @@ internal class LibraryScanner(private val context: Context) {
                         sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
                         recordsToWrite += embedded
                     } else if (previousEmbedded != null && (
-                            previousEmbedded.sourceUri != uri.toString() ||
-                                (sizeBytes != null && previousEmbedded.sourceSizeBytes != sizeBytes) ||
-                                (lastModifiedMs != null && previousEmbedded.lastModifiedMs != lastModifiedMs)
+                            previousEmbedded.differsFromKnown(uri.toString(), lastModifiedMs, sizeBytes)
                             )) {
                         // The audio source is observably different; do not keep lyrics
                         // extracted from its previous contents when re-extraction fails.
@@ -170,9 +168,9 @@ internal class LibraryScanner(private val context: Context) {
                     val sidecarStats = documentStats[uriText]
                     val modified = sidecarStats?.second
                     val sidecarSize = sidecarStats?.first
-                    val unchangedSidecar = previousSidecar?.sourceUri == uriText &&
-                        previousSidecar.lastModifiedMs == modified &&
-                        previousSidecar.sourceSizeBytes == sidecarSize
+                    val unchangedSidecar = previousSidecar?.matches(
+                        uriText, modified, sidecarSize,
+                    ) == true
                     if (!unchangedSidecar) {
                         val sidecar = sidecarByUri.getOrPut(uriText) {
                             readSidecarLyrics(sidecarUri, modified, sidecarSize)
@@ -181,9 +179,7 @@ internal class LibraryScanner(private val context: Context) {
                             sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
                             recordsToWrite += sidecar
                         } else if (previousSidecar != null && (
-                                previousSidecar.sourceUri != uriText ||
-                                    (sidecarSize != null && previousSidecar.sourceSizeBytes != sidecarSize) ||
-                                    (modified != null && previousSidecar.lastModifiedMs != modified)
+                                previousSidecar.differsFromKnown(uriText, modified, sidecarSize)
                                 )) {
                             // A changed source that cannot be read must invalidate
                             // its old record; unchanged/unverifiable sources are preserved.
