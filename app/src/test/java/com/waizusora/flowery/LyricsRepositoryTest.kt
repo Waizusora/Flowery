@@ -37,6 +37,12 @@ class LyricsRepositoryTest {
     }
 
     @Test
+    fun sidecarFormatDecodesPercentEncodedFileNamesWithoutChangingPlusSigns() {
+        assertEquals("lrc", LyricsRepository.sidecarFormat("song%2Elrc.txt"))
+        assertEquals("lrc", LyricsRepository.sidecarFormat("song+mix.lrc"))
+    }
+
+    @Test
     fun returnsNullWhenNoMatchingSidecarExists() {
         assertNull(
             LyricsRepository.resolveSidecarName("Faint.ass", listOf("Faint.lrc", "cover.jpg"))
