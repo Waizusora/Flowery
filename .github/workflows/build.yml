@@ -201,12 +201,23 @@ jobs:
             adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
             test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
             test -s app/build/reports/sqlite-benchmark/catalog.csv
+            mkdir -p app/build/reports/mp7-audio-benchmark
+            adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*MP7_AUDIO_BENCHMARK,//p" > app/build/reports/mp7-audio-benchmark/audio.csv
+            test "$(wc -l < app/build/reports/mp7-audio-benchmark/audio.csv)" -eq 9
+            test -s app/build/reports/mp7-audio-benchmark/audio.csv
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
           name: flowery-apks
           path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Upload MP-7 audio benchmark report
+        uses: actions/upload-artifact@v7
+        with:
+          name: flowery-mp7-audio-benchmark
+          path: app/build/reports/mp7-audio-benchmark/audio.csv
           if-no-files-found: error
 
       - name: Upload SQLite benchmark report
