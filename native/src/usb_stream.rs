@@ -147,7 +147,7 @@ impl PcmQueue {
         (queued_frames, self.eof.load(Ordering::Acquire), error)
     }
 
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", test))]
     fn record_occupancy(&self, frames: usize) {
         self.queued_min_frames.fetch_min(frames as u64, Ordering::Relaxed);
     }
@@ -1257,9 +1257,9 @@ fn fill_and_submit(
     if frame_bytes == 0 { return Err("USB PCM frame size is zero".into()); }
 
     let (queued_frames, producer_eof, producer_error) = pcm_queue.occupancy();
-    if queued_frames > 0 {
-        pcm_queue.record_occupancy(queued_frames);
-    }
+    // Record zero as a real low-water mark; omitting empty observations
+    // makes pcmQueuedMinFrames hide decoder starvation.
+    pcm_queue.record_occupancy(queued_frames);
     if let Some(message) = producer_error {
         return Err(format!("USB PCM decoder producer failed: {message}"));
     }
@@ -2698,6 +2698,15 @@ mod tests {
     fn configured_feedback_preserves_stale_tracking() {
         assert!(super::feedback_stale_for_status(true, true));
         assert!(!super::feedback_stale_for_status(true, false));
+    }
+
+    #[test]
+    fn pcm_queue_minimum_occupancy_includes_empty_observations() {
+        let queue = PcmQueue::new(4).unwrap();
+        queue.record_occupancy(128);
+        queue.record_occupancy(0);
+        queue.record_occupancy(64);
+        assert_eq!(queue.metrics().4, 0);
     }
 
     #[test]
