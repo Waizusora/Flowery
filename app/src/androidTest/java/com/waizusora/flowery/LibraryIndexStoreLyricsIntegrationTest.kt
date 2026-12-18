@@ -29,7 +29,10 @@ class LibraryIndexStoreLyricsIntegrationTest {
             store.save(listOf(track), mapOf(key to TrackLyricsUpdate(setOf("embedded", "sidecar"), listOf(embedded, sidecar))))
             assertEquals(listOf(embedded, sidecar), store.loadLyrics(track))
             assertEquals(setOf(key), store.loadAllLyricsMetadata().keys)
+            assertEquals(2, store.loadAllLyricsMetadata()[key]?.size)
 
+            // Same stable key must update the parent row in place and retain
+            // both child lyric rows without a delete/reinsert cascade.
             store.save(listOf(track.copy(title = "Edited title")))
             assertEquals(listOf(embedded, sidecar), store.loadLyrics(track))
             assertEquals("Edited title", store.load().single().title)
