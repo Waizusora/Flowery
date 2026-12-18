@@ -328,3 +328,60 @@ AAudio transport failure.
 - ADB log capture was performed for the 2026-12-07 USB Direct UAC2 Next/Previous test and the 2026-12-15 UAC1 test; both were reviewed from the companion log repository. The Pause/Resume six-cycle result is recorded as tester-confirmed; the current log snapshot does not contain a dedicated Pause/Resume event trace.
 - Device model, Android version, DAC model, source-file formats, and exact repetition counts were not recorded for the 2026-12-04 tests.
 - Gapless results are the reported listening-test outcome. This report does not claim instrumented loopback/waveform verification or exhaustive coverage of every format/signature transition.
+
+
+## MP-9A — AB17X UAC1 descriptor and complete-track log audit (2026-12-19)
+
+The captured descriptor fixture `native/tests/fixtures/uac1_dac_001f_0b23.hex`
+was re-audited against the latest physical playback log. The fixture is 295 bytes
+(18-byte device descriptor plus a 277-byte configuration descriptor), VID:PID
+`0x001f:0x0b23`, USB Full-Speed, UAC1.
+
+**Descriptor and endpoint findings**
+
+- AudioControl interface 0; AudioStreaming playback interface 1.
+- Alternate 1: stereo PCM, 24 valid bits in a 3-byte subslot, discrete rates
+  44.1/48 kHz, OUT endpoint `0x02`, `wMaxPacketSize=576`.
+- Alternate 2: stereo PCM, 16 valid bits in a 2-byte subslot, discrete rates
+  44.1/48 kHz, OUT endpoint `0x02`, `wMaxPacketSize=384`.
+- Both data endpoints are isochronous synchronous: `bmAttributes=0x0D`,
+  synchronization type 3, `bInterval=1`, `bRefresh=0`, and
+  `bSynchAddress=0`.
+- The seven-byte UAC1 class-specific endpoint descriptor advertises sampling
+  frequency control. Runtime `SET_CUR` and readback were confirmed for the
+  selected 44.1/48 kHz rates.
+- Neither alternate has an explicit feedback endpoint. This is correct for
+  these synchronous endpoints; an explicit feedback endpoint is not required
+  for this descriptor. Do not generalize this to asynchronous UAC1 endpoints.
+
+**Latest complete-track log evidence**
+
+Source: [Waizusora/log commit 5b3296e](https://github.com/Waizusora/log/commit/5b3296e1fc638db757d30e4ca9706c3bf1032c455c6eac1a8daa5e6ea5fd02a9)
+(`log.txt`). The log records natural track completion for all four native
+AB17X PCM combinations:
+
+| Source PCM | USB output | Resampling / conversion | Clock readback | Track completion |
+|---|---|---|---|---|
+| 16-bit / 44.1 kHz | 16-bit / 44.1 kHz | None | Verified | PASS |
+| 16-bit / 48 kHz | 16-bit / 48 kHz | None | Verified | PASS |
+| 24-bit / 44.1 kHz | 24-bit / 44.1 kHz | None | Verified | PASS |
+| 24-bit / 48 kHz | 24-bit / 48 kHz | None | Verified | PASS |
+
+The corresponding pipeline snapshots report `backend=USB_DIRECT`,
+`status=0`, an empty error string, and `bitPerfectCandidate=true`. The log
+also records `GAPLESS_PREFETCH_CONSUMED` at the observed track transitions.
+This establishes the app pipeline's exact-format candidate and complete-track
+playback for the four tested tuples. It is not an electrical/analog loopback,
+USB bus-analyzer capture, or independent proof of bit-perfect samples at the
+DAC output. The latest snapshot does not provide transfer-error counters for
+these four tracks, so no zero-transfer-error claim is added here.
+
+**Telemetry correction**
+
+For an alternate with no configured feedback endpoint, `feedbackStale` is now
+reported as false: feedback is not applicable, rather than stale. Staleness
+continues to be evaluated when an explicit feedback endpoint is configured.
+This does not change the synchronous endpoint's nominal-rate packet schedule.
+
+The result applies only to the captured AB17X descriptor and the tested host;
+it does not certify other UAC1 DACs or USB host controllers.
