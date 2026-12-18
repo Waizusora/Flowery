@@ -1226,6 +1226,43 @@ fn set_tag_text(tag: &mut Tag, key: ItemKey, value: String) {
     if value.trim().is_empty() { tag.remove_key(key); } else { tag.insert_text(key, value); }
 }
 
+
+fn embedded_lyrics(path: &std::path::Path) -> Result<String, String> {
+    let tagged = lofty::read_from_path(path)
+        .map_err(|e| format!("Lofty could not read this file: {e}"))?;
+    let lyrics = tagged.primary_tag().or_else(|| tagged.first_tag())
+        .and_then(|tag| tag.get_string(ItemKey::Lyrics).or_else(|| tag.get_string(ItemKey::UnsyncLyrics)))
+        .unwrap_or_default();
+    if lyrics.len() > 2 * 1024 * 1024 {
+        return Err("Embedded lyrics exceed the 2 MiB index limit".to_string());
+    }
+    Ok(lyrics.to_owned())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbeddedLyricsFromFd(
+    mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
+) -> jstring {
+    let ext = match java_text(&mut env, &extension) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let temp_dir = match java_text(&mut env, &temp_dir) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let result = embedded_lyrics(&path);
+    let _ = fs::remove_file(&path);
+    match result {
+        Ok(value) => write_text_to_java(&mut env, &value),
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFromFd(
     mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,

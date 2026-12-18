@@ -44,6 +44,14 @@ fn folder_for(root: &str, path: &str) -> String {
     if directory.is_empty() { root.to_owned() } else { format!("{root}/{directory}") }
 }
 fn ext(name: &str) -> &str { name.rsplit_once('.').map(|(_, e)| e).unwrap_or("") }
+fn lyric_priority(name: &str) -> Option<usize> {
+    match ext(name).to_ascii_lowercase().as_str() {
+        "lrc" => Some(0), "ass" => Some(1), "ssa" => Some(2),
+        "vtt" => Some(3), "srt" => Some(4), "ttml" => Some(5),
+        "sami" => Some(6), "smi" => Some(7), "txt" => Some(8),
+        _ => None,
+    }
+}
 
 fn cue_start_frame_to_ms(frame: i64) -> i64 {
     let frame = frame.max(0);
@@ -77,12 +85,13 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
         .filter(|e| !e.directory && is_supported_audio_extension(ext(&e.name))).collect();
     audio.sort_by_key(|e| e.path.to_lowercase());
     let lyrics: Vec<&Entry> = root.entries.iter()
-        .filter(|e| !e.directory && e.name.to_ascii_lowercase().ends_with(".lrc")).collect();
+        .filter(|e| !e.directory && lyric_priority(&e.name).is_some()).collect();
     let mut sidecars = HashMap::new();
     for item in &audio {
-        if let Some(lyric) = lyrics.iter().find(|l|
-            parent(&l.path).eq_ignore_ascii_case(parent(&item.path))
-            && normalized_stem(&l.name) == normalized_stem(&item.name)) {
+        if let Some(lyric) = lyrics.iter()
+            .filter(|l| parent(&l.path).eq_ignore_ascii_case(parent(&item.path))
+                && normalized_stem(&l.name) == normalized_stem(&item.name))
+            .min_by_key(|l| lyric_priority(&l.name).unwrap_or(usize::MAX)) {
             sidecars.insert(item.uri.clone(), lyric.uri.clone());
         }
     }
@@ -205,6 +214,7 @@ mod tests {
             {"path":"Album/disc.cue","name":"disc.cue","uri":"content://cue","mimeType":null,"directory":false,"text":"FILE \"disc.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Intro\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 01:00:00\n"},
             {"path":"Album/song.flac","name":"song.flac","uri":"content://song","mimeType":"audio/flac","directory":false,"text":null},
             {"path":"Album/SONG.lrc","name":"SONG.lrc","uri":"content://lyric","mimeType":"text/plain","directory":false,"text":null},
+            {"path":"Album/song.vtt","name":"song.vtt","uri":"content://lyric-vtt","mimeType":"text/vtt","directory":false,"text":null},
             {"path":"Album/disc.flac","name":"disc.flac","uri":"content://disc","mimeType":"audio/flac","directory":false,"text":null}
         ]}]}"##;
         let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
