@@ -55,7 +55,7 @@ class AudioDecodePerformanceBenchmarkTest {
                 val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
                 val after = processSnapshot()
                 Log.i(TAG,
-                    "MP7_AUDIO_BENCHMARK,\$durationSeconds,\$repetition,${audioFile.length()},\$elapsedMs," +
+                    "MP7_AUDIO_BENCHMARK,$durationSeconds,$repetition,${audioFile.length()},$elapsedMs," +
                         "${after.cpuMs - before.cpuMs},${before.pssKb},${after.pssKb}," +
                         "${after.pssKb - before.pssKb},${delta(after, before, "rchar")}," +
                         "${delta(after, before, "read_bytes")}")
