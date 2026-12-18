@@ -112,7 +112,7 @@ internal class LibraryIndexStore(context: Context) {
     /** Load only source identity/freshness metadata for incremental scans. */
     fun loadAllLyricsMetadata(): Map<String, List<TrackLyricsMetadata>> =
         helper.readableDatabase.rawQuery(
-            "SELECT stable_key, source, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
+            "SELECT stable_key, source, source_uri, last_modified_ms, source_size_bytes FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
             null,
         ).use { cursor ->
             buildMap {
@@ -122,6 +122,7 @@ internal class LibraryIndexStore(context: Context) {
                         source = cursor.getString(1),
                         sourceUri = cursor.getStringOrNull("source_uri"),
                         lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
+                        sourceSizeBytes = cursor.getLongOrNull("source_size_bytes"),
                     )
                     put(key, get(key).orEmpty() + metadata)
                 }
@@ -131,7 +132,7 @@ internal class LibraryIndexStore(context: Context) {
     /** Read cached lyrics for one playable queue identity. */
     fun loadLyrics(track: AudioTrackItem): List<TrackLyricsRecord> =
         helper.readableDatabase.rawQuery(
-            "SELECT source, format, content, synchronized, content_hash, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS WHERE stable_key = ? ORDER BY CASE source WHEN 'embedded' THEN 0 ELSE 1 END",
+            "SELECT source, format, content, synchronized, content_hash, source_uri, last_modified_ms, source_size_bytes FROM $TABLE_TRACK_LYRICS WHERE stable_key = ? ORDER BY CASE source WHEN 'embedded' THEN 0 ELSE 1 END",
             arrayOf(stableKey(track)),
         ).use { cursor -> buildList {
             while (cursor.moveToNext()) {
@@ -143,6 +144,7 @@ internal class LibraryIndexStore(context: Context) {
                     contentHash = cursor.getString(4),
                     sourceUri = cursor.getStringOrNull("source_uri"),
                     lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
+                    sourceSizeBytes = cursor.getLongOrNull("source_size_bytes"),
                 ))
             }
         } }
@@ -352,9 +354,9 @@ internal class LibraryIndexStore(context: Context) {
             // dropping any indexed tracks. Check columns because development
             // builds may already contain some of the additive fields.
             if (oldVersion < 2) {
-                ensureColumn(db, "album_artist", "TEXT NOT NULL DEFAULT ''")
-                ensureColumn(db, "genre", "TEXT NOT NULL DEFAULT ''")
-                ensureColumn(db, "metadata_version", "INTEGER NOT NULL DEFAULT 0")
+                ensureColumn(db, TABLE_TRACKS, "album_artist", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, TABLE_TRACKS, "genre", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, TABLE_TRACKS, "metadata_version", "INTEGER NOT NULL DEFAULT 0")
             }
             if (oldVersion < 3) {
                 createCategoryIndexes(db)
@@ -372,6 +374,7 @@ internal class LibraryIndexStore(context: Context) {
                 db.execSQL("DROP INDEX IF EXISTS idx_tracks_genre_placeholder")
             }
             if (oldVersion < 5) createLyricsTable(db)
+            if (oldVersion < 6) ensureColumn(db, TABLE_TRACK_LYRICS, "source_size_bytes", "INTEGER")
         }
 
         private fun createLyricsTable(db: SQLiteDatabase) {
@@ -386,6 +389,7 @@ internal class LibraryIndexStore(context: Context) {
                     content_hash TEXT NOT NULL,
                     source_uri TEXT,
                     last_modified_ms INTEGER,
+                    source_size_bytes INTEGER,
                     PRIMARY KEY(stable_key, source),
                     FOREIGN KEY(stable_key) REFERENCES $TABLE_TRACKS(stable_key) ON DELETE CASCADE
                 )
@@ -437,8 +441,8 @@ internal class LibraryIndexStore(context: Context) {
             )
         }
 
-        private fun ensureColumn(db: SQLiteDatabase, name: String, definition: String) {
-            val exists = db.rawQuery("PRAGMA table_info($TABLE_TRACKS)", null).use { cursor ->
+        private fun ensureColumn(db: SQLiteDatabase, table: String, name: String, definition: String) {
+            val exists = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
                 val nameColumn = cursor.getColumnIndexOrThrow("name")
                 var found = false
                 while (cursor.moveToNext()) {
@@ -449,18 +453,18 @@ internal class LibraryIndexStore(context: Context) {
                 }
                 found
             }
-            if (!exists) db.execSQL("ALTER TABLE $TABLE_TRACKS ADD COLUMN $name $definition")
+            if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $name $definition")
         }
 
 
     }
 
     companion object {
-        const val INDEX_VERSION = 5
+        const val INDEX_VERSION = 6
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 5
+        private const val DATABASE_VERSION = 6
         private const val TABLE_TRACKS = "tracks"
         private const val TABLE_TRACK_LYRICS = "track_lyrics"
 
@@ -484,6 +488,7 @@ private fun TrackLyricsRecord.toContentValues(stableKey: String): ContentValues 
     put("content_hash", contentHash)
     putNullable("source_uri", sourceUri)
     putNullable("last_modified_ms", lastModifiedMs)
+    putNullable("source_size_bytes", sourceSizeBytes)
 }
 
 private fun AudioTrackItem.toContentValues(): ContentValues = ContentValues().apply {
