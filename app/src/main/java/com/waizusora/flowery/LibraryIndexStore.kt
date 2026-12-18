@@ -53,7 +53,7 @@ internal class LibraryIndexStore(context: Context) {
     /** Replace the catalog atomically. A null lyrics map preserves existing indexed lyrics. */
     fun save(
         tracks: List<AudioTrackItem>,
-        lyricsByTrack: Map<String, List<TrackLyricsRecord>>? = null,
+        lyricsUpdates: Map<String, TrackLyricsUpdate>? = null,
     ) {
         val database = helper.writableDatabase
         database.beginTransaction()
@@ -80,9 +80,13 @@ internal class LibraryIndexStore(context: Context) {
                     )
                     if (rowId == -1L) throw SQLiteException("Failed to persist catalog track: ${track.uri}")
                 }
-                if (lyricsByTrack != null) {
-                    database.delete(TABLE_TRACK_LYRICS, "stable_key = ?", arrayOf(key))
-                    lyricsByTrack[key].orEmpty().forEach { record ->
+                lyricsUpdates?.get(key)?.let { update ->
+                    update.sources.forEach { source ->
+                        database.delete(
+                            TABLE_TRACK_LYRICS, "stable_key = ? AND source = ?", arrayOf(key, source)
+                        )
+                    }
+                    update.records.forEach { record ->
                         val lyricId = database.insertWithOnConflict(
                             TABLE_TRACK_LYRICS, null, record.toContentValues(key),
                             SQLiteDatabase.CONFLICT_ABORT,
@@ -105,25 +109,21 @@ internal class LibraryIndexStore(context: Context) {
             .apply()
     }
 
-    /** Load indexed lyrics in one query for incremental scanner refreshes. */
-    fun loadAllLyrics(): Map<String, List<TrackLyricsRecord>> =
+    /** Load only source identity/freshness metadata for incremental scans. */
+    fun loadAllLyricsMetadata(): Map<String, List<TrackLyricsMetadata>> =
         helper.readableDatabase.rawQuery(
-            "SELECT stable_key, source, format, content, synchronized, content_hash, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
+            "SELECT stable_key, source, source_uri, last_modified_ms FROM $TABLE_TRACK_LYRICS ORDER BY stable_key, source",
             null,
         ).use { cursor ->
             buildMap {
                 while (cursor.moveToNext()) {
                     val key = cursor.getString(0)
-                    val record = TrackLyricsRecord(
+                    val metadata = TrackLyricsMetadata(
                         source = cursor.getString(1),
-                        format = cursor.getString(2),
-                        content = cursor.getString(3),
-                        synchronized = cursor.getInt(4) != 0,
-                        contentHash = cursor.getString(5),
                         sourceUri = cursor.getStringOrNull("source_uri"),
                         lastModifiedMs = cursor.getLongOrNull("last_modified_ms"),
                     )
-                    put(key, get(key).orEmpty() + record)
+                    put(key, get(key).orEmpty() + metadata)
                 }
             }
         }

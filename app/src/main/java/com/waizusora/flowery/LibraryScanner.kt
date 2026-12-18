@@ -31,7 +31,7 @@ data class AudioTrackItem(
 
 internal data class LibraryScanResult(
     val tracks: List<AudioTrackItem>,
-    val lyricsByTrack: Map<String, List<TrackLyricsRecord>>,
+    val lyricsUpdates: Map<String, TrackLyricsUpdate>,
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
@@ -41,7 +41,7 @@ internal class LibraryScanner(private val context: Context) {
     fun scan(
         roots: List<LibraryFolder>,
         previousIndex: List<AudioTrackItem> = emptyList(),
-        previousLyrics: Map<String, List<TrackLyricsRecord>> = emptyMap(),
+        previousLyrics: Map<String, List<TrackLyricsMetadata>> = emptyMap(),
     ): LibraryScanResult {
         val previousByKey = previousIndex.associateBy { LibraryIndexStore.stableKey(it) }
         val documentStats = HashMap<String, Pair<Long?, Long?>>()
@@ -67,7 +67,7 @@ internal class LibraryScanner(private val context: Context) {
         val catalog = JSONObject(
             NativeAudio.nativeBuildLibraryCatalog(JSONObject().put("roots", snapshot).toString())
         ).getJSONArray("tracks")
-        val lyricsByTrack = linkedMapOf<String, List<TrackLyricsRecord>>()
+        val lyricsUpdates = linkedMapOf<String, TrackLyricsUpdate>()
         val embeddedByUri = HashMap<String, TrackLyricsRecord?>()
         val sidecarByUri = HashMap<String, TrackLyricsRecord?>()
         val scannedTracks = buildList(catalog.length()) {
@@ -132,28 +132,40 @@ internal class LibraryScanner(private val context: Context) {
                     )
                 }
 
-                val priorRecords = previousLyrics[key].orEmpty()
-                val embedded = if (unchanged) {
-                    priorRecords.firstOrNull { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
-                        ?: embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
-                } else {
+                val priorSources = previousLyrics[key].orEmpty()
+                val sourcesToReplace = linkedSetOf<String>()
+                val recordsToWrite = mutableListOf<TrackLyricsRecord>()
+                val hadEmbedded = priorSources.any { it.source == TrackLyricsRecord.SOURCE_EMBEDDED }
+                if (!unchanged || !hadEmbedded) {
+                    sourcesToReplace += TrackLyricsRecord.SOURCE_EMBEDDED
                     embeddedByUri.getOrPut(uri.toString()) { readEmbeddedLyrics(uri) }
+                        ?.let(recordsToWrite::add)
                 }
+
                 val sidecarUri = candidate.sidecarLyricsUri
-                val sidecar = sidecarUri?.let { lyricUri ->
-                    val uriText = lyricUri.toString()
-                    val modified = documentStats[uriText]?.second
-                    val cached = priorRecords.firstOrNull {
-                        it.source == TrackLyricsRecord.SOURCE_SIDECAR &&
-                            it.sourceUri == uriText && modified != null && it.lastModifiedMs == modified
-                    }
-                    cached ?: sidecarByUri.getOrPut(uriText) { readSidecarLyrics(lyricUri, modified) }
+                val previousSidecar = priorSources.firstOrNull {
+                    it.source == TrackLyricsRecord.SOURCE_SIDECAR
                 }
-                lyricsByTrack[key] = listOfNotNull(embedded, sidecar)
+                if (sidecarUri == null) {
+                    if (previousSidecar != null) sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
+                } else {
+                    val uriText = sidecarUri.toString()
+                    val modified = documentStats[uriText]?.second
+                    val unchangedSidecar = previousSidecar?.sourceUri == uriText &&
+                        modified != null && previousSidecar.lastModifiedMs == modified
+                    if (!unchangedSidecar) {
+                        sourcesToReplace += TrackLyricsRecord.SOURCE_SIDECAR
+                        sidecarByUri.getOrPut(uriText) { readSidecarLyrics(sidecarUri, modified) }
+                            ?.let(recordsToWrite::add)
+                    }
+                }
+                if (sourcesToReplace.isNotEmpty()) {
+                    lyricsUpdates[key] = TrackLyricsUpdate(sourcesToReplace, recordsToWrite)
+                }
                 add(track)
             }
         }
-        return LibraryScanResult(scannedTracks, lyricsByTrack)
+        return LibraryScanResult(scannedTracks, lyricsUpdates)
     }
 
     private data class DisplayMetadata(
