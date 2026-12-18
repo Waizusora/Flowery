@@ -35,11 +35,11 @@ class AudioDecodePerformanceBenchmarkTest {
                 var decoder = 0L
                 var session = 0L
                 try {
-                    decoder = NativeAudio.nativeCreateStreamDecoder(descriptor.fileDescriptor, "wav")
+                    decoder = NativeAudio.nativeCreateStreamDecoder(descriptor.fd, "wav")
                     assertTrue("WAV decoder creation failed", decoder > 0)
                     val metadata = NativeAudio.nativePreparePlaybackSession(decoder)
-                    assertTrue("Decoder did not produce a priming PCM packet", metadata != null && metadata.size == 6)
-                    session = metadata!![0]
+                    assertTrue("Decoder did not produce a priming PCM packet", metadata.size == 6)
+                    session = metadata[0]
                     assertTrue("Playback session was not created", session > 0)
                     assertEquals("Sample rate changed during decode", sampleRate.toLong(), metadata[2])
                     assertEquals("Channel count changed during decode", channels.toLong(), metadata[3])
