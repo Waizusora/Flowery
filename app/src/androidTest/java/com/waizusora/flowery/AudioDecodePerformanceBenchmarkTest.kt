@@ -26,7 +26,7 @@ class AudioDecodePerformanceBenchmarkTest {
         val bitsPerSample = 16
 
         for (durationSeconds in listOf(1, 10, 30)) {
-            val audioFile = File(context.cacheDir, "mp7-decode-\${durationSeconds}s.wav")
+            val audioFile = File(context.cacheDir, "mp7-decode-${durationSeconds}s.wav")
             writePcm16Wav(audioFile, durationSeconds, sampleRate, channels)
             repeat(3) { repetition ->
                 val before = processSnapshot()
@@ -55,10 +55,10 @@ class AudioDecodePerformanceBenchmarkTest {
                 val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
                 val after = processSnapshot()
                 Log.i(TAG,
-                    "MP7_AUDIO_BENCHMARK,\$durationSeconds,\$repetition,\${audioFile.length()},\$elapsedMs," +
-                        "\${after.cpuMs - before.cpuMs},\${before.pssKb},\${after.pssKb}," +
-                        "\${after.pssKb - before.pssKb},\${delta(after, before, "rchar")}," +
-                        "\${delta(after, before, "read_bytes")}")
+                    "MP7_AUDIO_BENCHMARK,\$durationSeconds,\$repetition,${audioFile.length()},\$elapsedMs," +
+                        "${after.cpuMs - before.cpuMs},${before.pssKb},${after.pssKb}," +
+                        "${after.pssKb - before.pssKb},${delta(after, before, "rchar")}," +
+                        "${delta(after, before, "read_bytes")}")
                 assertTrue("Decoder startup timing must be non-negative", elapsedMs >= 0)
             }
             check(audioFile.delete()) { "Unable to remove generated WAV benchmark file" }
