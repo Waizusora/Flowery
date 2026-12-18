@@ -44,12 +44,28 @@ fn folder_for(root: &str, path: &str) -> String {
     if directory.is_empty() { root.to_owned() } else { format!("{root}/{directory}") }
 }
 fn ext(name: &str) -> &str { name.rsplit_once('.').map(|(_, e)| e).unwrap_or("") }
-fn lyric_priority(name: &str) -> Option<usize> {
-    match ext(name).to_ascii_lowercase().as_str() {
+fn lyric_extension_priority(extension: &str) -> Option<usize> {
+    match extension.to_ascii_lowercase().as_str() {
         "lrc" => Some(0), "ass" => Some(1), "ssa" => Some(2),
         "vtt" => Some(3), "srt" => Some(4), "ttml" => Some(5),
         "sami" => Some(6), "smi" => Some(7), "txt" => Some(8),
         _ => None,
+    }
+}
+fn lyric_priority(name: &str) -> Option<usize> {
+    let extension = ext(name).to_ascii_lowercase();
+    if extension == "txt" {
+        let stem = normalized_stem(name);
+        return lyric_extension_priority(ext(&stem)).or(Some(8));
+    }
+    lyric_extension_priority(&extension)
+}
+fn normalized_lyric_stem(name: &str) -> String {
+    let stem = normalized_stem(name);
+    if ext(name).eq_ignore_ascii_case("txt") && lyric_priority(name).unwrap_or(8) < 8 {
+        normalized_stem(&stem)
+    } else {
+        stem
     }
 }
 
@@ -90,7 +106,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
     for item in &audio {
         if let Some(lyric) = lyrics.iter()
             .filter(|l| parent(&l.path).eq_ignore_ascii_case(parent(&item.path))
-                && normalized_stem(&l.name) == normalized_stem(&item.name))
+                && normalized_lyric_stem(&l.name) == normalized_stem(&item.name))
             .min_by_key(|l| lyric_priority(&l.name).unwrap_or(usize::MAX)) {
             sidecars.insert(item.uri.clone(), lyric.uri.clone());
         }
@@ -216,6 +232,17 @@ mod tests {
         let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
         assert_eq!(catalog.tracks.len(), 1);
         assert_eq!(catalog.tracks[0].sidecar_lyrics_uri.as_deref(), Some("content://vtt"));
+    }
+
+    #[test]
+    fn matches_legacy_appended_txt_sidecar_and_preserves_its_priority() {
+        let input = r#"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/song.flac","name":"song.flac","uri":"content://song","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/song.vtt.txt","name":"song.vtt.txt","uri":"content://vtt-legacy","mimeType":"text/plain","directory":false,"text":null}
+        ]}]}"#;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+        assert_eq!(catalog.tracks.len(), 1);
+        assert_eq!(catalog.tracks[0].sidecar_lyrics_uri.as_deref(), Some("content://vtt-legacy"));
     }
 
     #[test]

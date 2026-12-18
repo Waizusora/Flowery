@@ -214,7 +214,7 @@ internal class LibraryScanner(private val context: Context) {
     }.getOrNull()
 
     private fun readSidecarLyrics(uri: Uri, lastModifiedMs: Long?): TrackLyricsRecord? = runCatching {
-        val extension = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfterLast('.', "txt").lowercase()
+        val extension = LyricsRepository.sidecarFormat(uri.lastPathSegment.orEmpty())
         val bytes = context.contentResolver.openInputStream(uri)?.use { LyricsInputLimits.readBounded(it) }
             ?: return@runCatching null
         val content = LyricsRepository.decodeLyricsText(bytes)
