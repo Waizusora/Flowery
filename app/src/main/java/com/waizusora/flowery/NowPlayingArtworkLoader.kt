@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import java.io.ByteArrayInputStream
-import java.security.MessageDigest
 
 /**
  * Screen-sized artwork decoder for Now Playing.
@@ -28,9 +27,7 @@ internal object NowPlayingArtworkLoader {
     fun decode(encoded: ByteArray, requestedSizePx: Int): Bitmap? {
         if (encoded.isEmpty() || encoded.size > MAX_ENCODED_BYTES) return null
         val targetSizePx = requestedSizePx.coerceIn(MIN_TARGET_SIZE_PX, MAX_TARGET_SIZE_PX)
-        val digest = MessageDigest.getInstance("SHA-256").digest(encoded)
-            .joinToString("") { byte -> "%02x".format(byte) }
-        val key = "$digest:$targetSizePx"
+        val key = "${ArtworkCacheKey.sha256(encoded)}:$targetSizePx"
 
         synchronized(cache) {
             cache.get(key)?.let { return it }
