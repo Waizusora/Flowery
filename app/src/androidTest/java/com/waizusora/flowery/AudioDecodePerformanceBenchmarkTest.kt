@@ -26,7 +26,7 @@ class AudioDecodePerformanceBenchmarkTest {
         val bitsPerSample = 16
 
         for (durationSeconds in listOf(1, 10, 30)) {
-            val audioFile = File(context.cacheDir, "mp7-decode-\${durationSeconds}s.wav")
+            val audioFile = File(context.cacheDir, "mp7-decode-${durationSeconds}s.wav")
             writePcm16Wav(audioFile, durationSeconds, sampleRate, channels)
             try {
                 repeat(3) { repetition ->
@@ -52,10 +52,10 @@ class AudioDecodePerformanceBenchmarkTest {
                         result[6] >= durationSeconds * 1_000L - 1L)
                     assertTrue("Reusable PCM buffers were not allocated", result[7] > 0)
                     Log.i(TAG,
-                        "MP7_AUDIO_BENCHMARK,\${durationSeconds},\${repetition},\${audioFile.length()},\${elapsedMs}," +
-                            "\${after.cpuMs - before.cpuMs},\${before.pssKb},\${after.pssKb}," +
-                            "\${after.pssKb - before.pssKb},\${delta(after, before, "rchar")}," +
-                            "\${delta(after, before, "read_bytes")},\${result[0]},\${result[1]},\${result[7]}")
+                        "MP7_AUDIO_BENCHMARK,${durationSeconds},${repetition},${audioFile.length()},${elapsedMs}," +
+                            "${after.cpuMs - before.cpuMs},${before.pssKb},${after.pssKb}," +
+                            "${after.pssKb - before.pssKb},${delta(after, before, "rchar")}," +
+                            "${delta(after, before, "read_bytes")},${result[0]},${result[1]},${result[7]}")
                     assertTrue("Decoder timing must be non-negative", elapsedMs >= 0)
                 }
             } finally {
