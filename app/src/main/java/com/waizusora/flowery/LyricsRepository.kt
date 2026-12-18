@@ -39,7 +39,12 @@ internal object LyricsRepository {
             ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
 
     internal fun sidecarFormat(fileName: String): String {
-        val name = Uri.decode(fileName).substringAfterLast('/')
+        // DocumentFile names are normally decoded already, but tolerate percent-encoded
+        // names without depending on android.net.Uri (which is unavailable in JVM tests).
+        val encodedName = fileName.substringAfterLast('/')
+        val name = runCatching {
+            java.net.URLDecoder.decode(encodedName.replace("+", "%2B"), Charsets.UTF_8.name())
+        }.getOrDefault(encodedName)
         val extension = name.substringAfterLast('.', "txt").lowercase()
         if (extension != "txt") return extension
         val previousExtension = name.substringBeforeLast('.', "").substringAfterLast('.', "").lowercase()
