@@ -38,6 +38,14 @@ internal object LyricsRepository {
             // Read legacy files created by SAF providers that appended .txt to a lyric extension.
             ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
 
+    internal fun sidecarFormat(fileName: String): String {
+        val name = Uri.decode(fileName).substringAfterLast('/')
+        val extension = name.substringAfterLast('.', "txt").lowercase()
+        if (extension != "txt") return extension
+        val previousExtension = name.substringBeforeLast('.', "").substringAfterLast('.', "").lowercase()
+        return previousExtension.takeIf { it in sidecarExtensions && it != "txt" } ?: "txt"
+    }
+
     internal fun decodeLyricsText(bytes: ByteArray): String {
         if (bytes.size >= 3 &&
             bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()

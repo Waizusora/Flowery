@@ -734,9 +734,6 @@ class MainActivity : ComponentActivity() {
                 val refreshed = LibraryScanner(this).scan(
                     listOf(folder), previousIndex = previousTracks, previousLyrics = previousLyrics,
                 )
-                val replacedKeys = previousTracks
-                    .filter { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
-                    .map(LibraryIndexStore::stableKey).toSet()
                 val mergedTracks = previousTracks.filterNot {
                     it.folder == folder.name || it.folder.startsWith("${folder.name}/")
                 } + refreshed.tracks
