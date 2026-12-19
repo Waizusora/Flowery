@@ -385,3 +385,47 @@ This does not change the synchronous endpoint's nominal-rate packet schedule.
 
 The result applies only to the captured AB17X descriptor and the tested host;
 it does not certify other UAC1 DACs or USB host controllers.
+
+
+## MP-9B — Ten complete-track USB Direct sessions (2026-12-20)
+
+Source: [flowery-usb-sync.log](https://github.com/Waizusora/log/blob/main/flowery-usb-sync.log).
+The capture contains ten complete physical playback sessions on the Redmi 12C:
+
+| DAC / protocol | PCM output | Result |
+|---|---|---|
+| AB17X / UAC1 | PCM16, 44.1 kHz | PASS |
+| AB17X / UAC1 | PCM16, 48 kHz | PASS |
+| AB17X / UAC1 | PCM24, 44.1 kHz | PASS |
+| AB17X / UAC1 | PCM24, 48 kHz | PASS |
+| JA11 / UAC2 | PCM24, 44.1 kHz | PASS |
+| JA11 / UAC2 | PCM24, 48 kHz | PASS |
+| JA11 / UAC2 | PCM24, 88.2 kHz | PASS |
+| JA11 / UAC2 | PCM24, 96 kHz | PASS |
+| JA11 / UAC2 | PCM24, 176.4 kHz | PASS |
+| JA11 / UAC2 | PCM24, 192 kHz | PASS |
+
+Every session contains both `TRACK_COMPLETION` and `USB_STREAM_END` with
+natural EOF (`eof=true`), `stopRequested=false`, `status=0`, and
+`error=none`. Pipeline diagnostics match source/output rate and PCM format;
+clock verification succeeds and no resampling or sample-format/bit-depth
+conversion is reported for these ten tuples.
+
+Periodic `TRANSFER_SUMMARY` observations report zero transfer errors, packet
+errors, ring-dry events, PCM queue waits, and zero-padded frames. Every observed
+summary with byte counters has `expectedBytes == actualBytes`, and the recorded
+minimum PCM queue occupancy remains positive. These are periodic snapshots;
+the final snapshot is not simultaneous with each stream-end record, so byte
+counter equality is not claimed as a separately emitted end-of-stream counter
+for every session.
+
+For the six UAC2 sessions, the explicit feedback endpoint is configured and
+feedback samples are acquired. The first poll can return a zero-length packet
+(`received=0, expected=4`); the retry path subsequently obtains valid samples.
+One early 88.2 kHz sample was rejected as a stale neighbouring 48 kHz value,
+after which the estimator converged. All six sessions completed normally.
+
+This is physical playback and runtime transport evidence for the named host,
+DACs, descriptors, and PCM tuples. It is not a USB bus-analyzer capture or an
+electrical/analog loopback measurement and does not independently prove
+bit-perfect samples at the DAC output.
