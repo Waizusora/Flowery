@@ -42,7 +42,8 @@ The `native/src/usb_isochronous.rs` tests cover:
 ## Not yet established
 
 - Host tests do not execute Android-gated libusb event handling or callback scheduling.
-- No physical DAC / USB bus capture has yet confirmed completion timing, pause latency, disconnect behavior, or cancellation callback delivery on Android devices.
+- A physical JA11 unplug/replug recovery test is recorded in `PHYSICAL_DEVICE_TESTING.md` (Phase 7): Flowery closed the prior session, re-probed the reattached DAC, renegotiated its clock, and restarted playback. This is a functional recovery PASS. It does not instrument individual cancellation callbacks or prove that every in-flight transfer callback was drained before native resources were released.
+- No physical DAC / USB bus capture has yet confirmed per-transfer completion timing, measured pause latency, or cancellation callback delivery under a controlled unplug while transfers are outstanding.
 - The 750 ms pause timeout returns an error rather than claiming that pause completed while audio packets remain queued.
 - The unsafe-teardown state is terminal for that session; a new stream cannot be started on a context with outstanding callbacks.
 - The two-second timeout path is a safety fallback, not a successful teardown: it deliberately retains native resources if libusb cannot prove that callbacks are drained.
