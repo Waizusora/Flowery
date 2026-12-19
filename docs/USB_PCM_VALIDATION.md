@@ -676,3 +676,47 @@ The change affects diagnostics only; it does not alter endpoint selection,
 clock negotiation, or packet scheduling. On the captured AB17X descriptor,
 both playback alternates are synchronous (sync type 3) and have no feedback
 endpoint, so `feedbackStale` is not applicable to those streams.
+
+
+## MP-9B physical feedback and callback cadence observations (2026-12-20)
+
+Source: [flowery-usb-sync.log](https://github.com/Waizusora/log/blob/main/flowery-usb-sync.log).
+Six UAC2 JA11 sessions (PCM24 at 44.1, 48, 88.2, 96, 176.4, and 192 kHz)
+used the configured explicit feedback endpoint. All six acquired feedback and
+completed playback with natural EOF and successful stream-end status.
+
+At stream startup, the first feedback poll sometimes returned a zero-length
+payload (`received=0, expected=4`). The worker entered the existing
+non-terminal `USB_FEEDBACK_ACQUIRE_RETRY` path and later accepted feedback.
+One early 88.2 kHz sample was a stale neighbouring 48 kHz estimate and was
+rejected during acquisition; subsequent samples converged. This is an observed
+startup transient, not a steady-state transport error in this capture.
+
+| Nominal rate | Last observed estimate | Maximum callback interval | Delayed intervals |
+|---:|---:|---:|---:|
+| 44.1 kHz | 44,058.656 Hz | 5.037 ms | 3 |
+| 48 kHz | 48,000.000 Hz | 4.056 ms | 1 |
+| 88.2 kHz | 88,105.144 Hz | 9.217 ms | 14 |
+| 96 kHz | 96,000.000 Hz | 5.658 ms | 13 |
+| 176.4 kHz | 176,260.269 Hz | 7.016 ms | 1 |
+| 192 kHz | 192,000.000 Hz | 3.802 ms | 0 |
+
+The descriptor-advertised feedback polling interval is 1 ms. The current
+`feedback_interval_is_delayed` classification marks an interval delayed only
+when it exceeds four descriptor periods (>4 ms); equality is not delayed.
+The observed callback maxima and delayed counts therefore describe occasional
+late observations, especially at 88.2/96 kHz. The capture does not establish
+why those callbacks were late. Importantly, the corresponding transfer
+summaries show zero transfer/packet errors, zero ring-dry events, zero PCM
+queue waits, and zero-padded frames; all six streams reached successful EOF.
+There is no evidence in this log that the delayed feedback callbacks caused
+audio loss.
+
+UAC1 AB17X uses synchronous data endpoints with no explicit feedback endpoint.
+For those streams, `feedbackStale=false` means feedback is not configured and
+not applicable; it must not be interpreted as a measured feedback lock.
+
+No scheduler or delayed-interval threshold change is justified by this capture
+alone. Keep the existing four-period classification and continue monitoring
+callback cadence under additional host load. These observations are physical
+runtime diagnostics, not a USB bus trace or analog measurement.
