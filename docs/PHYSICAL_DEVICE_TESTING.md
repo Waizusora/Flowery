@@ -429,3 +429,33 @@ This is physical playback and runtime transport evidence for the named host,
 DACs, descriptors, and PCM tuples. It is not a USB bus-analyzer capture or an
 electrical/analog loopback measurement and does not independently prove
 bit-perfect samples at the DAC output.
+
+## MP-9C — Active USB disconnect and native teardown (2026-12-21)
+
+Source: [Waizusora/log commit 49a9059](https://github.com/Waizusora/log/commit/49a90590c13de2e992f704d9ee98bfe9b0e314cf86722404b6b80a93cb897cfd) (`log.txt`).
+The capture records eight successful USB Direct playback starts on the Redmi 12C,
+all at stereo PCM24/48 kHz:
+
+| DAC / protocol | Playback starts | Disconnect / stop observation |
+|---|---:|---|
+| AB17X / UAC1 | 4 | Three active-stream disconnects reported transfer status 5 (device disconnected); one stream ended cleanly with `stopRequested=true` during an output-route transition. |
+| JA11 / UAC2 | 4 | Four feedback-transfer failures reported status 5 (device disconnected), followed by stream termination and Android detach notification. |
+
+For all eight playback sessions, native close reached
+`SESSION_CLOSE_NATIVE_DRAINED` before the retained Android USB connection was
+closed. No `SESSION_CLOSE_UNSAFE`, fatal teardown diagnostic, or Android
+runtime crash appears in the capture. After reconnect, the DACs were detected
+again and subsequent `PLAYBACK_START_SUCCESS` events confirm that the device
+could be reopened and streaming restarted.
+
+The non-EOF stream endings and disconnect errors are expected for deliberate
+physical removal; they are not natural track-completion passes. For UAC2, the
+feedback endpoint detects device removal and terminates the stream before the
+Android hotplug notification is logged. This is a disconnect-path result, not
+evidence of a feedback-cadence or PCM underrun defect.
+
+This log provides physical evidence that the exercised active-unplug path
+reaches the native close/drain completion marker for both tested DACs. It does
+not provide per-transfer callback counts, a USB bus capture, or an independent
+measurement of callback timing. It also contains no explicit Pause/Resume
+cycle trace or measured pause latency. Those checks remain open.
