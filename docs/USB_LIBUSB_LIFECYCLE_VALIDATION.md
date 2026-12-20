@@ -42,14 +42,14 @@ The `native/src/usb_isochronous.rs` tests cover:
 ## Not yet established
 
 - Host tests do not execute Android-gated libusb event handling or callback scheduling.
-- A physical JA11 unplug/replug recovery test is recorded in `PHYSICAL_DEVICE_TESTING.md` (Phase 7): Flowery closed the prior session, re-probed the reattached DAC, renegotiated its clock, and restarted playback. This is a functional recovery PASS. It does not instrument individual cancellation callbacks or prove that every in-flight transfer callback was drained before native resources were released.
-- No physical DAC / USB bus capture has yet confirmed per-transfer completion timing, measured pause latency, or cancellation callback delivery under a controlled unplug while transfers are outstanding.
+- The MP-9C physical capture in `PHYSICAL_DEVICE_TESTING.md` records eight USB Direct playback starts (four AB17X UAC1 and four JA11 UAC2, PCM24/48 kHz). All eight sessions reached `SESSION_CLOSE_NATIVE_DRAINED` after active disconnect or route-transition stop; no `SESSION_CLOSE_UNSAFE` or fatal teardown event was logged. Reconnects were followed by successful device re-enumeration and playback starts. This is physical evidence for the exercised close/drain path on these two DACs.
+- The capture does not expose per-transfer callback counts or timing, and no USB bus analyzer was used. Measured pause latency and explicit physical Pause/Resume cycle traces remain unverified.
 - The 750 ms pause timeout returns an error rather than claiming that pause completed while audio packets remain queued.
 - The unsafe-teardown state is terminal for that session; a new stream cannot be started on a context with outstanding callbacks.
 - The two-second timeout path is a safety fallback, not a successful teardown: it deliberately retains native resources if libusb cannot prove that callbacks are drained.
 - Exact underrun behavior under real host-controller load and all DAC feedback implementations remains hardware-unverified.
 
-Acceptance requires Android device tests for repeated play/pause/resume/seek/stop, unplug during active transfers, forced transfer errors, and confirmation that every submitted transfer completes or is safely retained before any buffer/user-data/session memory is released.
+The active-unplug/reconnect path has physical evidence for the tested AB17X and JA11 configurations. Remaining Android acceptance covers repeated play/pause/resume/seek/stop cycles, measured pause latency, forced non-disconnect transfer errors, and instrumentation that correlates submitted transfers with callback-drain completion before any buffer/user-data/session memory is released.
 
 ## libusb 1.0.30 upgrade audit
 
