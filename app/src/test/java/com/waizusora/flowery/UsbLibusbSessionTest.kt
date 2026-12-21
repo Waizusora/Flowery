@@ -33,8 +33,8 @@ class UsbLibusbSessionTest {
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message?.contains("requested 44100 Hz, device reports 48000 Hz") == true)
-        assertTrue(fake.requests.contains("34:1:256:0"))
-        assertTrue(fake.requests.contains("162:129:256:0"))
+        assertTrue(fake.rawRequests.contains("34:1:256:3:3"))
+        assertTrue(fake.rawRequests.contains("162:129:256:3:3"))
         assertEquals("uac1:44100", fake.writes.last())
         val snapshot = session.lastClockNegotiationSnapshot()
         assertEquals("unconfirmed", snapshot?.confidence)
@@ -277,6 +277,7 @@ class UsbLibusbSessionTest {
         var clockRangeResolutionHz = 0
         val writes = mutableListOf<String>()
         val requests = mutableListOf<String>()
+        val rawRequests = mutableListOf<String>()
         var failNextSourceWrite = false
         var failSourceRestore = false
         var failUac1Readback = false
@@ -294,6 +295,7 @@ class UsbLibusbSessionTest {
         ): Int {
             val entityId = index ushr 8
             requests += "$requestType:$request:$value:$entityId"
+            rawRequests += "$requestType:$request:$value:$index:$length"
             if (requestType == 0x22 && request == 0x01 && value == 0x0100 &&
                 index in 1..127 && length == 3
             ) {
