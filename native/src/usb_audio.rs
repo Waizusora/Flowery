@@ -2213,4 +2213,76 @@ mod tests {
         assert!(plan_pcm_playback(&descriptors, 192_000, 2, 24).is_err());
     }
 
+
+    #[test]
+    fn parses_and_plans_the_captured_physical_ab13x_uac1_descriptor() {
+        let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b21.hex");
+        let compact: String = hex.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| line.chars().filter(|character| character.is_ascii_hexdigit()))
+            .collect();
+        assert_eq!(compact.len(), 478, "AB13X descriptor must remain byte-exact");
+        let descriptors: Vec<u8> = compact
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
+                    .expect("valid descriptor hex")
+            })
+            .collect();
+
+        assert_eq!(descriptors.len(), 239);
+        assert_eq!(u16::from_le_bytes([descriptors[8], descriptors[9]]), 0x001f);
+        assert_eq!(u16::from_le_bytes([descriptors[10], descriptors[11]]), 0x0b21);
+        assert_eq!(u16::from_le_bytes([descriptors[2], descriptors[3]]), 0x0200);
+        assert_eq!(u16::from_le_bytes([descriptors[20], descriptors[21]]), 221);
+
+        let parsed = parse_configuration_descriptors(&descriptors);
+        assert_eq!(parsed.uac_version, Some("UAC1"));
+        assert!(
+            parsed.warnings.is_empty(),
+            "captured AB13X descriptor should parse without warnings: {:?}",
+            parsed.warnings
+        );
+
+        let playback = parsed.formats.iter().find(|format| {
+            format.interface_number == 1 && format.alternate_setting == 1
+        }).expect("AB13X playback alternate");
+        assert_eq!(playback.protocol, 0x00);
+        assert_eq!(playback.channels, Some(2));
+        assert_eq!(playback.subslot_bytes, Some(2));
+        assert_eq!(playback.bit_resolution, Some(16));
+        assert_eq!(playback.sample_rates, vec![44_100, 48_000]);
+        assert_eq!(playback.endpoint_address, Some(0x03));
+        assert_eq!(playback.max_packet_size, Some(384));
+        assert_eq!(playback.interval, Some(1));
+        assert_eq!(playback.synchronization_type, Some(2));
+        assert_eq!(playback.uac1_sampling_frequency_control, Some(true));
+        assert_eq!(playback.feedback_endpoint_address, None);
+
+        let capture = parsed.formats.iter().find(|format| {
+            format.interface_number == 2 && format.alternate_setting == 1
+        }).expect("AB13X capture alternate");
+        assert_eq!(capture.endpoint_address, Some(0x83));
+        assert_eq!(capture.channels, Some(1));
+        assert_eq!(capture.sample_rates, vec![48_000]);
+
+        let plan_441 = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
+        assert_eq!(plan_441.interface_number, 1);
+        assert_eq!(plan_441.alternate_setting, 1);
+        assert_eq!(plan_441.endpoint_address, 0x03);
+        assert_eq!(plan_441.max_packet_size, 384);
+        assert_eq!(plan_441.sample_rate, 44_100);
+        assert_eq!(plan_441.synchronization_type, Some(2));
+        assert!(plan_441.requires_uac1_sample_rate_control);
+
+        let plan_48 = plan_pcm_playback(&descriptors, 48_000, 2, 16).unwrap();
+        assert_eq!(plan_48.endpoint_address, 0x03);
+        assert_eq!(plan_48.sample_rate, 48_000);
+        assert!(plan_48.requires_uac1_sample_rate_control);
+
+        // This captured descriptor advertises a 2-byte/16-bit subslot only.
+        assert!(plan_pcm_playback(&descriptors, 48_000, 2, 24).is_err());
+    }
+
 }
