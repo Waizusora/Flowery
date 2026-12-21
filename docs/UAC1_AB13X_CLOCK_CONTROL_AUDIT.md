@@ -2,7 +2,7 @@
 
 ## Scope
 
-Audit the UAC1 endpoint sampling-frequency control path against the AB13X playback descriptor evidence and USB Audio Class 1.0. This document distinguishes the AB13X physical capture from the checked-in AB17X fixture.
+Audit the UAC1 endpoint sampling-frequency control path against the AB13X playback descriptor evidence and USB Audio Class 1.0. This document records Flowery implementation and test evidence only.
 
 ## Descriptor evidence and fixture boundary
 
@@ -42,17 +42,17 @@ Added `rejectsAb13x44100SetCurWhenGetCurRemainsAt48000` to `UsbLibusbSessionTest
 - negotiation must fail with an explicit clock-mismatch diagnostic;
 - the clock snapshot must remain `unconfirmed`, with requested 44,100 Hz and active 48,000 Hz.
 
-Existing tests continue to cover successful 48 kHz negotiation, other mismatched readback, unavailable GET_CUR, and out-of-range requests.
+The regression also asserts the complete raw control request fields, including `wIndex=0x0003` and `wLength=3`. Existing tests continue to cover successful 48 kHz negotiation, other mismatched readback, unavailable GET_CUR, and out-of-range requests.
 
 ## Physical evidence and interpretation
 
-The MP-9D log showed repeated 44.1 kHz attempts with complete SET_CUR and GET_CUR transfers, but GET_CUR remained at 48,000 Hz, including after USB detach/re-enumeration. 48 kHz playback completed naturally. The user's separate-player test also required resampling to 48 kHz with bit-perfect disabled.
+The MP-9D Flowery log showed repeated 44.1 kHz attempts with complete SET_CUR and GET_CUR transfers, but GET_CUR remained at 48,000 Hz, including after USB detach/re-enumeration. 48 kHz playback completed naturally. These results establish that 44.1 kHz is not currently usable on this AB13X unit through the tested Flowery path.
 
-Together these results establish that 44.1 kHz is not currently usable on this AB13X unit through the tested playback paths. They do not by themselves distinguish a DAC firmware limitation from a device-specific control implementation quirk. The inspected Flowery request fields match the UAC1 endpoint-control layout, so there is no evidence at present to justify changing the request constants or bypassing readback verification.
+They do not by themselves distinguish a DAC firmware limitation from a device-specific control implementation quirk. The inspected Flowery request fields match the UAC1 endpoint-control layout, so there is no evidence at present to justify changing the request constants or bypassing readback verification.
 
 ## Remaining work
 
 - Add the raw AB13X descriptor capture as a dedicated fixture and test that the playback alternate resolves endpoint 0x03 and advertises Sampling Frequency Control and both discrete rates.
 - Run the new Android unit regression and full CI.
-- If a rebuilt app is available, capture the raw setup fields and response bytes on hardware for 44.1 and 48 kHz. Do not force 44.1 kHz or mark it bit-perfect while readback remains 48 kHz.
+- If a rebuilt app is available, capture the raw setup fields and response bytes on hardware for 44.1 and 48 kHz. Do not force 44.1 kHz or mark it verified while readback remains 48 kHz.
 - Physical analog/bus-level validation remains separate from host-side request tests.
