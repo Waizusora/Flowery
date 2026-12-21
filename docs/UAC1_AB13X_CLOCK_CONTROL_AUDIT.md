@@ -6,9 +6,9 @@ Audit the UAC1 endpoint sampling-frequency control path against the AB13X playba
 
 ## Descriptor evidence and fixture boundary
 
-The AB13X capture used for the MP-9D investigation advertises a Type I PCM playback alternate with discrete 44,100 Hz and 48,000 Hz rates and a class-specific AudioStreaming endpoint descriptor indicating Sampling Frequency Control. The playback OUT endpoint reported in the capture is `0x03`. The separate IN endpoint is not the playback endpoint and must not be used for the rate request.
+The physical AB13X capture identifies VID:PID `001f:0b21`, USB Full-Speed, and UAC1. Its complete raw descriptor set is 239 bytes: an 18-byte device descriptor plus a 221-byte configuration descriptor. The playback alternate is interface 1 / alternate 1, endpoint OUT `0x03`, adaptive synchronization, 384-byte maximum packet, stereo PCM with a 2-byte subslot and 16-bit resolution, and discrete 44,100/48,000 Hz rates. Its class-specific endpoint descriptor advertises Sampling Frequency Control. Interface 2 / alternate 1 is a separate capture path on endpoint IN `0x83`; it is not the playback endpoint and must not be used for the rate request.
 
-The repository fixture `native/tests/fixtures/uac1_dac_001f_0b23.hex` belongs to VID:PID `001f:0b23` (AB17X), not AB13X (`001f:0b21`). It is therefore not valid evidence for AB13X descriptor parsing. A raw AB13X descriptor fixture should be added from the actual capture before claiming automated descriptor-level AB13X coverage.
+The capture is preserved as `native/tests/fixtures/uac1_dac_001f_0b21.hex`. The existing `native/tests/fixtures/uac1_dac_001f_0b23.hex` remains the separate AB17X fixture. The two devices must not be conflated.
 
 ## UAC1 request audit
 
@@ -35,6 +35,8 @@ A transfer count of three proves only that the control data stage transferred th
 
 ## Regression coverage
 
+Added `parses_and_plans_the_captured_physical_ab13x_uac1_descriptor` to `native/src/usb_audio.rs` tests. It validates the exact fixture length and VID:PID, UAC1 identification, playback and capture endpoint separation, PCM16 layout, discrete rates, adaptive synchronization, packet size, and Sampling Frequency Control. It also verifies that the PCM16 44.1/48 kHz plans select OUT endpoint `0x03`, while 24-bit planning is rejected because this capture advertises only 16-bit playback.
+
 Added `rejectsAb13x44100SetCurWhenGetCurRemainsAt48000` to `UsbLibusbSessionTest`. It models the observed AB13X case:
 - SET_CUR requests 44,100 Hz on OUT endpoint 0x03;
 - SET_CUR reports a complete three-byte transfer;
@@ -52,7 +54,6 @@ They do not by themselves distinguish a DAC firmware limitation from a device-sp
 
 ## Remaining work
 
-- Add the raw AB13X descriptor capture as a dedicated fixture and test that the playback alternate resolves endpoint 0x03 and advertises Sampling Frequency Control and both discrete rates.
-- Run the new Android unit regression and full CI.
+- Run the AB13X descriptor parser regression, the Android UAC1 clock-control regression, and full CI.
 - If a rebuilt app is available, capture the raw setup fields and response bytes on hardware for 44.1 and 48 kHz. Do not force 44.1 kHz or mark it verified while readback remains 48 kHz.
 - Physical analog/bus-level validation remains separate from host-side request tests.
