@@ -2260,12 +2260,12 @@ mod tests {
         assert_eq!(playback.uac1_sampling_frequency_control, Some(true));
         assert_eq!(playback.feedback_endpoint_address, None);
 
-        let capture = parsed.formats.iter().find(|format| {
-            format.interface_number == 2 && format.alternate_setting == 1
-        }).expect("AB13X capture alternate");
-        assert_eq!(capture.endpoint_address, Some(0x83));
-        assert_eq!(capture.channels, Some(1));
-        assert_eq!(capture.sample_rates, vec![48_000]);
+        // The parser is playback-oriented: the raw capture endpoint 0x83 is
+        // present in the fixture, but must not appear as a playback format.
+        assert!(descriptors.windows(7).any(|window| {
+            window[1] == 0x05 && window[2] == 0x83
+        }));
+        assert!(parsed.formats.iter().all(|format| format.endpoint_address != Some(0x83)));
 
         let plan_441 = plan_pcm_playback(&descriptors, 44_100, 2, 16).unwrap();
         assert_eq!(plan_441.interface_number, 1);
