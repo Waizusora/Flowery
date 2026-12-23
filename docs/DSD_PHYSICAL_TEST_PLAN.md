@@ -105,9 +105,11 @@ connected VID/PID and descriptor snapshot before clock negotiation and transfer.
 This is implementation evidence, not physical qualification. A later D2
 physical test recorded an Auto-selected DoP carrier on the JA11 with locked
 feedback and zero transfer errors (see `PHYSICAL_DEVICE_TESTING.md`, DSD phase
-D2–D3). The evidence preserved there does not include the raw 352.8 kHz Clock
-Source GET_RANGE response or enough source-rate detail to independently certify
-DoP128 specifically. Treat that as a limited functional Auto DoP PASS on the
+D2–D3). Auto DoP requires the **Allow DoP in Auto** authorization, disabled by default;
+the recorded DoP selection implies it was enabled for that run. The evidence
+preserved there does not include the raw 352.8 kHz Clock Source GET_RANGE
+response or enough source-rate detail to independently certify DoP128
+specifically. Treat that as a limited functional Auto DoP PASS on the
 JA11, not a general DoP128 qualification.
 
 ## Transport feasibility
