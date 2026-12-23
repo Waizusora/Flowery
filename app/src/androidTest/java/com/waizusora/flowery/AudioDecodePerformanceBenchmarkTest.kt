@@ -52,7 +52,7 @@ class AudioDecodePerformanceBenchmarkTest {
                         result[6] >= durationSeconds * 1_000L - 1L)
                     assertTrue("Reusable PCM buffers were not allocated", result[7] > 0)
                     Log.i(TAG,
-                        "MP7_AUDIO_BENCHMARK,${durationSeconds},${repetition},${audioFile.length()},${elapsedMs}," +
+                        "FLOWERY_AUDIO_BENCHMARK,${durationSeconds},${repetition},${audioFile.length()},${elapsedMs}," +
                             "${after.cpuMs - before.cpuMs},${before.pssKb},${after.pssKb}," +
                             "${after.pssKb - before.pssKb},${delta(after, before, "rchar")}," +
                             "${delta(after, before, "read_bytes")},${result[0]},${result[1]},${result[7]}")
