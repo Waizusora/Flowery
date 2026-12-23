@@ -5,7 +5,7 @@
 Install the following tools:
 
 - JDK 17
-- Gradle 8.9
+- Gradle 8.14.8
 - Android SDK Platform 35
 - Android Build Tools 35.0.0
 - Android NDK 27.2.12479018
@@ -69,12 +69,12 @@ Do not place signing material in source control. Keep keystore files and passwor
 
 The workflow at `.github/workflows/build.yml` runs for:
 
-- Pushes to `main`, `trial`, and `dev`.
+- Pushes to `main` and `try`.
 - Pull requests.
 - Tags matching `v*`.
 - Manual workflow dispatch.
 
-The build job configures JDK 17 and Gradle 8.9, installs Android SDK Platform 35, Build Tools 35.0.0, and NDK 27.2.12479018, then installs Rust stable with the `aarch64-linux-android` and `x86_64-linux-android` targets. It generates the native Cargo lockfile, runs native Rust unit tests, checks the Kotlin/native JNI contract, installs `cargo-ndk`, runs Android JVM unit tests, builds native libraries for `arm64-v8a` and `x86_64`, and assembles debug and release APKs.
+The build job configures JDK 17 and Gradle 8.14.8, installs Android SDK Platform 35, Build Tools 35.0.0, and NDK 27.2.12479018, then installs Rust stable with the `aarch64-linux-android` and `x86_64-linux-android` targets. It generates the native Cargo lockfile, runs native Rust unit tests and lyric-fixture checks, verifies the Kotlin/native JNI contract, builds the shared libusb 1.0.30 libraries, runs Android-target Clippy and native test-target compilation for both ABIs, runs Android JVM tests and lint, assembles debug and release APKs, and runs connected Android instrumentation tests on an API 35 x86_64 emulator. It validates and uploads the `flowery-audio-benchmark` and `flowery-sqlite-benchmark` CSV artifacts. These CI checks do not replace physical USB DAC validation.
 
 The workflow uploads APKs as the `flowery-apks` artifact. A tag matching `v*` also publishes the release APK through GitHub Releases.
 
