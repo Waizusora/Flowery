@@ -102,9 +102,13 @@ The DoP encoder, serializer, Rust producer, and production capability gate are
 connected. Android calls `nativePlanUsbDop`; the planner requires an exact
 descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
 connected VID/PID and descriptor snapshot before clock negotiation and transfer.
-This is implementation evidence, not physical qualification. The existing
-physical logs do not contain a live 352.8 kHz Clock Source GET_RANGE capture or
-a DoP playback session, so DoP128 remains physically unverified.
+This is implementation evidence, not physical qualification. A later D2
+physical test recorded an Auto-selected DoP carrier on the JA11 with locked
+feedback and zero transfer errors (see `PHYSICAL_DEVICE_TESTING.md`, DSD phase
+D2–D3). The evidence preserved there does not include the raw 352.8 kHz Clock
+Source GET_RANGE response or enough source-rate detail to independently certify
+DoP128 specifically. Treat that as a limited functional Auto DoP PASS on the
+JA11, not a general DoP128 qualification.
 
 ## Transport feasibility
 
@@ -159,8 +163,10 @@ available, it evaluates DoP only for DSD64/DSD128 and only when **Allow DoP in
 Auto** is enabled (disabled by default); otherwise it selects DSD-to-PCM. If a
 Native DSD candidate passes planning but its runtime startup later fails
 recoverably, the current fallback retries through PCM rather than re-running
-DoP selection. The earlier DSD128 physical fallback log reports the PCM path
-and contains no DoP pipeline event, so it remains a PCM result only.
+DoP selection. The 2026-12-15 DSD128 fallback capture reports the PCM path and contains no
+DoP pipeline event, so that capture remains a PCM result only. A later limited
+Auto DoP functional PASS on JA11 is recorded separately in
+`PHYSICAL_DEVICE_TESTING.md`; it does not retroactively change the earlier log.
 
 1. Confirm that the DSD128 source metadata reports the intended DSD rate and
    channel count.
