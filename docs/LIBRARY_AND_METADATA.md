@@ -206,8 +206,7 @@ counters include the instrumentation process and should be compared only under
 equivalent conditions. The first short-file run also includes runtime warm-up,
 so medians are more representative than that cold sample.
 
-CI publishes the CSV reports as flowery-mp7-audio-benchmark and
-flowery-sqlite-benchmark. The measurements above are emulator diagnostics,
+The historical MP-7 benchmark run used the earlier `flowery-mp7-audio-benchmark` artifact name. The current workflow publishes the audio CSV as `flowery-audio-benchmark` and the catalog CSV as `flowery-sqlite-benchmark`. The measurements above are emulator diagnostics,
 not physical-device performance claims. They do not measure USB transport
 throughput, DAC behavior, AAudio callback deadline/jitter, or sustained
 hardware playback. Those remain part of MP-9 physical validation.
