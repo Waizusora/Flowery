@@ -201,11 +201,11 @@ jobs:
             adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
             test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
             test -s app/build/reports/sqlite-benchmark/catalog.csv
-            mkdir -p app/build/reports/mp7-audio-benchmark
-            printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\n' > app/build/reports/mp7-audio-benchmark/audio.csv
-            adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*MP7_AUDIO_BENCHMARK,//p" >> app/build/reports/mp7-audio-benchmark/audio.csv
-            test "$(wc -l < app/build/reports/mp7-audio-benchmark/audio.csv)" -eq 10
-            test -s app/build/reports/mp7-audio-benchmark/audio.csv
+            mkdir -p app/build/reports/flowery-audio-benchmark
+            printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\n' > app/build/reports/flowery-audio-benchmark/audio.csv
+            adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
+            test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
+            test -s app/build/reports/flowery-audio-benchmark/audio.csv
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
@@ -217,8 +217,8 @@ jobs:
       - name: Upload MP-7 audio benchmark report
         uses: actions/upload-artifact@v7
         with:
-          name: flowery-mp7-audio-benchmark
-          path: app/build/reports/mp7-audio-benchmark/audio.csv
+          name: flowery-flowery-audio-benchmark
+          path: app/build/reports/flowery-audio-benchmark/audio.csv
           if-no-files-found: error
 
       - name: Upload SQLite benchmark report
