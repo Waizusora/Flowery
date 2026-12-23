@@ -249,10 +249,12 @@ do not disturb the caller's Android document descriptor offset.
 - [ ] Populate and validate a real device-specific UAC2 Native DSD profile.
       UAC2 RAW_DATA alone does not define DSD word packing, bit order, or clock
       ratio.
-- [ ] Run hardware validation on real UAC2 Native DSD, UAC3 Native DSD, and
-      explicitly authorized DoP DACs. Existing USB Direct UAC2 PCM playback
-      results do not validate UAC2 Native DSD. No physical Native DSD DAC test
-      is claimed by host CI.
+- [ ] Qualify Native DSD on real UAC2/UAC3 hardware; no physical Native DSD
+      DAC test is claimed by host CI or the current physical test matrix.
+- [ ] Extend DoP hardware qualification beyond the limited Auto DoP functional
+      PASS recorded for the JA11; explicitly selected DoP128 and additional
+      DAC/rate combinations still require their own clock and playback evidence.
+      Existing USB Direct UAC2 PCM results do not validate Native DSD.
 
 See [UAC2_NATIVE_DSD_INTEGRATION.md](UAC2_NATIVE_DSD_INTEGRATION.md) for the
 Android session contract, clock-path binding, startup/rollback behavior, and
@@ -326,8 +328,10 @@ are shared with manual DoP selection, preventing the two modes from drifting.
 A rejected or unavailable Auto DoP candidate falls back to the existing exact
 DSD-to-PCM decimator path. DSD256 and other unsupported rates are not sent to
 the DoP planner. Manual DoP remains fail-closed and never silently falls back
-to PCM. Unit tests cover the rate/authorization eligibility matrix; physical
-DoP qualification remains a separate hardware test.
+to PCM. Unit tests cover the rate/authorization eligibility matrix. A limited
+physical Auto DoP functional PASS is recorded for the JA11 in
+`PHYSICAL_DEVICE_TESTING.md` (DSD phase D2–D3); explicit/manual DoP128 and other
+DAC/rate combinations remain separate hardware qualification.
 
 
 ## USB Feature Unit volume and bit-preserving transports
