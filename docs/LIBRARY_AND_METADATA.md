@@ -182,7 +182,7 @@ The successful CI emulator run produced this single-run sample:
 | 50,000 | 16,237 ms | 26,813 ms | 27,504 ms | +1,677 KiB | 32.53 MB |
 | 100,000 | 29,380 ms | 38,510 ms | 54,039 ms | +7,290 KiB | 65.07 MB |
 
-AudioDecodePerformanceBenchmarkTest generates deterministic PCM16 stereo
+FloweryAudioBenchmarkTest generates deterministic PCM16 stereo
 WAV inputs at 48 kHz for 1, 10, and 30 seconds. Each input is decoded completely
 three times through Symphonia into a reusable typed PCM destination buffer,
 without opening AAudio or a USB output device. The test verifies exact decoded
