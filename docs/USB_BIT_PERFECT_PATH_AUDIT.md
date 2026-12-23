@@ -18,9 +18,10 @@ analog output.
 4. `read_usb_pcm_chunk` repeats the source precision and data-format checks at
    the final encoding boundary, then packs the typed samples into the selected
    USB subslot layout.
-5. `fill_and_submit` copies those encoded bytes into isochronous packet
-   buffers and submits them through libusb. It does not apply software volume,
-   normalization, EQ, mixing, or resampling.
+5. `fill_and_submit` copies the already encoded output bytes into isochronous
+   packet buffers and submits them through libusb. This transfer worker does not
+   apply software volume, normalization, EQ, mixing, or sample conversion. Any
+   adaptive PCM conversion has already happened in the producer before packing.
 
 ## Format behavior
 
@@ -28,9 +29,10 @@ analog output.
 - Symphonia FLAC/ALAC output represented as left-aligned `i32` is packed to
   the source valid-bit width, including 24-bit data in either 3-byte or
   4-byte subslots.
-- The decoder's source sample rate is used for the USB PCM format and must
-  equal the selected endpoint plan's rate. The packet scheduler changes packet
-  frame counts to follow the USB service interval and clock; it does not
+- The selected USB endpoint rate is the output-pipeline target, not necessarily
+  the decoder's source rate. When they differ, the producer resamples before
+  packing; the packet scheduler then changes packet frame counts to follow the
+  negotiated USB service interval and clock. Packet scheduling itself does not
   resample audio.
 - `f64` used by USB feedback handling is clock-rate arithmetic only, not an
   audio sample representation.
@@ -266,9 +268,15 @@ tested playback path, not UAC2 Native DSD packing.
 
 ## Scope and remaining verification
 
-The code audit finds no software gain/DSP stage in the USB transfer path. The
-integer source path does not convert samples to `f32` or `f64`, and no
-resampler is present in this path.
+The code audit finds no software gain, EQ, normalization, or mixing stage in the
+USB Direct path. It does, however, contain an adaptive PCM format-conversion
+stage in the producer before USB packing. Exact matching integer tuples bypass
+that conversion and retain the typed integer path. When the negotiated output
+rate differs from the source rate, the producer uses the stateful 64-tap
+windowed-sinc resampler; when integer precision is reduced, it applies TPDF
+dither. Conversion paths use normalized high-precision samples, so they are not
+bit-perfect relative to the decoded source PCM. The USB transfer worker itself
+only transports the already encoded output buffers.
 
 This is not yet a complete end-to-end bit-perfect certification. Remaining
 work includes:
