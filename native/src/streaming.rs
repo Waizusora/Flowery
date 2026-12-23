@@ -2176,7 +2176,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
     if decoder.is_dsd() {
         let _ = env.throw_new(
             "java/lang/IllegalArgumentException",
-            "The MP-7 PCM decoder benchmark accepts PCM codecs, not DSD streams",
+            "The PCM decoder benchmark accepts PCM codecs, not DSD streams",
         );
         return std::ptr::null_mut();
     }
