@@ -3,7 +3,7 @@
 ## Scope
 
 This procedure validates the runtime same-signature AAudio output handoff described in
-[ G A P L E S S _ P L A Y B A C K . m d ](GAPLESS_PLAYBACK.md). It does not qualify USB Direct
+[GAPLESS_PLAYBACK.md](GAPLESS_PLAYBACK.md). It does not qualify USB Direct
 for gapless playback: USB Direct retains its independent per-track libusb session.
 
 A tester-reported listening PASS is useful functional evidence, but it is not
