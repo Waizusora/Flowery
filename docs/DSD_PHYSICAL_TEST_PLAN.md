@@ -98,14 +98,13 @@ this exact endpoint budget passes and a one-byte-smaller budget fails. This
 establishes packet-scheduler capacity, not Clock Source support or physical
 DoP playback.
 
-The DoP encoder, serializer, and Rust producer already exist and have unit
-coverage. However, the production capability gate is not fully connected:
-`resolve_dop_usb` is currently exercised by its unit tests, there is no
-dedicated `nativePlanUsbDop` entry point in `NativeAudio`, and the generic
-DoP start format can be supplied without the same descriptor/profile
-revalidation used by the UAC2 Native DSD path. Do not enable or claim physical
-DoP support until a descriptor-backed DoP planner, live clock confirmation,
-and transfer-boundary validation are wired together.
+The DoP encoder, serializer, Rust producer, and production capability gate are
+connected. Android calls `nativePlanUsbDop`; the planner requires an exact
+descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
+connected VID/PID and descriptor snapshot before clock negotiation and transfer.
+This is implementation evidence, not physical qualification. The existing
+physical logs do not contain a live 352.8 kHz Clock Source GET_RANGE capture or
+a DoP playback session, so DoP128 remains physically unverified.
 
 ## Transport feasibility
 
@@ -155,8 +154,13 @@ live range excludes 352.8 kHz; do not force a lower carrier rate.
 
 
 
-The app's `Auto` mode attempts Native DSD and then falls back to PCM; it does
-not attempt DoP. The earlier DSD128 PCM-fallback run therefore did not test DoP.
+Auto mode evaluates Native DSD first. If no usable Native DSD candidate is
+available, it evaluates DoP only for DSD64/DSD128 and only when **Allow DoP in
+Auto** is enabled (disabled by default); otherwise it selects DSD-to-PCM. If a
+Native DSD candidate passes planning but its runtime startup later fails
+recoverably, the current fallback retries through PCM rather than re-running
+DoP selection. The earlier DSD128 physical fallback log reports the PCM path
+and contains no DoP pipeline event, so it remains a PCM result only.
 
 1. Confirm that the DSD128 source metadata reports the intended DSD rate and
    channel count.
