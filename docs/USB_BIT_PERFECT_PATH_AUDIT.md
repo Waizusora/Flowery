@@ -9,23 +9,27 @@ analog output.
 
 1. `StreamDecoder` records the source sample rate, channel count, precision,
    and Symphonia sample representation when opening the track.
-2. Decoded audio remains in the typed `UsbPcmSamples` variants. Integer
-   `U8`, `S16`, `S24`, and `S32` samples are not normalized through
-   floating-point PCM.
-3. `validate_usb_stream_plan` requires the selected USB plan's sample rate,
-   channel count, data-format code, and valid bit resolution to match the
-   decoder metadata.
-4. `read_usb_pcm_chunk` repeats the source precision and data-format checks at
-   the final encoding boundary, then packs the typed samples into the selected
-   USB subslot layout.
+2. Decoded audio enters the producer as typed `UsbPcmSamples`. Exact matching
+   integer output tuples can retain this typed representation without
+   normalization.
+3. The descriptor-driven compatibility planner selects the output PCM tuple.
+   The producer's `UsbPcmOutputPipeline` accepts the source tuple and selected
+   output tuple; the output sample rate is therefore allowed to differ from
+   the decoder's source rate.
+4. When conversion is required, the producer converts normalized high-precision
+   samples, applies the stateful resampler for rate changes and TPDF dither for
+   integer precision reduction, then encodes the selected USB subslot format.
+   Exact matching tuples bypass these conversions.
 5. `fill_and_submit` copies the already encoded output bytes into isochronous
    packet buffers and submits them through libusb. This transfer worker does not
-   apply software volume, normalization, EQ, mixing, or sample conversion. Any
-   adaptive PCM conversion has already happened in the producer before packing.
+   apply software volume, normalization, EQ, mixing, or sample conversion. The
+   adaptive PCM processing occurs upstream in the producer.
 
 ## Format behavior
 
-- Integer PCM 16/24/32-bit remains on integer sample variants through packing.
+- Exact matching integer PCM 16/24/32-bit remains on integer sample variants
+  through packing. A tuple mismatch routes through the adaptive conversion
+  pipeline and must not be described as typed integer passthrough.
 - Symphonia FLAC/ALAC output represented as left-aligned `i32` is packed to
   the source valid-bit width, including 24-bit data in either 3-byte or
   4-byte subslots.
