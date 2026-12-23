@@ -720,3 +720,43 @@ No scheduler or delayed-interval threshold change is justified by this capture
 alone. Keep the existing four-period classification and continue monitoring
 callback cadence under additional host load. These observations are physical
 runtime diagnostics, not a USB bus trace or analog measurement.
+
+
+## MP-9E physical interactive-control transport observations (2026-12-24)
+
+Source: tester-supplied Android logcat capture `log.log`, reviewed with the
+physical listening result. The tested paths were AB17X UAC1 at PCM24/48 kHz
+(Full-Speed, synchronous endpoint `0x02`; 96 kHz source resampled to 48 kHz)
+and JA11 UAC2 at PCM24/96 kHz (High-Speed, asynchronous endpoint `0x04`,
+feedback endpoint `0x85`). Clock readback was verified on both paths.
+
+The capture contains 25 transfer-summary snapshots (12 UAC1 and 13 UAC2).
+Every snapshot reports zero transfer errors, packet errors, zero-padded
+frames, and ring-dry events; all 25 have matching expected and actual byte
+counts. PCM queue waits were 2 in the UAC1 snapshots and 0 in the UAC2
+snapshots. Volume writes were read back successfully for both channels on
+both DACs.
+
+Pause/resume telemetry includes 17 paused idle-wait observations and 10
+resume-rebuffer/recovery pairs. The event counts are log observations, not a
+verified count of independent manual control cycles. The tester reported
+smooth audible output without clicks, dropouts, or pauses.
+
+**Do not interpret the log as entirely error-free.** The JA11 feedback
+endpoint returned two zero-length startup packets and entered the retry path;
+later feedback samples were observed. One subsequent JA11 stream terminated
+with feedback transfer status 5 after 6,257 completed transfers
+(`USB_STREAM_END status=-1`). The cause is not established by this capture.
+The tester did not hear an interruption, but the event remains a tracked
+transport diagnostic rather than a clean stream-end pass.
+
+The capture records 12 normal stop endings (`status=0`, `error=none`),
+one feedback-error ending, six session-open events, and five native-drain
+markers; the final playback session is still active at the end of the capture.
+No unsafe-close marker appears. These observations support the tested
+interactive behavior and the five recorded native drains, but they do not
+prove teardown completion for the final active session.
+
+This evidence is limited to the captured physical sessions. It does not
+replace USB bus analysis, electrical/analog loopback, or independent
+bit-perfect output verification.
