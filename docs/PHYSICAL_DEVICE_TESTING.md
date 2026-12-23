@@ -2,7 +2,7 @@
 
 ## Tested
 
-Physical-device results updated through 2026-12-18 (phase checklist 1–8 and DSD D1–D3 closed for the tested DACs).
+Physical-device results updated through 2026-12-24 (phase checklist 1–8 and DSD D1–D3 closed for the tested DACs).
 
 ### Speaker
 
@@ -459,3 +459,65 @@ reaches the native close/drain completion marker for both tested DACs. It does
 not provide per-transfer callback counts, a USB bus capture, or an independent
 measurement of callback timing. It also contains no explicit Pause/Resume
 cycle trace or measured pause latency. Those checks remain open.
+
+
+## MP-9E — Interactive USB playback controls and volume validation (2026-12-24)
+
+Source: tester-supplied Android logcat capture `log.log` (2026-12-24),
+reviewed together with the tester's listening confirmation. The capture covers
+the AB17X UAC1 and JA11 UAC2 DACs on the Redmi 12C.
+
+**Tested playback configurations**
+
+| DAC / protocol | USB output | Clock / transport |
+|---|---|---|
+| AB17X / UAC1 (VID:PID `0x001f:0x0b23`) | Stereo PCM24, 48 kHz, Full-Speed, endpoint `0x02`; 96 kHz source was resampled to 48 kHz | UAC1 SET_CUR + GET_CUR readback verified at 48 kHz |
+| JA11 / UAC2 (VID:PID `0x2972:0x0102`) | Stereo PCM24, 96 kHz, High-Speed, asynchronous endpoint `0x04`, feedback endpoint `0x85` | UAC2 clock source entity 6 verified at 96 kHz |
+
+The log contains four `PLAYBACK_START_SUCCESS` events (two per DAC) and no
+playback-start failure. Volume writes were verified by readback on both
+channels for each DAC (four channel readback checks, all
+`verified=true`).
+
+**Interactive control and audible result**
+
+- Pause/resume activity is visible in the log: 17 paused
+  `USB_STREAM_IDLE_WAIT` observations and 10 `USB_RESUME_REBUFFER` plus
+  `USB_UNDERRUN_RECOVERY` transitions. These are diagnostic events, not a
+  claim of ten independently counted user cycles.
+- Stop/stream termination produced 12 normal
+  `USB_STREAM_END` records (`stopRequested=true`, `status=0`,
+  `error=none`) and one feedback-error termination described below.
+- The tester confirmed that playback and the exercised controls functioned
+  normally. All audio was reported as smooth, with no audible clicks, dropouts,
+  or pauses.
+
+**Transport evidence and diagnostic exception**
+
+The capture contains 25 `TRANSFER_SUMMARY` snapshots: 12 for AB17X endpoint
+`0x02` and 13 for JA11 endpoint `0x04`. Across all 25 snapshots:
+
+- `transferErrors=0` and `packetErrors=0`;
+- `zeroPaddedFrames=0` and `ringDryEvents=0`;
+- `expectedBytes == actualBytes` in every snapshot;
+- `pcmQueueWaits=2` in the AB17X snapshots and 0 in the JA11 snapshots.
+
+The JA11 feedback endpoint returned a zero-length packet at startup twice
+(`received=0, expected=4)); the existing acquisition-retry path was entered
+and subsequent feedback samples were observed. One later stream ended with
+`USB_STREAM_ERROR: USB feedback transfer failed with status 5`, followed by
+`USB_STREAM_END status=-1` after 6,257 completed transfers. The capture does
+not establish the cause of status 5. The tester reported no audible interruption,
+but this transport termination remains a diagnostic exception and is not
+classified as a clean stream-end pass.
+
+The log records six `SESSION_OPEN_BEGIN` events and five
+`SESSION_CLOSE_NATIVE_DRAINED` markers; it ends while the final playback
+session is active. No `SESSION_CLOSE_UNSAFE` marker appears. Accordingly,
+this capture supports the observed drain behavior for the five recorded
+closures but does not establish teardown completion for the final active
+session.
+
+This is physical functional and runtime-log evidence for the named host and
+DAC configurations. It is not a USB bus-analyzer capture, electrical/analog
+loopback measurement, or independent bit-perfect output verification.
