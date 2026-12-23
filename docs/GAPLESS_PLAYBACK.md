@@ -68,7 +68,7 @@ An output-device transition is an intentional discontinuity, not a gapless bound
 
 ## Current scope
 
-The native transition planner, generation-safe prefetch, prepared-resource consumption, persistent AAudio output ownership, and early-boundary producer handoff are implemented. Silence-free continuity is not yet certified: physical-device listening or loopback validation remains mandatory, and changed PCM signatures still require an explicit drain/reopen transition.
+The native transition planner, generation-safe prefetch, prepared-resource consumption, persistent AAudio output ownership, and early-boundary producer handoff are implemented. Silence-free continuity is not yet instrumentally certified. The PASS entries in `PHYSICAL_DEVICE_TESTING.md` are tester-reported functional listening results; they do not prove sample-perfect continuity or independently qualify every same-signature AAudio handoff. Physical-device event correlation or loopback validation remains necessary, and changed PCM signatures still require an explicit drain/reopen transition.
 
 ### Same-signature AAudio producer handoff primitive
 
@@ -112,7 +112,7 @@ falls back to its normal open path.
 
 Android now has a generation-scoped `PlaybackPrefetchCoordinator<T>` around `PreparedPlaybackSlot<T>`. It schedules one preparation task away from the playback/output thread, accepts results only for the current playback generation and latest prefetch request, and disposes resources produced by superseded or invalidated work. A successful `take(generation, key)` transfers ownership exactly once; closing the coordinator disposes any resource that was never claimed.
 
-Unit tests cover successful ownership transfer, generation invalidation, rejection of stale-generation requests, cleanup on close, and preparation failure. `PlaybackService` now selects the matching prepared URI/CUE resource from the previous generation before advancing the coordinator generation, then passes ownership to `FloweryPlayer`. This removes the duplicate decoder/session preparation when prefetch has completed; it does not keep the output alive or hand a producer into a running output worker. Runtime gapless playback therefore remains disabled.
+Unit tests cover successful ownership transfer, generation invalidation, rejection of stale-generation requests, cleanup on close, and preparation failure. `PlaybackService` now selects the matching prepared URI/CUE resource from the previous generation before advancing the coordinator generation, then passes ownership to `FloweryPlayer`. This removes duplicate decoder/session preparation when prefetch has completed. Persistent AAudio output ownership and producer handoff are implemented in the later sections below; this prefetch stage alone does not prove gapless continuity.
 
 Prefetch preparation failures are reported through an optional callback only while the request is still current. Failures from superseded generations are suppressed, and a failed preparation never publishes a partial resource. Cancellation and thread interruption are treated as normal invalidation rather than user-visible decoder errors.
 
@@ -145,11 +145,11 @@ which releases the native session, decoder, and descriptor exactly once. If no
 matching prefetch is available, the existing open-and-prepare path remains the
 fallback.
 
-This is the first runtime consumption of prefetched resources, not runtime
-gapless playback. AAudio still opens a new output stream for each track, and USB
-Direct still owns its per-track libusb session. Persistent output ownership,
-producer handoff at an early queue boundary, and continuity/underrun validation
-remain outstanding.
+This is runtime consumption of prefetched resources, but it does not by itself
+guarantee gapless playback. For matching AAudio signatures, persistent output
+ownership and producer handoff are implemented in the later sections below.
+USB Direct continues to use its independent per-track libusb session. Physical
+continuity and underrun validation remain required.
 
 ### Early AAudio track-boundary notification
 
