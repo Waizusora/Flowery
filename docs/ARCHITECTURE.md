@@ -30,7 +30,7 @@ Android-managed output:
 
 Direct USB output:
 
-`SAF descriptor → Symphonia → typed source PCM chunks → bounded rtrb SPSC PCM ring → USB Type I subslot packing → isochronous OUT transfer ring → USB DAC`
+`SAF descriptor → Symphonia → typed source PCM chunks → bounded rtrb SPSC PCM ring → adaptive PCM output pipeline → USB Type I subslot packing → isochronous OUT transfer ring → USB DAC`
 
 Flowery first validates the decoded source rate, channel count, precision, and data format against descriptor-derived DAC capabilities. When the selected USB output tuple differs from the source tuple, the live USB PCM producer converts the samples before USB subslot packing: sample-rate changes use the stateful 64-tap windowed-sinc resampler, and integer bit-depth reduction uses TPDF dithering. Exact matching integer tuples retain the typed passthrough path. The direct path is not advertised as bit-perfect when conversion occurs, and exact-match output still requires end-to-end validation of decoder behavior, USB transport, clocking, and DAC output.
 
