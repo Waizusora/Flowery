@@ -74,13 +74,13 @@ Info Audio reports its actual stream characteristics without displaying a
 bit-perfect status. Android's AudioFlinger, Audio HAL, route DSP, and downstream
 device processing remain outside Flowery's control.
 
-## UAC2 clock multiplier control validation
+## UAC2/UAC3 clock multiplier control validation
 
-Clock Multiplier numerator and denominator controls accept only readable UAC2
-encodings: `0b01` (read-only) and `0b11` (read/write). Absent (`0b00`) and
-reserved (`0b10`) encodings are rejected before any `GET_CUR` request. This
-keeps descriptor capability checks aligned between the native topology parser
-and Android control negotiation.
+Clock Multiplier numerator and denominator controls accept only readable
+UAC2/UAC3 encodings: `0b01` (read-only) and `0b11` (read/write). Absent
+(`0b00`) and reserved (`0b10`) encodings are rejected before any `GET_CUR`
+request. UAC3 uses its 32-bit `bmControls` layout and UAC3 entity descriptor
+subtypes while retaining the corresponding clock request semantics.
 
 ## Validation and follow-up
 
@@ -103,9 +103,9 @@ cases. Device-specific AAudio behavior still requires physical Android testing.
 Adaptive tuple selection is now connected to the USB Direct startup path. The
 compatibility planner selects the DAC tuple first; the transport planner then
 resolves the exact interface, alternate, endpoint, packet schedule, feedback,
-and UAC2 clock topology for that tuple. The selected output rate is passed to
-UAC1/UAC2 clock negotiation, USB packet scheduling, playback-frame accounting,
-and seek restart.
+and UAC2/UAC3 clock topology for that tuple. The selected output rate is passed to
+UAC1 endpoint or UAC2/UAC3 clock negotiation, USB packet scheduling,
+playback-frame accounting, and seek restart.
 
 The live USB PCM producer now owns a persistent output pipeline. Exact native
 tuples bypass conversion and preserve the typed integer path. Mismatched tuples
@@ -123,8 +123,10 @@ The compatibility planner records a `rate_authority` for the selected output rat
 | `descriptor_discrete` | The rate appears in a UAC1 discrete sample-rate list or an equivalent advertised list. |
 | `descriptor_continuous` | The rate lies in a UAC1 continuous sample-rate range. |
 | `provisional_uac2_clock` | UAC2 AudioStreaming descriptors do not carry sample rates. The planner accepts the source rate provisionally; USB Direct startup must confirm it through the resolved Clock Source `GET_RANGE` (and `SET_CUR`/`GET_CUR` when the source is host-programmable). |
+| `provisional_uac3_clock` | UAC3 AudioStreaming descriptors do not carry sample rates. The planner accepts the source rate provisionally; startup must confirm it through the resolved UAC3 Clock Source path. |
+| `uac3_clock_range` | The selected rate was confirmed by the UAC3 Clock Source range/clock negotiation path. |
 
-A UAC2 provisional plan may still report `bit_perfect=candidate` when channels, valid bits, and sample representation match. After clock negotiation completes, the session status demotes the candidate when the active source rate does not equal the selected output rate or when confirmation did not reach a verified or read-only-matched confidence level.
+A UAC2 or UAC3 provisional plan may still report `bit_perfect=candidate` when channels, valid bits, and sample representation match. After clock negotiation completes, the session status demotes the candidate when the active source rate does not equal the selected output rate or when confirmation did not reach a verified or read-only-matched confidence level.
 
 ## Session confidence model
 
@@ -132,7 +134,7 @@ USB Direct session status exposes structured confidence fields separate from the
 
 | Field | Role |
 | --- | --- |
-| `uacVersion` / `uacProtocol` | Protocol of the active path (`UAC1` / `0x00` or `UAC2` / `0x20`). |
+| `uacVersion` / `uacProtocol` | Protocol of the active path (`UAC1` / `0x00`, `UAC2` / `0x20`, or `UAC3` / `0x30`). |
 | `interfaceNumber` / `alternateSetting` | Descriptor-selected streaming alternate. |
 | `clockConfidence` | `verified`, `read_only_matched`, `set_without_readback`, `descriptor_fixed`, or `incomplete`. |
 | `requiredClockRateHz` / `negotiatedClockRateHz` | Required source rate versus the rate observed or programmed after negotiation. |
@@ -147,7 +149,7 @@ Remaining work before considering adaptive playback production-ready:
 - Add frequency-response, alias-rejection, latency, CPU, seek-reset, and
   chunk-boundary integration tests across the live producer boundary.
 - Validate 24/96-to-24/48, 24/96-to-16/48, 16/44.1-to-24/48, and lossy
-  Float32-to-integer paths on physical DACs, including UAC1/UAC2 clock and
+  Float32-to-integer paths on physical DACs, including UAC1/UAC2/UAC3 clock and
   feedback behavior.
 - Expose the actual negotiated USB clock and feedback state separately from
   the selected output tuple, including readback confidence for UAC1/UAC2.
