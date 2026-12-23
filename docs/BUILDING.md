@@ -15,19 +15,34 @@ Install the following tools:
   - `aarch64-linux-android` (Android ABI `arm64-v8a`)
   - `x86_64-linux-android` (Android ABI `x86_64`)
 - `cargo-ndk`
+- `pkg-config` and the host libusb 1.0 development package for native host tests (for example, `libusb-1.0-0-dev` on Ubuntu)
+- Host C build tools (`make`, a C compiler, `curl`, `tar`, and `file`) for the Android libusb build script
 
 Flowery builds native Android libraries only for 64-bit ARM and 64-bit x86 devices. The 32-bit ARM ABI (`armeabi-v7a`) is not supported.
 
 The Android Gradle configuration sets minSdk 26, targetSdk 35, and Java/Kotlin target 17.
 
-## Build the Rust library
+## Test Rust and build Android native libraries
 
-From the repository root:
+Run host tests first; they link against the host libusb development package:
 
 ```bash
 cd native
 cargo test --locked
-cargo ndk -t arm64-v8a -t x86_64 -o ../app/src/main/jniLibs build --release
+cd ..
+```
+
+Build the shared Android libusb 1.0.30 libraries, then compile each ABI with
+its matching `pkg-config` metadata. The ABI-specific loop is required because
+`libusb1-sys` must resolve the correct target library for each cross-build:
+
+```bash
+bash scripts/build_android_libusb_shared.sh
+cd native
+for abi in arm64-v8a x86_64; do
+  export PKG_CONFIG_PATH="$PWD/prebuilt/libusb/$abi/lib/pkgconfig"
+  cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --release
+done
 cd ..
 ```
 
