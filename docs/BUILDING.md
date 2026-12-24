@@ -8,7 +8,7 @@ Install the following tools:
 - Gradle 9.9.4
 - Android Gradle Plugin 9.5.2
 - Kotlin Compose Compiler Plugin 2.5.0
-- Android SDK Platform 35
+- Android SDK Platform 36
 - Android Build Tools 36.0.0
 - Android NDK 30.0.16248370
 - CMake 3.22.1
