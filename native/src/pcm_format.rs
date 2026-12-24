@@ -1217,7 +1217,7 @@ mod tests {
 
         let decoded_codes: Vec<i32> = output
             .as_chunks::<4>().0.iter()
-            .map(|bytes| i32::from_le_bytes(bytes.try_into().unwrap()))
+            .map(|bytes| i32::from_le_bytes(*bytes))
             .collect();
         assert_eq!(decoded_codes, source_codes);
     }
@@ -1278,7 +1278,7 @@ mod tests {
         let format = PcmFormat { sample_rate: 48_000, channels: 1, valid_bits: 24, subslot_bytes: 4, little_endian: true };
         let mut output = Vec::new();
         encode_usb_pcm_for_data_format(&samples, format, 1, &mut output).unwrap();
-        let decoded: Vec<i32> = output.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        let decoded: Vec<i32> = output.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
         assert_eq!(decoded, [i32::MIN, 1_073_741_824, 2_147_483_392]);
     }
 
