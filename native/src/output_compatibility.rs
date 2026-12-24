@@ -407,7 +407,7 @@ mod tests {
             .collect();
         assert_eq!(compact.len(), 590, "captured UAC1 descriptor fixture must remain byte-exact");
         let descriptors: Vec<u8> = compact.as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| {
                 u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
                     .expect("valid descriptor hex")
@@ -778,8 +778,8 @@ mod tests {
         let expected_output_frames = 2_048;
         assert_eq!(dac1_bytes.len(), expected_output_frames * 2 * 3);
         assert_eq!(dac2_bytes.len(), expected_output_frames * 2 * 2);
-        assert!(dac1_bytes.chunks_exact(6).count() == expected_output_frames);
-        assert!(dac2_bytes.chunks_exact(4).count() == expected_output_frames);
+        assert!(dac1_bytes.as_chunks::<6>().0.iter().count() == expected_output_frames);
+        assert!(dac2_bytes.as_chunks::<4>().0.iter().count() == expected_output_frames);
     }
 
 
@@ -897,7 +897,7 @@ mod tests {
         assert_eq!(compact.len(), 590, "captured descriptor must remain byte-exact");
         let descriptors: Vec<u8> = compact
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| {
                 u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
                     .expect("valid descriptor hex")
