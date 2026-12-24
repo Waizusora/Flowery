@@ -23,6 +23,7 @@ use std::io::{Seek, SeekFrom};
 
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong};
+use jni::EnvUnowned;
 #[cfg(target_os = "android")]
 use jni::sys::jstring;
 use jni::JNIEnv;
@@ -1167,7 +1168,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGainSettings(
-    _env: JNIEnv,
+    _env: EnvUnowned<'_>,
     _class: JClass,
     mode: jint,
     track_preamp_db: f32,
@@ -1305,7 +1306,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekStreamDe
 #[no_mangle]
 #[allow(non_snake_case)]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamDurationMs(
-    _env: JNIEnv, _class: JClass, handle: jlong
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong
 ) -> jlong {
     let Some(decoder) = decoder_ref(handle) else { return 0; };
     let duration = decoder.lock().unwrap_or_else(|error| error.into_inner()).duration_ms as jlong;
@@ -1557,7 +1558,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStrea
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPumpStatus(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jint {
     stream_pump_workers().lock().unwrap_or_else(|error| error.into_inner())
         .get(&handle).map(|worker| worker.status.load(Ordering::Acquire)).unwrap_or(-1)
@@ -1584,7 +1585,7 @@ fn remove_decoder(handle: jlong) {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseStreamDecoder(
-    _env: JNIEnv, _class: JClass, handle: jlong
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong
 ) {
     remove_decoder(handle);
 }
