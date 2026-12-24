@@ -244,7 +244,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
     state.shuffle_enabled = !state.shuffle_enabled;
     state.planned_next = None;
-    if state.shuffle_enabled { 1 } else { 0 }
+    state.shuffle_enabled
 }
 
 fn peek_next(state: &mut QueueSnapshot) -> i32 {
@@ -308,7 +308,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackQ
         let Some(state) = queue_state(handle) else { return Ok(std::ptr::null_mut()); };
         let state = state.lock().unwrap_or_else(|error| error.into_inner());
         let values = [state.current_index as i64, state.repeat_mode as i64, if state.shuffle_enabled { 1 } else { 0 }];
-        let output = match env.new_long_array(values.len() as i32) {
+        let output = match env.new_long_array(values.len()) {
             Ok(value) => value,
             Err(_) => return Ok(std::ptr::null_mut()),
         };
