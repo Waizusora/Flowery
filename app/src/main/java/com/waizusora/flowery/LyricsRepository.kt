@@ -38,7 +38,20 @@ internal object LyricsRepository {
             // Read legacy files created by SAF providers that appended .txt to a lyric extension.
             ?: availableNames.firstOrNull { it.equals("$expectedName.txt", ignoreCase = true) }
 
-    private fun decodeLyricsText(bytes: ByteArray): String {
+    internal fun sidecarFormat(fileName: String): String {
+        // DocumentFile names are normally decoded already, but tolerate percent-encoded
+        // names without depending on android.net.Uri (which is unavailable in JVM tests).
+        val encodedName = fileName.substringAfterLast('/')
+        val name = runCatching {
+            java.net.URLDecoder.decode(encodedName.replace("+", "%2B"), Charsets.UTF_8.name())
+        }.getOrDefault(encodedName)
+        val extension = name.substringAfterLast('.', "txt").lowercase()
+        if (extension != "txt") return extension
+        val previousExtension = name.substringBeforeLast('.', "").substringAfterLast('.', "").lowercase()
+        return previousExtension.takeIf { it in sidecarExtensions && it != "txt" } ?: "txt"
+    }
+
+    internal fun decodeLyricsText(bytes: ByteArray): String {
         if (bytes.size >= 3 &&
             bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
         ) return bytes.copyOfRange(3, bytes.size).toString(Charsets.UTF_8)
@@ -95,7 +108,7 @@ internal object LyricsRepository {
 
         return try {
             val parsed = context.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = input.readBytes()
+                val bytes = input.use { LyricsInputLimits.readBounded(it) }
                 val decoded = decodeLyricsText(bytes)
                 LrcParser.parseDownloaded(decoded, extension).also { lines ->
                     if (extension == "ass" || extension == "ssa") {
@@ -190,7 +203,7 @@ internal object LyricsRepository {
             .firstOrNull { (_, file) -> file.isFile }
             ?.let { (extension, file) ->
                 runCatching {
-                    LrcParser.parseDownloaded(file.readText(Charsets.UTF_8), extension)
+                    LrcParser.parseDownloaded(file.inputStream().use { LyricsInputLimits.readBounded(it) }.toString(Charsets.UTF_8), extension)
                 }.getOrNull()
             }
         return privateLyrics?.takeIf { it.isNotEmpty() }

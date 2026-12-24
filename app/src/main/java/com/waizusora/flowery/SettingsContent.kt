@@ -74,6 +74,16 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
     var replayGainAlbumPreamp by remember(context) { mutableStateOf(replayGainInitial.albumPreampDb) }
     var replayGainPreventClipping by remember(context) { mutableStateOf(replayGainInitial.preventClipping) }
+    val dsdUsbInitial = remember(context) { DsdUsbPreferences.read(context) }
+    var dsdUsbMode by remember(context) { mutableStateOf(dsdUsbInitial) }
+    val allowDopInAutoInitial = remember(context) { DsdUsbPreferences.readAllowDopInAuto(context) }
+    var allowDopInAuto by remember(context) { mutableStateOf(allowDopInAutoInitial) }
+    LaunchedEffect(page, dsdUsbMode) {
+        if (page == SettingsPage.AUDIO) DsdUsbPreferences.save(context, dsdUsbMode)
+    }
+    LaunchedEffect(page, allowDopInAuto) {
+        if (page == SettingsPage.AUDIO) DsdUsbPreferences.saveAllowDopInAuto(context, allowDopInAuto)
+    }
     LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping) {
         if (page == SettingsPage.AUDIO) {
             ReplayGainPreferences.saveAndApply(
@@ -159,12 +169,74 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DSD USB OUTPUT", color = color,
+                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        when (dsdUsbMode) {
+                            DsdUsbOutputMode.Auto ->
+                                "Prefer verified Native DSD first. If unavailable, use DoP 1.1 for compatible DSD64/128 when Allow DoP in Auto is enabled; otherwise, or when DoP is unavailable (including DSD256), use DSD-to-PCM."
+                            DsdUsbOutputMode.Dop ->
+                                "Use DoP 1.1 over an exact 24-bit PCM alternate at DSD/16. This is an explicit opt-in and requires a compatible DAC."
+                            DsdUsbOutputMode.Pcm ->
+                                "Convert DSD to integer PCM and send it through the normal USB PCM output path."
+                        },
+                        color = muted, style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Auto,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Auto },
+                            label = { Text("Auto") }
+                        )
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Dop,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Dop },
+                            label = { Text("DoP") }
+                        )
+                        FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.Pcm,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.Pcm },
+                            label = { Text("PCM") }
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Allow DoP in Auto", color = color,
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text("Authorize DoP fallback for compatible DSD64/128 sources only.",
+                                color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = allowDopInAuto, onCheckedChange = { allowDopInAuto = it })
+                    }
+                    Text("Applies to the next USB playback session.", color = muted,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("USB DAC HARDWARE VOLUME", color = color,
                         fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     val usbDirectActive = outputBackend == "USB Direct"
+                    val dsdTransportActive = outputPcmFormat.contains("DoP", ignoreCase = true) ||
+                        outputPcmFormat.contains("Native DSD", ignoreCase = true)
+                    val usbVolumeAvailable = !dsdTransportActive
                     val volumeStatus = when {
                         !usbVolumeDetected ->
                             "No readable Feature Unit volume control · grant USB permission if a DAC is connected"
+                        dsdTransportActive ->
+                            if (usbVolumeWritable) "Detected and writable · temporarily unavailable during bit-preserving DSD transport"
+                            else "Detected · read-only and unavailable during bit-preserving DSD transport"
                         !usbVolumeWritable -> "Detected · hardware volume is read-only"
                         usbVolumeVerified ->
                             if (usbDirectActive) "Verified (USB Direct) · SET_CUR confirmed with GET_CUR"
@@ -196,7 +268,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         FilledTonalIconButton(
                             onClick = { minusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && minusTarget != null && volumeSnapshot != null && minusTarget < volumeSnapshot.currentDb256
+                            enabled = usbVolumeAvailable && usbVolumeWritable && minusTarget != null && minusTarget < volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Remove, contentDescription = "Decrease DAC volume") }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -207,19 +279,32 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         }
                         FilledTonalIconButton(
                             onClick = { plusTarget?.let { onVolume(UacVolumeMath.fractionForDb256(it)) } },
-                            enabled = usbVolumeWritable && plusTarget != null && volumeSnapshot != null && plusTarget > volumeSnapshot.currentDb256
+                            enabled = usbVolumeAvailable && usbVolumeWritable && plusTarget != null && plusTarget > volumeSnapshot.currentDb256
                         ) { Icon(Icons.Default.Add, contentDescription = "Increase DAC volume") }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("STEP", color = muted, style = MaterialTheme.typography.labelSmall)
-                        listOf(128 to "0.5", 256 to "1", 512 to "2", 768 to "3").forEach { (step, label) ->
-                            FilterChip(
-                                selected = selectedVolumeStepDb256 == step,
-                                onClick = { selectedVolumeStepDb256 = step },
-                                enabled = usbVolumeWritable,
-                                label = { Text("$label dB") }
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(128 to "0.5 dB", 256 to "1 dB", 512 to "2 dB", 768 to "3 dB").forEach { (step, label) ->
+                                FilterChip(
+                                    selected = selectedVolumeStepDb256 == step,
+                                    onClick = { selectedVolumeStepDb256 = step },
+                                    enabled = usbVolumeAvailable && usbVolumeWritable,
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                     if (volumeSnapshot != null) {
@@ -232,6 +317,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     }
                     Text(
                         when {
+                            dsdTransportActive ->
+                                "Feature Unit capability remains detected, but GET_CUR/SET_CUR volume operations are intentionally blocked during DoP and Native DSD to preserve the DSD payload. Controls become available again when PCM playback resumes."
                             usbVolumeWritable && usbDirectActive ->
                                 "This control changes the DAC Feature Unit on the open USB Direct session. It does not alter PCM samples or Android system volume."
                             usbVolumeWritable ->
@@ -388,14 +475,22 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             val interfaceNumber = usbNumber("interfaceNumber")?.toInt()
             val alternateSetting = usbNumber("alternateSetting")?.toInt()
             val clockLabel = when (clockConfidence) {
-                "verified" -> "UAC2 · GET_CUR / SET_CUR verified"
+                "verified" -> if (uacVersion == "UAC1") {
+                    "UAC1 · SET_CUR / GET_CUR verified"
+                } else {
+                    "UAC2 · GET_CUR / SET_CUR verified"
+                }
                 "read_only_matched" -> "UAC2 · read-only source matched GET_RANGE"
                 "set_without_readback" -> "UAC1 · SET_CUR, readback unavailable"
                 "descriptor_fixed" -> "UAC1 · fixed rate from descriptor"
                 "incomplete" -> "Negotiation incomplete"
                 else -> when {
                     !clockCompleted -> "Negotiation incomplete"
-                    clockVerified -> "UAC2 · GET_CUR / SET_CUR verified"
+                    clockVerified -> if (uacVersion == "UAC1") {
+                        "UAC1 · SET_CUR / GET_CUR verified"
+                    } else {
+                        "UAC2 · GET_CUR / SET_CUR verified"
+                    }
                     clockMode == "UAC1_SET_CUR_UNVERIFIED" -> "UAC1 · SET_CUR, readback unavailable"
                     else -> "Negotiated · verification unavailable"
                 }
@@ -422,20 +517,30 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             )
             HorizontalDivider(color = muted.copy(alpha = .25f))
             AudioInfoSection("SOURCE", color, muted) {
-                AudioInfoRow("File format", currentTag?.fileType?.takeIf { it.isNotBlank() } ?: "—", color, muted)
+                AudioInfoRow(
+                    "File format",
+                    currentTag?.fileType?.takeIf { it.isNotBlank() }
+                        ?: when {
+                            !active -> "—"
+                            audioSourceLabel.contains("dsd", ignoreCase = true) -> "DSD (metadata limited)"
+                            else -> "Metadata unavailable"
+                        },
+                    color,
+                    muted
+                )
                 AudioInfoRow("Sample rate", sampleRate, color, muted)
                 AudioInfoRow("Bit depth", bitDepth, color, muted)
                 AudioInfoRow("Channels", channels, color, muted)
                 AudioInfoRow("Bitrate", currentTag?.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" } ?: "—", color, muted)
             }
             AudioInfoSection("DECODER / PCM", color, muted) {
-                AudioInfoRow("Decoder", if (currentTag != null) "Symphonia" else "—", color, muted)
+                AudioInfoRow("Decoder", if (currentTag != null || (active && decodedSampleRateHz > 0)) "Symphonia" else "—", color, muted)
                 AudioInfoRow("Decoded sample rate", decodedSampleRateHz.takeIf { active && it > 0 }?.let { "$it Hz" } ?: "—", color, muted)
                 AudioInfoRow("Decoded PCM format", pcmFormat, color, muted)
                 AudioInfoRow("Resampling", resamplingLabel, color, muted)
                 AudioInfoRow("Bit-depth conversion", bitDepthConversionLabel, color, muted)
                 AudioInfoRow("Sample-format conversion", sampleFormatConversionLabel, color, muted)
-                AudioInfoRow("Flowery DSP", if (currentTag != null) "Off" else "—", color, muted)
+                AudioInfoRow("Flowery DSP", if (currentTag != null || (active && decodedSampleRateHz > 0)) "Off" else "—", color, muted)
             }
             AudioInfoSection("OUTPUT", color, muted) {
                 AudioInfoRow("Backend", route, color, muted)
@@ -593,11 +698,19 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 ) {
                     Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
-                    Text(libraryScanStatus, color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
-                        style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}",
-                        color = muted, style = MaterialTheme.typography.labelSmall
+                        libraryScanStatus,
+                        color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        if (libraryScanActive) {
+                            "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}"
+                        } else {
+                            "Indexed · ${tracks.size} tracks · ${folders.count { it.enabled }} folders"
+                        },
+                        color = muted,
+                        style = MaterialTheme.typography.labelSmall
                     )
                     if (libraryScanActive) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -606,21 +719,32 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             folders.forEach { folder ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp))
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(folder.name, color = color, fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text("Included in library", color = muted, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            folder.name,
+                            color = color,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1
+                        )
+                        Text(
+                            if (folder.enabled) "Included in library" else "Disabled",
+                            color = muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                     IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
-                        Icon(Icons.Default.Close, "Remove folder from Flowery", tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            "Remove folder from Flowery",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(25.dp)
+                        )
                     }
                 }
-                HorizontalDivider(color = muted.copy(alpha = .16f))
             }
             if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
                 color = muted)
@@ -681,6 +805,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 style = MaterialTheme.typography.titleSmall)
             Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0\nCopyright: The Project Symphonia Developers (2019–2026)", color, muted)
             Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0\nCopyright: The Project Symphonia Developers; RFC excerpts retain IETF Trust and RFC-author attribution", color, muted)
+            Detail("dsd-pcm", "0.1.0 · DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
+            Detail("dsd-file", "0.1.0 · streaming DSF and DSDIFF reader · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
+            Detail("dsd-dst", "0.1.0 · lossless DST frame decoding · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
             Detail("Lofty", "0.25.5 · audio metadata and tag reading/writing · MIT OR Apache-2.0\nCopyright attribution: Serial and Lofty contributors", color, muted)
             Detail("jni", "0.21.x · Rust/JVM native interface · MIT OR Apache-2.0\nCopyright attribution: Josh Chase and JNI-RS contributors", color, muted)
             Detail("serde", "1.x · data serialization · MIT OR Apache-2.0\nCopyright attribution: Erick Tryzelaar, David Tolnay, and contributors", color, muted)
@@ -690,7 +817,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("libc", "0.2.x · Android native system bindings · MIT OR Apache-2.0\nCopyright: The Rust Project Developers", color, muted)
             Detail("rtrb", "0.3.6 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0\nCopyright attribution: Matthias Geier and rtrb contributors", color, muted)
             Detail("libusb1-sys", "0.7.x · Rust USB bindings · MIT\nCopyright: 2015 David Cuddeback; 2019 Ilya Averyanov", color, muted)
-            Detail("libusb (vendored)", "Bundled native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors; upstream notices must be retained", color, muted)
+            Detail("libusb", "1.0.30 · shared native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors\nSource: https://github.com/libusb/libusb/releases/tag/v1.0.30\nLicense text: LICENSES/LGPL-2.1.txt", color, muted)
             Detail("ureq", "2.12.x · HTTPS client for lyrics lookup · MIT OR Apache-2.0\nCopyright attribution: Sean McArthur and ureq contributors", color, muted)
             Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0\nCopyright attribution: Servo Project Developers and contributors", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
@@ -700,9 +827,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("Compose UI Tooling Preview", "androidx.compose.ui:ui-tooling-preview · Compose preview annotations and tooling integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("Activity Compose", "androidx.activity:activity-compose 1.10.1 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("AndroidX Core KTX", "androidx.core:core-ktx 1.16.0 · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("AndroidX Media", "androidx.media:media 1.8.0 · media session and media integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
             Detail("DocumentFile", "androidx.documentfile:documentfile 1.1.0 · document provider access · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("Noto Sans", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2022 The Noto Project Authors", color, muted)
+            Detail("Inter", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2020 The Inter Project Authors\nLicense text: LICENSES/Inter-OFL.txt", color, muted)
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
             Text("Copyright attributions identify the upstream projects and notices associated with these components; they do not imply sole ownership. Refer to THIRD_PARTY_NOTICES.md and the included license texts for full notices and distribution terms. Transitive dependencies retain their own upstream notices.",
                 color = muted, style = MaterialTheme.typography.bodySmall)

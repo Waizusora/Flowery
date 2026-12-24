@@ -6,17 +6,24 @@
 #[cfg(any(target_os = "android", test))]
 use std::{
     cell::UnsafeCell,
-    collections::{HashMap, HashSet},
-    ffi::CString,
-    mem::ManuallyDrop,
-    os::raw::c_char,
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
-        Arc, Mutex, OnceLock,
+        Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "android")]
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::CString,
+    mem::ManuallyDrop,
+    os::raw::c_char,
+};
+
+#[cfg(target_os = "android")]
+use std::sync::{Arc, OnceLock};
 
 #[cfg(any(target_os = "android", test))]
 use rtrb::{Consumer, Producer};
@@ -46,19 +53,21 @@ const MIN_TRANSFER_RING_SIZE: usize = 4;
 #[cfg(any(target_os = "android", test))]
 const MAX_TRANSFER_RING_SIZE: usize = 32;
 /// Buffering target, in microseconds, for streams whose packets all carry the same
-/// number of frames (for example 48 kHz and 96 kHz at 125 us service intervals). These
-/// streams play without audible gaps at four 1 ms transfers on the tested DAC. A
-/// 32 ms ring also streamed correctly at 96 kHz, but the player did not advance to the
-/// next track, so the shallow ring is kept until that is understood.
+/// number of frames (for example 48 kHz and 96 kHz at 125 us service intervals).
+/// A 4 ms ring was insufficient when Android background scheduling delayed the USB
+/// worker by about 15 ms. A 32 ms ring previously exposed a next-track progression
+/// regression at 96 kHz, so use this intermediate 20 ms target while preserving the
+/// existing EOF and track-transition tests.
 #[cfg(any(target_os = "android", test))]
-const CONSTANT_PACKET_RING_BUFFER_US: u64 = 4_000;
+const CONSTANT_PACKET_RING_BUFFER_US: u64 = 20_000;
 /// Buffering target for streams whose packets alternate between frame counts (44.1 kHz
-/// and 88.2 kHz). A 4 ms ring ran dry about once every 2.6 s at 44.1 kHz because the
-/// worker thread occasionally stalled for 4 to 8 ms. A 32 ms ring also exposed
-/// per-packet completion length mismatches on one observed DAC. Those completions
-/// are treated as transport failures; this intermediate depth remains an experiment.
+/// and 88.2 kHz). An 8 ms ring was smaller than the 17.963 ms maximum submit gap observed
+/// on a physical Android/DAC run, and the ring went dry despite a nearly full PCM queue.
+/// Use 20 ms to cover that measured scheduling stall while staying below the 32 ms depth
+/// that previously exposed packet-length mismatches on one DAC. Keep this experimental
+/// target subject to physical validation; transport errors remain fatal.
 #[cfg(any(target_os = "android", test))]
-const FRACTIONAL_PACKET_RING_BUFFER_US: u64 = 8_000;
+const FRACTIONAL_PACKET_RING_BUFFER_US: u64 = 20_000;
 /// Requested nice values for the USB submit and PCM decode threads (Android
 /// `THREAD_PRIORITY_URGENT_AUDIO` is -19). Best effort; see
 /// [`raise_current_thread_priority`].
@@ -138,10 +147,12 @@ impl PcmQueue {
         (queued_frames, self.eof.load(Ordering::Acquire), error)
     }
 
+    #[cfg(any(target_os = "android", test))]
     fn record_occupancy(&self, frames: usize) {
         self.queued_min_frames.fetch_min(frames as u64, Ordering::Relaxed);
     }
 
+    #[cfg(target_os = "android")]
     fn record_starvation(&self) {
         self.starvation_count.fetch_add(1, Ordering::Relaxed);
     }
@@ -149,6 +160,7 @@ impl PcmQueue {
     /// Strict push: a full queue is reported as an error.
     ///
     /// Producers that can wait for the consumer must use [`Self::try_push`].
+    #[cfg(test)]
     fn push(&self, bytes: &[u8]) -> Result<(), String> {
         if self.try_push(bytes)? {
             Ok(())
@@ -167,7 +179,7 @@ impl PcmQueue {
     /// frames that were already consumed. Only malformed input and terminal
     /// producer states are errors.
     fn try_push(&self, bytes: &[u8]) -> Result<bool, String> {
-        if bytes.len() % self.frame_bytes != 0 {
+        if self.frame_bytes == 0 || !bytes.len().is_multiple_of(self.frame_bytes) {
             return Err("Decoder produced PCM that is not aligned to complete frames".into());
         }
         if self.eof.load(Ordering::Acquire) {
@@ -236,7 +248,7 @@ impl PcmQueue {
         let max = self.decoder_read_max_us.load(Ordering::Relaxed);
         let starvation = self.starvation_count.load(Ordering::Relaxed);
         let minimum = self.queued_min_frames.load(Ordering::Relaxed);
-        (calls, if calls == 0 { 0 } else { total / calls }, max, starvation,
+        (calls, total.checked_div(calls).unwrap_or(0), max, starvation,
             if minimum == u64::MAX { 0 } else { minimum })
     }
 }
@@ -244,7 +256,7 @@ impl PcmQueue {
 /// True when every service interval carries a whole number of frames.
 #[cfg(any(target_os = "android", test))]
 fn has_constant_packet_frames(sample_rate: u32, interval_us: u32) -> bool {
-    (u64::from(sample_rate) * u64::from(interval_us)) % 1_000_000 == 0
+    (u64::from(sample_rate) * u64::from(interval_us)).is_multiple_of(1_000_000)
 }
 
 /// Number of isochronous transfers to keep in flight for a stream, bounded to
@@ -266,6 +278,9 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
     let transfer_us = (PACKETS_PER_TRANSFER as u64)
         .checked_mul(u64::from(interval_us.max(1)))
         .ok_or("USB transfer duration overflow")?;
+    if transfer_us == 0 {
+        return Err("USB transfer duration must be non-zero".into());
+    }
     let wanted_numerator = target_us.checked_add(transfer_us - 1)
         .ok_or("USB transfer ring target overflow")?;
     let wanted = (wanted_numerator / transfer_us)
@@ -274,18 +289,14 @@ fn transfer_ring_size_for(target_us: u64, sample_rate: u32, interval_us: u32) ->
     // the in-flight ring for the upper bound, not only the nominal rate, so
     // actual packet scheduling cannot exceed the PCM queue budget.
     // ceil(sample_rate * 1.10 * transfer_us / 1_000_000), kept integral.
-    let frame_numerator = u64::from(sample_rate).checked_mul(11)
-        .and_then(|rate_tenths| rate_tenths.checked_mul(transfer_us))
-        .and_then(|value| value.checked_add(9_999_999))
-        .ok_or("USB transfer frame calculation overflow")?;
-    let frames_per_transfer = (frame_numerator / 10_000_000).max(1);
+    let frames_per_transfer = crate::usb_feedback::conservative_packet_frame_bound(sample_rate, transfer_us)?;
     let queue_limited = (PCM_QUEUE_CAPACITY_FRAMES as u64 / 2) / frames_per_transfer;
     if queue_limited < MIN_TRANSFER_RING_SIZE as u64 {
         return Err(format!(
             "USB transfer ring minimum of {MIN_TRANSFER_RING_SIZE} slots exceeds half of the PCM queue capacity"
         ));
     }
-    Ok(wanted.min(queue_limited as usize).min(MAX_TRANSFER_RING_SIZE).max(MIN_TRANSFER_RING_SIZE))
+    Ok(wanted.min(queue_limited as usize).clamp(MIN_TRANSFER_RING_SIZE, MAX_TRANSFER_RING_SIZE))
 }
 
 /// Raises the scheduling priority of the calling thread (negative nice value).
@@ -300,6 +311,37 @@ fn raise_current_thread_priority(label: &str, nice: i32) {
     log_usb_diagnostic(&format!(
         "USB_THREAD_PRIORITY thread={label} requestedNice={nice} result={result} errno={errno}"
     ));
+}
+
+#[cfg(any(target_os = "android", test))]
+fn wait_for_pcm_prebuffer(
+    queue: &PcmQueue,
+    required_frames: usize,
+    stop: &AtomicBool,
+    timeout: Duration,
+) -> Result<usize, String> {
+    let started = Instant::now();
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Err("USB PCM startup prebuffer cancelled".into());
+        }
+        let (queued_frames, producer_eof, producer_error) = queue.occupancy();
+        if let Some(message) = producer_error {
+            return Err(format!("USB PCM producer failed during startup prebuffer: {message}"));
+        }
+        if queued_frames >= required_frames || (producer_eof && queued_frames > 0) {
+            return Ok(queued_frames);
+        }
+        if producer_eof {
+            return Err("USB PCM producer reached EOF before producing startup audio".into());
+        }
+        if started.elapsed() >= timeout {
+            return Err(format!(
+                "Timed out waiting for USB PCM startup prebuffer: queued {queued_frames} frames, required {required_frames}"
+            ));
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -320,7 +362,7 @@ fn push_pcm_bytes_with_backpressure(
     bytes: &[u8],
     stop: &AtomicBool,
 ) -> Result<bool, String> {
-    if bytes.len() % queue.frame_bytes != 0 {
+    if queue.frame_bytes == 0 || !bytes.len().is_multiple_of(queue.frame_bytes) {
         return Err("Converted USB PCM is not aligned to complete output frames".into());
     }
     let total_frames = bytes.len() / queue.frame_bytes;
@@ -379,7 +421,7 @@ fn start_pcm_producer(
 ) -> Result<Option<(Arc<PcmQueue>, JoinHandle<()>)>, String> {
     let decoder = crate::streaming::decoder_ref(decoder_handle)
         .ok_or("Unknown stream decoder handle")?;
-    let (source_rate, source_channels, source_bits, source_data_format) = {
+    let (source_rate, source_channels, source_bits, source_data_format, is_dsd) = {
         let Some(mut decoder) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
             return Ok(None);
         };
@@ -390,7 +432,8 @@ fn start_pcm_producer(
         if stop.load(Ordering::Acquire) {
             return Ok(None);
         }
-        decoder.playback_metadata()
+        let metadata = decoder.playback_metadata();
+        (metadata.0, metadata.1, metadata.2, metadata.3, decoder.is_dsd())
     };
     if source_channels != usize::from(config.channels) {
         return Err(format!(
@@ -405,6 +448,190 @@ fn start_pcm_producer(
         subslot_bytes: config.subslot_bytes,
         little_endian: true,
     };
+    if is_dsd {
+        if matches!(config.data_format, 4 | 5 | 6) {
+            {
+                let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
+                    return Ok(None);
+                };
+                if config.data_format == 6 {
+                    let profile = config.uac2_profile
+                        .ok_or("UAC2 Native DSD transfer is missing its validated device profile")?;
+                    guard.configure_dsd_usb_output_with_uac2_profile(
+                        config.sample_rate,
+                        config.channels,
+                        config.valid_bits,
+                        config.subslot_bytes,
+                        config.endpoint,
+                        profile,
+                    )?;
+                } else {
+                    guard.configure_dsd_usb_output(
+                        config.data_format,
+                        config.sample_rate,
+                        config.channels,
+                        config.valid_bits,
+                        config.subslot_bytes,
+                    )?;
+                }
+            }
+            let transport = match config.data_format { 4 => "native-uac3", 6 => "native-uac2-profile", _ => "dop" };
+            log_usb_diagnostic(&format!(
+                "USB_DSD_DIRECT_PIPELINE mode={transport} preparedRateHz={source_rate} transportRateHz={} channels={} bits={} subslot={}",
+                config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
+            ));
+            let frame_bytes = usize::from(config.channels)
+                .checked_mul(usize::from(config.subslot_bytes))
+                .ok_or("Direct DSD USB producer frame size overflow")?;
+            let queue = Arc::new(PcmQueue::new(frame_bytes)?);
+            let producer_queue = Arc::clone(&queue);
+            let producer_stop = Arc::clone(&stop);
+            let worker_decoder = Arc::clone(&decoder);
+            let worker = spawn_pcm_producer_worker(
+                |worker| thread::Builder::new()
+                    .name("flowery-usb-dsd-direct".into())
+                    .spawn(worker),
+                move || {
+                    run_pcm_producer_worker(&producer_queue, || {
+                        raise_current_thread_priority("flowery-usb-dsd-direct", PCM_DECODE_THREAD_NICE);
+                        while !producer_stop.load(Ordering::Acquire) {
+                            if producer_queue.eof.load(Ordering::Acquire) { break; }
+                            if producer_queue.error.lock().unwrap_or_else(|error| error.into_inner()).is_some() { break; }
+                            let free_frames = unsafe { (&*producer_queue.producer.get()).slots() }
+                                / producer_queue.frame_bytes;
+                            if free_frames == 0 {
+                                thread::sleep(Duration::from_millis(1));
+                                continue;
+                            }
+                            let started = Instant::now();
+                            let decoded = read_decoder_chunk_if_running(&producer_stop, || {
+                                let Some(mut guard) = crate::streaming::lock_decoder_while_running(
+                                    &worker_decoder, &producer_stop,
+                                ) else {
+                                    return Ok(None);
+                                };
+                                guard.read_dsd_usb_bytes(
+                                    free_frames.min(PCM_PRODUCER_CHUNK_FRAMES)
+                                )
+                            });
+                            let elapsed = started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+                            producer_queue.decoder_read_calls.fetch_add(1, Ordering::Relaxed);
+                            producer_queue.decoder_read_total_us.fetch_add(elapsed, Ordering::Relaxed);
+                            producer_queue.decoder_read_max_us.fetch_max(elapsed, Ordering::Relaxed);
+                            let Some(decoded) = decoded else { break; };
+                            match decoded {
+                                Ok(Some(bytes)) if bytes.is_empty() => continue,
+                                Ok(Some(bytes)) => match push_pcm_bytes_with_backpressure(
+                                    &producer_queue, &bytes, &producer_stop,
+                                ) {
+                                    Ok(true) => {}
+                                    Ok(false) => break,
+                                    Err(message) => {
+                                        producer_queue.finish(Some(message));
+                                        break;
+                                    }
+                                },
+                                Ok(None) => {
+                                    producer_queue.finish(None);
+                                    break;
+                                }
+                                Err(message) => {
+                                    producer_queue.finish(Some(message));
+                                    break;
+                                }
+                            }
+                        }
+                    });
+                },
+            ).map_err(|error| error.to_string())?;
+            return Ok(Some((queue, worker)));
+        }
+        if matches!(config.data_format, 4 | 5 | 6) {
+            return Err("Native DSD and DoP USB transports require a DSD source".into());
+        }
+        if config.data_format != 1 {
+            return Err("DSD PCM fallback requires a signed PCM USB output tuple".into());
+        }
+        let output_format = output_format.validate().map_err(str::to_string)?;
+        let dither_seed = (decoder_handle as u64)
+            ^ u64::from(config.sample_rate).rotate_left(17)
+            ^ u64::from(config.valid_bits).rotate_left(31);
+        {
+            let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
+                return Ok(None);
+            };
+            guard.configure_dsd_pcm_output(output_format, dither_seed)?;
+        }
+        log_usb_diagnostic(&format!(
+            "USB_DSD_PCM_PIPELINE preparedRateHz={source_rate} outputRateHz={} channels={} bits={} subslot={}",
+            config.sample_rate, config.channels, config.valid_bits, config.subslot_bytes
+        ));
+        let frame_bytes = usize::from(config.channels)
+            .checked_mul(usize::from(config.subslot_bytes))
+            .ok_or("DSD PCM producer frame size overflow")?;
+        let queue = Arc::new(PcmQueue::new(frame_bytes)?);
+        let producer_queue = Arc::clone(&queue);
+        let producer_stop = Arc::clone(&stop);
+        let worker_decoder = Arc::clone(&decoder);
+        let worker = spawn_pcm_producer_worker(
+            |worker| thread::Builder::new()
+                .name("flowery-usb-dsd-pcm".into())
+                .spawn(worker),
+            move || {
+                run_pcm_producer_worker(&producer_queue, || {
+                    raise_current_thread_priority("flowery-usb-dsd-pcm", PCM_DECODE_THREAD_NICE);
+                    while !producer_stop.load(Ordering::Acquire) {
+                        if producer_queue.eof.load(Ordering::Acquire) { break; }
+                        if producer_queue.error.lock().unwrap_or_else(|error| error.into_inner()).is_some() { break; }
+                        let free_frames = unsafe { (&*producer_queue.producer.get()).slots() }
+                            / producer_queue.frame_bytes;
+                        if free_frames == 0 {
+                            thread::sleep(Duration::from_millis(1));
+                            continue;
+                        }
+                        let started = Instant::now();
+                        let decoded = read_decoder_chunk_if_running(&producer_stop, || {
+                            let Some(mut guard) = crate::streaming::lock_decoder_while_running(
+                                &worker_decoder, &producer_stop,
+                            ) else {
+                                return Ok(None);
+                            };
+                            guard.read_dsd_pcm_bytes(
+                                free_frames.min(PCM_PRODUCER_CHUNK_FRAMES)
+                            )
+                        });
+                        let elapsed = started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+                        producer_queue.decoder_read_calls.fetch_add(1, Ordering::Relaxed);
+                        producer_queue.decoder_read_total_us.fetch_add(elapsed, Ordering::Relaxed);
+                        producer_queue.decoder_read_max_us.fetch_max(elapsed, Ordering::Relaxed);
+                        let Some(decoded) = decoded else { break; };
+                        match decoded {
+                            Ok(Some(bytes)) if bytes.is_empty() => continue,
+                            Ok(Some(bytes)) => match push_pcm_bytes_with_backpressure(
+                                &producer_queue, &bytes, &producer_stop,
+                            ) {
+                                Ok(true) => {}
+                                Ok(false) => break,
+                                Err(message) => {
+                                    producer_queue.finish(Some(message));
+                                    break;
+                                }
+                            },
+                            Ok(None) => {
+                                producer_queue.finish(None);
+                                break;
+                            }
+                            Err(message) => {
+                                producer_queue.finish(Some(message));
+                                break;
+                            }
+                        }
+                    }
+                });
+            },
+        ).map_err(|error| error.to_string())?;
+        return Ok(Some((queue, worker)));
+    }
     let pipeline = crate::pcm_format::UsbPcmOutputPipeline::new(
         u32::try_from(source_rate).map_err(|_| "Source sample rate exceeds USB conversion range")?,
         source_bits,
@@ -695,6 +922,7 @@ struct StreamConfig {
     valid_bits: u8,
     subslot_bytes: u8,
     data_format: u8,
+    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
     max_packet_bytes: u32,
     interval_us: u32,
     feedback_endpoint: Option<u8>,
@@ -797,7 +1025,6 @@ impl FeedbackTelemetry {
 
 #[cfg(target_os = "android")]
 struct UsbStreamWorker {
-    session: i64,
     decoder_handle: i64,
     config: StreamConfig,
     stop: Arc<AtomicBool>,
@@ -890,6 +1117,42 @@ fn propagate_pcm_producer_error(
     true
 }
 
+#[cfg(any(target_os = "android", test))]
+fn libusb_error_name(code: i32) -> &'static str {
+    match code {
+        -1 => "LIBUSB_ERROR_IO",
+        -2 => "LIBUSB_ERROR_INVALID_PARAM",
+        -3 => "LIBUSB_ERROR_ACCESS",
+        -4 => "LIBUSB_ERROR_NO_DEVICE",
+        -5 => "LIBUSB_ERROR_NOT_FOUND",
+        -6 => "LIBUSB_ERROR_BUSY",
+        -7 => "LIBUSB_ERROR_TIMEOUT",
+        -8 => "LIBUSB_ERROR_OVERFLOW",
+        -9 => "LIBUSB_ERROR_PIPE",
+        -10 => "LIBUSB_ERROR_INTERRUPTED",
+        -11 => "LIBUSB_ERROR_NO_MEM",
+        -12 => "LIBUSB_ERROR_NOT_SUPPORTED",
+        -99 => "LIBUSB_ERROR_OTHER",
+        _ => "LIBUSB_ERROR_UNKNOWN",
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn format_submit_error(
+    operation: &str,
+    code: i32,
+    endpoint: u8,
+    interface_number: u8,
+    sample_rate: u32,
+    channels: u8,
+    interval_us: u32,
+) -> String {
+    format!(
+        "{operation}: code={code} name={} endpoint=0x{endpoint:02x} interface={interface_number} sampleRateHz={sample_rate} channels={channels} intervalUs={interval_us}",
+        libusb_error_name(code),
+    )
+}
+
 #[cfg(target_os = "android")]
 fn set_error(error: &Arc<Mutex<String>>, status: &AtomicI32, message: String) {
     record_terminal_stream_error(error, status, message);
@@ -960,11 +1223,19 @@ fn create_feedback_slot(
 }
 
 #[cfg(target_os = "android")]
-fn submit_feedback(slot: &mut FeedbackSlot) -> Result<(), String> {
+fn submit_feedback(slot: &mut FeedbackSlot, config: StreamConfig) -> Result<(), String> {
     slot.signal.completed.store(false, Ordering::Release);
     let result = unsafe { libusb1_sys::libusb_submit_transfer(slot.transfer) };
     if result != 0 {
-        return Err(format!("Unable to submit USB feedback transfer: libusb error {result}"));
+        return Err(format_submit_error(
+            "Unable to submit USB feedback transfer",
+            result,
+            config.feedback_endpoint.unwrap_or(0),
+            slot.session.interface_number,
+            config.sample_rate,
+            config.channels,
+            config.feedback_interval_us.unwrap_or(config.interval_us),
+        ));
     }
     slot.submitted = true;
     slot.submitted_at = Some(Instant::now());
@@ -986,19 +1257,21 @@ fn fill_and_submit(
     if frame_bytes == 0 { return Err("USB PCM frame size is zero".into()); }
 
     let (queued_frames, producer_eof, producer_error) = pcm_queue.occupancy();
-    if queued_frames > 0 {
-        pcm_queue.record_occupancy(queued_frames);
-    }
+    // Record zero as a real low-water mark; omitting empty observations
+    // makes pcmQueuedMinFrames hide decoder starvation.
+    pcm_queue.record_occupancy(queued_frames);
     if let Some(message) = producer_error {
         return Err(format!("USB PCM decoder producer failed: {message}"));
     }
 
     // Keep a complete transfer queued before advancing the fractional scheduler.
     // The margin covers fractional packet scheduling and small feedback changes.
-    let conservative_packet_frames = (
-        (f64::from(config.sample_rate) * 1.10 * f64::from(config.interval_us) / 1_000_000.0)
-            .ceil() as usize
-    ).saturating_add(1);
+    let conservative_packet_frames = usize::try_from(
+        crate::usb_feedback::conservative_packet_frame_bound(
+            config.sample_rate,
+            u64::from(config.interval_us),
+        )?
+    ).map_err(|_| "USB conservative packet frame bound exceeds platform limits")?;
     let minimum_frames = conservative_packet_frames.saturating_mul(PACKETS_PER_TRANSFER);
     if queued_frames < minimum_frames && !producer_eof {
         pcm_queue.record_starvation();
@@ -1068,11 +1341,32 @@ fn fill_and_submit(
     slot.signal.completed.store(false, Ordering::Release);
     let result = unsafe { libusb1_sys::libusb_submit_transfer(slot.transfer) };
     if result != 0 {
-        return Err(format!("libusb_submit_transfer failed with code {result}"));
+        return Err(format_submit_error(
+            "libusb_submit_transfer failed",
+            result,
+            config.endpoint,
+            slot.session.interface_number,
+            config.sample_rate,
+            config.channels,
+            config.interval_us,
+        ));
     }
     slot.submitted = true;
     slot.submitted_at = Some(Instant::now());
     Ok(true)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn feedback_sample_belongs_to_clock_epoch(
+    submitted_at: Option<std::time::Instant>,
+    epoch_started_at: Option<std::time::Instant>,
+) -> bool {
+    match epoch_started_at {
+        None => true,
+        Some(epoch_started_at) => submitted_at
+            .map(|submitted_at| submitted_at >= epoch_started_at)
+            .unwrap_or(false),
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1098,6 +1392,29 @@ fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
 }
 
 #[cfg(target_os = "android")]
+struct WorkerStartupSignal(Option<std::sync::mpsc::SyncSender<Result<(), String>>>);
+
+#[cfg(target_os = "android")]
+impl WorkerStartupSignal {
+    fn ready(&mut self) {
+        if let Some(sender) = self.0.take() { let _ = sender.send(Ok(())); }
+    }
+
+    fn failed(&mut self, message: impl Into<String>) {
+        if let Some(sender) = self.0.take() { let _ = sender.send(Err(message.into())); }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for WorkerStartupSignal {
+    fn drop(&mut self) {
+        if let Some(sender) = self.0.take() {
+            let _ = sender.send(Err("USB worker exited before startup validation completed".into()));
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
 fn run_worker(
     session: Arc<crate::usb_libusb::UsbSession>,
     decoder_handle: i64,
@@ -1111,7 +1428,9 @@ fn run_worker(
     pause_ack_generation: Arc<AtomicU64>,
     error: Arc<Mutex<String>>,
     feedback_telemetry: Arc<FeedbackTelemetry>,
+    startup_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) {
+    let mut startup_signal = WorkerStartupSignal(Some(startup_tx));
     // Initialize the monotonic callback clock before any transfer can complete.
     let _ = CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now);
     let mut performance_hint = crate::performance_hint::WorkerHint::for_current_thread();
@@ -1126,6 +1445,7 @@ fn run_worker(
     let mut feedback_tracker = match FeedbackRateTracker::new(0.25) {
         Ok(tracker) => tracker,
         Err(message) => {
+            startup_signal.failed(format!("Unable to initialize USB feedback tracker: {message}"));
             set_error(&error, &status, format!("Unable to initialize USB feedback tracker: {message}"));
             return;
         }
@@ -1135,6 +1455,7 @@ fn run_worker(
     let mut feedback_outlier_guard = match FeedbackOutlierGuard::new(3) {
         Ok(guard) => guard,
         Err(message) => {
+            startup_signal.failed(format!("Unable to initialize USB feedback outlier guard: {message}"));
             set_error(&error, &status, format!("Unable to initialize USB feedback outlier guard: {message}"));
             return;
         }
@@ -1147,10 +1468,12 @@ fn run_worker(
         Ok(None) => {
             // Stop may arrive while startup waits for the decoder lock.
             // Treat this as an orderly worker stop, not a decoder failure.
+            startup_signal.failed("USB worker stopped before the decoder producer was ready");
             status.store(2, Ordering::Release);
             return;
         }
         Err(message) => {
+            startup_signal.failed(format!("Unable to start USB PCM decoder producer: {message}"));
             set_error(&error, &status, format!("Unable to start USB PCM decoder producer: {message}"));
             return;
         }
@@ -1158,6 +1481,7 @@ fn run_worker(
     let ring_size = match transfer_ring_size(config.sample_rate, config.interval_us) {
         Ok(size) => size,
         Err(message) => {
+            startup_signal.failed(format!("Unable to size USB transfer ring: {message}"));
             producer_stop.store(true, Ordering::Release);
             let _ = producer_thread.join();
             set_error(&error, &status, format!("Unable to size USB transfer ring: {message}"));
@@ -1174,6 +1498,7 @@ fn run_worker(
         match create_slot(Arc::clone(&session), config.endpoint, config.max_packet_bytes) {
             Ok(slot) => slots.push(slot),
             Err(message) => {
+                startup_signal.failed(message.clone());
                 producer_stop.store(true, Ordering::Release);
                 let _ = producer_thread.join();
                 set_error(&error, &status, message);
@@ -1183,10 +1508,53 @@ fn run_worker(
         }
     }
 
+    // Complete all deterministic scheduler sizing before submitting feedback
+    // or audio transfers, so a setup error cannot return with live callbacks.
+    let recovery_packet_frames = match crate::usb_feedback::conservative_packet_frame_bound(
+        config.sample_rate,
+        u64::from(config.interval_us),
+    ).and_then(|frames| usize::try_from(frames)
+        .map_err(|_| String::from("USB recovery packet frame bound exceeds platform limits"))) {
+        Ok(frames) => frames,
+        Err(message) => {
+            startup_signal.failed(format!("Unable to size USB recovery prebuffer: {message}"));
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, format!("Unable to size USB recovery prebuffer: {message}"));
+            return;
+        }
+    };
+
+    let recovery_prebuffer_frames = recovery_packet_frames
+        .saturating_mul(PACKETS_PER_TRANSFER)
+        .saturating_mul(2);
+
+    // Do not start the isochronous ring while the decoder/resampler is still
+    // priming. Reuse the recovery watermark so startup and underrun recovery
+    // have the same reserve, while allowing a short final stream to drain at EOF.
+    match wait_for_pcm_prebuffer(
+        &pcm_queue,
+        recovery_prebuffer_frames,
+        &producer_stop,
+        Duration::from_secs(2),
+    ) {
+        Ok(queued_frames) => log_usb_diagnostic(&format!(
+            "USB_STARTUP_PREBUFFER_READY queuedFrames={queued_frames} requiredFrames={recovery_prebuffer_frames}"
+        )),
+        Err(message) => {
+            startup_signal.failed(message.clone());
+            producer_stop.store(true, Ordering::Release);
+            let _ = producer_thread.join();
+            set_error(&error, &status, message);
+            return;
+        }
+    }
+
     let mut feedback_slot = match (config.feedback_endpoint, config.feedback_packet_bytes) {
         (Some(endpoint), Some(packet_bytes)) => match create_feedback_slot(Arc::clone(&session), endpoint, packet_bytes) {
             Ok(mut slot) => {
-                if let Err(message) = submit_feedback(&mut slot) {
+                if let Err(message) = submit_feedback(&mut slot, config) {
+                    startup_signal.failed(message.clone());
                     producer_stop.store(true, Ordering::Release);
                     let _ = producer_thread.join();
                     set_error(&error, &status, message);
@@ -1197,6 +1565,7 @@ fn run_worker(
                 Some(slot)
             }
             Err(message) => {
+                startup_signal.failed(message.clone());
                 producer_stop.store(true, Ordering::Release);
                 let _ = producer_thread.join();
                 set_error(&error, &status, message);
@@ -1225,6 +1594,11 @@ fn run_worker(
     let mut pending_min = usize::MAX;
     let mut active_slots_min = usize::MAX;
     let mut ring_dry_events = 0u64;
+    // Pause increments the request generation and acknowledges it only after
+    // all submitted audio transfers have drained. Resume increments it again.
+    // Remember the generation at worker start so the first post-resume empty
+    // ring is classified as intentional rebuffering, not a playback underrun.
+    let mut last_handled_pause_generation = pause_request_generation.load(Ordering::Acquire);
     let mut idle_wait_iterations = 0u64;
     let mut idle_wait_log_count = 0u32;
     let mut callback_dispatch_max_us = 0u64;
@@ -1238,15 +1612,11 @@ fn run_worker(
     let mut last_diagnostic_at = Instant::now();
     let mut feedback_cancelling = false;
     let mut feedback_reacquisition = FeedbackReacquisitionState::default();
+    // Feedback transfers submitted before a stale-clock transition belong to
+    // the expired epoch even if their callbacks arrive after the audio ring drains.
+    let mut feedback_fresh_epoch_started_at: Option<Instant> = None;
     let mut packet_scheduler = PacketFrameScheduler::default();
     let mut underrun_recovery = crate::usb_isochronous::PcmUnderrunRecovery::default();
-    let recovery_prebuffer_frames = {
-        let packet_frames = (
-            (f64::from(config.sample_rate) * 1.10 * f64::from(config.interval_us) / 1_000_000.0)
-                .ceil() as usize
-        ).saturating_add(1);
-        packet_frames.saturating_mul(PACKETS_PER_TRANSFER).saturating_mul(2)
-    };
     let mut eof = false;
     if feedback_reacquisition.audio_submission_allowed()
         && crate::usb_feedback::audio_clock_is_ready_with_lock(
@@ -1272,6 +1642,20 @@ fn run_worker(
             }
             last_submit_at = Some(submitted_at);
         }
+    }
+
+    if status.load(Ordering::Acquire) < 0 {
+        let message = error.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        startup_signal.failed(if message.is_empty() {
+            "USB worker failed while preparing its initial isochronous transfer ring".into()
+        } else {
+            message
+        });
+        // Do not return here: earlier slots or the feedback endpoint may
+        // already be submitted. The normal worker loop must cancel and drain
+        // every callback-owned transfer before the thread exits.
+    } else {
+        startup_signal.ready();
     }
 
     let mut cancelling = false;
@@ -1334,6 +1718,7 @@ fn run_worker(
                         .unwrap_or(FEEDBACK_CLOCK_STALE_TIMEOUT),
                 );
             if feedback_reacquisition.begin_if_stale(clock_stale) {
+                feedback_fresh_epoch_started_at = None;
                 // Do not use the expired estimate while the already-submitted
                 // audio ring drains. The feedback IN transfer remains active.
                 feedback_rate_hz = None;
@@ -1399,13 +1784,42 @@ fn run_worker(
         }
         let active_before_refill = slots.iter().filter(|slot| slot.submitted).count();
         active_slots_min = active_slots_min.min(active_before_refill);
-        // A ring with no submitted transfer while audio should be flowing means the
-        // host controller had nothing to play: an audible gap.
-        if active_before_refill == 0
-            && completed_transfers > slots.len() as u64
-            && !eof
-            && !paused.load(Ordering::Acquire)
-        {
+        // A deliberate Pause drains the transfer ring. On the first cycle after
+        // Resume, rebuild the PCM reserve but do not count that expected empty ring
+        // as an underrun or an audible transport gap.
+        let pause_generation = pause_request_generation.load(Ordering::Acquire);
+        let paused_now = paused.load(Ordering::Acquire);
+        let resume_generation_changed = !paused_now
+            && pause_generation != last_handled_pause_generation;
+        if resume_generation_changed {
+            last_handled_pause_generation = pause_generation;
+        }
+        let recovery_transition_allowed = crate::usb_isochronous::recovery_transition_allowed(
+            cancelling,
+            stop.load(Ordering::Acquire),
+            status.load(Ordering::Acquire) < 0,
+        );
+        if recovery_transition_allowed && crate::usb_isochronous::should_begin_resume_rebuffering(
+            active_before_refill,
+            completed_transfers,
+            eof,
+            paused_now,
+            resume_generation_changed,
+        ) {
+            if underrun_recovery.begin_rebuffering() {
+                log_usb_diagnostic(&format!(
+                    "USB_RESUME_REBUFFER completedTransfers={} queuedFrames={} recoveryWatermarkFrames={}",
+                    completed_transfers,
+                    pcm_queue.occupancy().0,
+                    recovery_prebuffer_frames
+                ));
+            }
+        } else if recovery_transition_allowed && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active_before_refill,
+            completed_transfers,
+            eof,
+            paused_now,
+        ) {
             if underrun_recovery.begin_rebuffering() {
                 ring_dry_events = ring_dry_events.saturating_add(1);
                 log_usb_diagnostic(&format!(
@@ -1485,6 +1899,15 @@ fn run_worker(
         let drained = crate::usb_isochronous::pause_is_drained(paused_now, audio_pending);
         pause_drained.store(drained, Ordering::Release);
         if drained && generation_before == generation_after {
+            // Exclude the intentional pause interval from callback-to-resubmit
+            // and submit-gap latency metrics. All audio callbacks have drained,
+            // so their completion timestamps cannot be used for a later resume.
+            if pause_ack_generation.load(Ordering::Acquire) != generation_after {
+                last_submit_at = None;
+                for slot in &mut slots {
+                    slot.completion_at_us = None;
+                }
+            }
             pause_ack_generation.store(generation_after, Ordering::Release);
         }
         let feedback_pending = feedback_slot.as_ref().map(|slot| slot.submitted).unwrap_or(false);
@@ -1533,8 +1956,8 @@ fn run_worker(
         }
         if let Some(feedback) = feedback_slot.as_mut() {
             if feedback.submitted && feedback.signal.completed.swap(false, Ordering::AcqRel) {
+                let feedback_submitted_at = feedback.submitted_at.take();
                 feedback.submitted = false;
-                feedback.submitted_at = None;
                 let feedback_callback_at_us = feedback.signal.completed_at_us.load(Ordering::Acquire);
                 if let Some(feedback_dispatch_us) = crate::usb_feedback::feedback_callback_dispatch_latency_us(
                     feedback_callback_at_us,
@@ -1589,6 +2012,15 @@ fn run_worker(
                                     } else {
                                         set_error(&error, &status, message);
                                     }
+                                } else if !feedback_sample_belongs_to_clock_epoch(
+                                    feedback_submitted_at,
+                                    feedback_fresh_epoch_started_at,
+                                ) {
+                                    // This transfer was armed before the stale-clock
+                                    // transition. Its callback can arrive after the old
+                                    // audio ring drains, but it is still an old-epoch
+                                    // measurement and must not seed the reacquired clock.
+                                    feedback_telemetry.record_rejected();
                                 } else if feedback_reacquisition.ignores_feedback_for_estimation() {
                                     // Keep the feedback endpoint alive while old
                                     // audio transfers drain, but do not seed the
@@ -1641,7 +2073,7 @@ fn run_worker(
                         eof,
                         status.load(Ordering::Acquire),
                     ) {
-                        if let Err(message) = submit_feedback(feedback) {
+                        if let Err(message) = submit_feedback(feedback, config) {
                             set_error(&error, &status, message);
                         }
                     }
@@ -1691,6 +2123,10 @@ fn run_worker(
             // Reset fractional phase before accepting the next feedback sample.
             packet_scheduler.reset();
             feedback_reacquisition.audio_ring_drained();
+            // Feedback transfers armed while the old ring was draining may
+            // still report the previous DAC clock. Only transfers submitted
+            // after this boundary may seed the reacquired clock estimate.
+            feedback_fresh_epoch_started_at = Some(Instant::now());
             log_usb_diagnostic("USB_FEEDBACK_REACQUIRE phase=awaiting_fresh_feedback audioRing=drained");
         }
         pending_min = pending_min.min(pending_now);
@@ -1707,16 +2143,16 @@ fn run_worker(
                 feedback_rate_hz.map(|rate| format!("{rate:.3}")).unwrap_or_else(|| "none".into()),
                 played_frames.load(Ordering::Acquire),
                 fill_calls,
-                if fill_calls == 0 { 0 } else { fill_total_us / fill_calls },
+                fill_total_us.checked_div(fill_calls).unwrap_or(0),
                 fill_max_us,
                 submit_gap_max_us,
                 if pending_min == usize::MAX { 0 } else { pending_min },
                 if active_slots_min == usize::MAX { 0 } else { active_slots_min },
                 callback_dispatch_max_us,
-                if feedback_callback_dispatch_count == 0 { 0 } else { feedback_callback_dispatch_total_us / feedback_callback_dispatch_count },
+                feedback_callback_dispatch_total_us.checked_div(feedback_callback_dispatch_count).unwrap_or(0),
                 feedback_callback_dispatch_max_us,
                 feedback_callback_dispatch_count,
-                if callback_to_resubmit_count == 0 { 0 } else { callback_to_resubmit_total_us / callback_to_resubmit_count },
+                callback_to_resubmit_total_us.checked_div(callback_to_resubmit_count).unwrap_or(0),
                 callback_to_resubmit_max_us,
                 callback_to_resubmit_count,
                 zero_padded_frames,
@@ -1895,6 +2331,7 @@ fn spawn_worker(
     let thread_error = Arc::clone(&error);
     let feedback_telemetry = Arc::new(FeedbackTelemetry::default());
     let thread_feedback_telemetry = Arc::clone(&feedback_telemetry);
+    let (startup_tx, startup_rx) = std::sync::mpsc::sync_channel(1);
     let worker_thread = thread::Builder::new()
         .name("flowery-usb-iso-out".into())
         .spawn(move || {
@@ -1903,14 +2340,32 @@ fn spawn_worker(
                 session, decoder_handle, config, thread_stop, thread_status,
                 thread_played_frames, thread_paused, thread_pause_drained,
                 thread_pause_request_generation, thread_pause_ack_generation, thread_error,
-                thread_feedback_telemetry,
+                thread_feedback_telemetry, startup_tx,
             )
         })
         .map_err(|e| e.to_string())?;
+    match startup_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(())) => {}
+        Ok(Err(message)) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err(message);
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err("Timed out waiting for USB decoder/serializer startup validation".into());
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            stop.store(true, Ordering::Release);
+            let _ = worker_thread.join();
+            return Err("USB worker exited before reporting startup validation".into());
+        }
+    }
     workers().lock().unwrap_or_else(|e| e.into_inner()).insert(
         session_handle,
         UsbStreamWorker {
-            session: session_handle, decoder_handle, config,
+            decoder_handle, config,
             stop, status, played_frames, paused, pause_drained,
             pause_request_generation, pause_ack_generation, error,
             feedback_telemetry, thread: worker_thread,
@@ -1931,6 +2386,7 @@ pub(super) fn start(
     valid_bits: u8,
     subslot_bytes: u8,
     data_format: u8,
+    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
     feedback_endpoint: u8,
     feedback_max_packet_size: u16,
     feedback_interval: u8,
@@ -1942,19 +2398,28 @@ pub(super) fn start(
     if endpoint & 0x80 != 0 || endpoint & 0x0f == 0 {
         return Err("USB playback endpoint must be a non-zero OUT endpoint".into());
     }
-    if !(1..=16).contains(&interval) || !(1_000..=768_000).contains(&sample_rate) || channels == 0 {
+    if !(1..=16).contains(&interval) || !(1_000..=3_072_000).contains(&sample_rate)
+        || channels == 0 || channels > 8
+    {
         return Err("Invalid USB stream parameters".into());
     }
-    if !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || u16::from(subslot_bytes) * 8 < u16::from(valid_bits)
-        || !matches!(
-            (data_format, valid_bits, subslot_bytes),
-            (1, 16 | 20 | 24 | 32, 2..=4)
-                | (2, 8, 1)
-                | (3, 32, 4)
-        )
-    {
-        return Err("Invalid USB PCM subslot, precision, or data format combination".into());
+    let valid_transport_format = match data_format {
+        1 => matches!(valid_bits, 16 | 20 | 24 | 32) && (2..=4).contains(&subslot_bytes)
+            && u16::from(subslot_bytes) * 8 >= u16::from(valid_bits),
+        2 => valid_bits == 8 && subslot_bytes == 1,
+        3 => valid_bits == 32 && subslot_bytes == 4,
+        4 => valid_bits == 64 && subslot_bytes == 8,
+        5 => valid_bits == 24 && matches!(subslot_bytes, 3 | 4),
+        6 => uac2_profile.is_some_and(|profile| {
+            profile.channels == channels
+                && profile.bit_resolution == valid_bits
+                && profile.subslot_bytes == subslot_bytes
+                && profile.clock_divisor != 0
+        }),
+        _ => false,
+    };
+    if !valid_transport_format || (data_format != 6 && uac2_profile.is_some()) {
+        return Err("Invalid USB PCM/DSD subslot, precision, or transport mode combination".into());
     }
 
     // Serialize session lookup with close: once close acquires this gate,
@@ -1966,6 +2431,16 @@ pub(super) fn start(
     let device = unsafe { libusb1_sys::libusb_get_device(session.handle) };
     if device.is_null() {
         return Err("libusb could not resolve the opened USB device".into());
+    }
+    if let Some(profile) = uac2_profile {
+        let mut descriptor: libusb1_sys::libusb_device_descriptor = unsafe { std::mem::zeroed() };
+        let result = unsafe { libusb1_sys::libusb_get_device_descriptor(device, &mut descriptor) };
+        if result != 0 {
+            return Err(format!("Unable to revalidate USB device descriptor before UAC2 transfer: libusb error {result}"));
+        }
+        if descriptor.idVendor != profile.vendor_id || descriptor.idProduct != profile.product_id {
+            return Err("Opened libusb device VID/PID does not match the validated UAC2 Native DSD profile".into());
+        }
     }
     let negotiated_speed = unsafe { libusb1_sys::libusb_get_device_speed(device) };
     let speed = match negotiated_speed {
@@ -2044,7 +2519,7 @@ pub(super) fn start(
         ));
     }
     let config = StreamConfig {
-        endpoint, sample_rate, channels, valid_bits, subslot_bytes, data_format,
+        endpoint, sample_rate, channels, valid_bits, subslot_bytes, data_format, uac2_profile,
         max_packet_bytes, interval_us, feedback_endpoint, feedback_packet_bytes,
         feedback_interval_us, feedback_refresh_interval_us,
         feedback_speed: match speed {
@@ -2176,6 +2651,12 @@ pub(super) fn set_paused(session: i64, paused: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// A missing feedback sample is stale only when the selected stream actually requires feedback.
+/// Synchronous/adaptive endpoints legitimately have no feedback endpoint or telemetry.
+fn feedback_stale_for_status(feedback_configured: bool, tracker_stale: bool) -> bool {
+    feedback_configured && tracker_stale
+}
+
 #[cfg(target_os = "android")]
 pub(super) fn status(
     session: i64,
@@ -2183,15 +2664,17 @@ pub(super) fn status(
     let map = workers().lock().unwrap_or_else(|e| e.into_inner());
     match map.get(&session) {
         Some(worker) => {
-            let (rate, last_rate, age_ms, samples, rejected, stale) =
+            let (rate, last_rate, age_ms, samples, rejected, tracker_stale) =
                 worker.feedback_telemetry.snapshot();
+            let feedback_configured = worker.config.feedback_endpoint.is_some();
             (
                 worker.status.load(Ordering::Acquire),
                 worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 worker.played_frames.load(Ordering::Acquire),
                 worker.pause_drained.load(Ordering::Acquire),
-                rate, last_rate, age_ms, samples, rejected, stale,
-                worker.config.feedback_endpoint.is_some(),
+                rate, last_rate, age_ms, samples, rejected,
+                feedback_stale_for_status(feedback_configured, tracker_stale),
+                feedback_configured,
             )
         }
         None => (-1, "USB stream worker is not running".into(), 0, false,
@@ -2201,6 +2684,105 @@ pub(super) fn status(
 
 #[cfg(test)]
 mod tests {
+    use super::PcmQueue;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    #[test]
+    fn absent_feedback_endpoint_is_not_reported_as_stale() {
+        assert!(!super::feedback_stale_for_status(false, true));
+        assert!(!super::feedback_stale_for_status(false, false));
+    }
+
+    #[test]
+    fn configured_feedback_preserves_stale_tracking() {
+        assert!(super::feedback_stale_for_status(true, true));
+        assert!(!super::feedback_stale_for_status(true, false));
+    }
+
+    #[test]
+    fn pcm_queue_minimum_occupancy_includes_empty_observations() {
+        let queue = PcmQueue::new(4).unwrap();
+        queue.record_occupancy(128);
+        queue.record_occupancy(0);
+        queue.record_occupancy(64);
+        assert_eq!(queue.metrics().4, 0);
+    }
+
+    #[test]
+    fn startup_prebuffer_waits_until_watermark_is_reached() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.push(&[1, 2, 3]).unwrap();
+        assert_eq!(
+            super::wait_for_pcm_prebuffer(&queue, 3, &stop, Duration::from_millis(10)).unwrap(),
+            3
+        );
+    }
+
+    #[test]
+    fn startup_prebuffer_accepts_short_stream_at_eof() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.push(&[1, 2]).unwrap();
+        queue.finish(None);
+        assert_eq!(
+            super::wait_for_pcm_prebuffer(&queue, 8, &stop, Duration::from_millis(10)).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn startup_prebuffer_rejects_empty_eof_and_timeout() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(false);
+        queue.finish(None);
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(10)
+        ).unwrap_err().contains("before producing"));
+        let queue = PcmQueue::new(1).unwrap();
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(2)
+        ).unwrap_err().contains("Timed out"));
+    }
+
+    #[test]
+    fn startup_prebuffer_observes_cancellation() {
+        let queue = PcmQueue::new(1).unwrap();
+        let stop = AtomicBool::new(true);
+        assert!(super::wait_for_pcm_prebuffer(
+            &queue, 1, &stop, Duration::from_millis(10)
+        ).unwrap_err().contains("cancelled"));
+    }
+
+    #[test]
+    fn libusb_submit_error_diagnostics_name_common_transport_failures() {
+        assert_eq!(super::libusb_error_name(-4), "LIBUSB_ERROR_NO_DEVICE");
+        assert_eq!(super::libusb_error_name(-7), "LIBUSB_ERROR_TIMEOUT");
+        assert_eq!(super::libusb_error_name(-5), "LIBUSB_ERROR_NOT_FOUND");
+        assert_eq!(super::libusb_error_name(-99), "LIBUSB_ERROR_OTHER");
+        assert_eq!(super::libusb_error_name(-1234), "LIBUSB_ERROR_UNKNOWN");
+    }
+
+    #[test]
+    fn submit_error_diagnostic_preserves_usb_transport_context() {
+        let message = super::format_submit_error(
+            "libusb_submit_transfer failed",
+            -4,
+            0x01,
+            2,
+            44_100,
+            2,
+            125,
+        );
+        assert!(message.contains("code=-4"));
+        assert!(message.contains("name=LIBUSB_ERROR_NO_DEVICE"));
+        assert!(message.contains("endpoint=0x01"));
+        assert!(message.contains("interface=2"));
+        assert!(message.contains("sampleRateHz=44100"));
+        assert!(message.contains("channels=2"));
+        assert!(message.contains("intervalUs=125"));
+    }
 
     #[test]
     fn submitted_slot_retains_buffer_callback_state_and_exactly_one_session_reference() {
@@ -2260,16 +2842,20 @@ mod tests {
     }
 
     #[test]
-    fn constant_packet_rates_keep_the_shallow_ring() {
-        assert_eq!(super::transfer_ring_size(48_000, 125).unwrap(), 4);
-        assert_eq!(super::transfer_ring_size(96_000, 125).unwrap(), 4);
-        assert_eq!(super::transfer_ring_size(192_000, 125).unwrap(), 4);
+    fn constant_packet_rates_use_intermediate_background_resilient_ring() {
+        // At 125 us service intervals, eight packets make each transfer 1 ms.
+        // Twenty in-flight transfers provide 20 ms of scheduling tolerance.
+        assert_eq!(super::transfer_ring_size(48_000, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(96_000, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(192_000, 125).unwrap(), 20);
     }
 
     #[test]
-    fn fractional_packet_rates_use_the_smaller_experimental_ring() {
-        assert_eq!(super::transfer_ring_size(44_100, 125).unwrap(), 8);
-        assert_eq!(super::transfer_ring_size(88_200, 125).unwrap(), 8);
+    fn fractional_packet_rates_use_the_background_resilient_experimental_ring() {
+        // The physical 44.1 kHz run reported an 8 ms ring but a 17.963 ms
+        // maximum submit gap. Keep enough in-flight audio to cover that stall.
+        assert_eq!(super::transfer_ring_size(44_100, 125).unwrap(), 20);
+        assert_eq!(super::transfer_ring_size(88_200, 125).unwrap(), 20);
     }
 
     #[test]
@@ -2296,9 +2882,9 @@ mod tests {
     #[test]
     fn ring_is_limited_by_pcm_queue_at_high_sample_rates() {
         // Ring depth accounts for the +10% explicit-feedback acceptance bound.
-        // 768 kHz -> ceil(844.8 frames/transfer), so 8192 / 845 = 9 slots.
+        // 768 kHz -> ceil(844.8) + 1 = 846 frames/transfer, so 8192 / 846 = 9 slots.
         assert_eq!(super::transfer_ring_size_for(32_000, 768_000, 125).unwrap(), 9);
-        // 384 kHz -> ceil(422.4 frames/transfer), so 8192 / 423 = 19 slots.
+        // 384 kHz -> ceil(422.4) + 1 = 424 frames/transfer, so 8192 / 424 = 19 slots.
         assert_eq!(super::transfer_ring_size_for(32_000, 384_000, 125).unwrap(), 19);
     }
 
@@ -2319,6 +2905,566 @@ mod tests {
 mod pcm_queue_tests {
     use super::{read_decoder_chunk_if_running, push_pcm_bytes_with_backpressure, PcmQueue, PCM_QUEUE_CAPACITY_FRAMES};
     use std::sync::Arc;
+
+    #[test]
+    fn ring_dry_with_nearly_full_pcm_queue_recovers_without_discarding_queued_audio() {
+        use crate::usb_isochronous::{
+            audio_submission_allowed_with_recovery, should_begin_pcm_underrun_recovery,
+            PcmUnderrunRecovery,
+        };
+
+        // Reproduce the observed background-stall shape: no USB transfer remains
+        // submitted, but the decoder queue is almost full (16,256 / 16,384 frames).
+        let queue = PcmQueue::new(4).unwrap();
+        let queued_before_recovery = 16_256;
+        let pcm = vec![0x5a; queued_before_recovery * 4];
+        queue.push(&pcm).unwrap();
+        assert_eq!(queue.occupancy().0, queued_before_recovery);
+
+        // Ring dryness is a transport scheduling failure even when PCM is ready.
+        assert!(should_begin_pcm_underrun_recovery(0, 42_281, false, false));
+        let mut recovery = PcmUnderrunRecovery::default();
+        assert!(recovery.begin_rebuffering());
+        assert!(!audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), false, false, false, false, false,
+        ));
+
+        // The existing queue already exceeds the two-transfer watermark, so
+        // recovery can resume immediately without flushing or replaying stale data.
+        assert!(recovery.try_resume(queue.occupancy().0, 128));
+        assert!(audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), false, false, false, false, false,
+        ));
+        let first_recovered_frames = queue.take_frames(48, false).unwrap();
+        assert_eq!(first_recovered_frames, vec![0x5a; 48 * 4]);
+        assert_eq!(queue.occupancy().0, queued_before_recovery - 48);
+    }
+
+    #[test]
+    fn pause_resume_after_long_lifecycle_gap_rebuffers_before_resubmission() {
+        use crate::usb_isochronous::{
+            audio_submission_allowed_with_recovery, pause_is_drained,
+            should_begin_pcm_underrun_recovery, PcmUnderrunRecovery,
+        };
+        use std::time::Duration;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut active_transfers = 2usize;
+        let mut completed_transfers = 0u64;
+        let mut paused = true;
+        let watermark_frames = 128usize;
+
+        // A successful pause is not acknowledged until every submitted audio
+        // transfer has delivered its callback. While paused, an empty ring is
+        // intentional and must not be classified as an underrun.
+        assert!(!should_begin_pcm_underrun_recovery(
+            active_transfers, completed_transfers, false, paused,
+        ));
+        active_transfers -= 1;
+        completed_transfers += 1;
+        assert!(!pause_is_drained(paused, active_transfers != 0));
+        active_transfers -= 1;
+        completed_transfers += 1;
+        assert!(pause_is_drained(paused, active_transfers != 0));
+
+        // Model a long Android lifecycle/scheduler suspension without sleeping
+        // in the test. No transfer may be resubmitted merely because time passed.
+        let lifecycle_gap = Duration::from_secs(30);
+        assert!(lifecycle_gap > Duration::from_secs(1));
+        assert_eq!(active_transfers, 0);
+        assert!(!audio_submission_allowed_with_recovery(
+            false, paused, false, false, false, false,
+        ));
+
+        // The decoder may have been delayed during the lifecycle transition.
+        // Resume must enter rebuffering and wait for a complete reserve rather
+        // than submitting one stale/undersized transfer immediately.
+        paused = false;
+        let mut recovery = PcmUnderrunRecovery::default();
+        assert!(should_begin_pcm_underrun_recovery(
+            active_transfers, completed_transfers, false, paused,
+        ));
+        assert!(recovery.begin_rebuffering());
+        queue.push(&vec![0x6d; (watermark_frames - 1) * 4]).unwrap();
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark_frames));
+        assert!(!audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), paused, false, false, false, false,
+        ));
+
+        // The exact watermark is sufficient; the first resumed payload comes
+        // from the newly queued PCM and the worker can safely refill the ring.
+        queue.push(&[0x6d; 4]).unwrap();
+        assert!(recovery.try_resume(queue.occupancy().0, watermark_frames));
+        assert!(audio_submission_allowed_with_recovery(
+            recovery.is_rebuffering(), paused, false, false, false, false,
+        ));
+        let resumed_pcm = queue.take_frames(48, false).unwrap();
+        assert_eq!(resumed_pcm, vec![0x6d; 48 * 4]);
+        assert_eq!(queue.occupancy().0, watermark_frames - 48);
+    }
+
+    #[test]
+    fn combined_late_feedback_clock_shift_and_repeated_underruns_recover_safely() {
+        use crate::usb_feedback::{
+            FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler,
+        };
+        use crate::usb_isochronous::PcmUnderrunRecovery;
+
+        fn submit_simulated_transfer(
+            queue: &PcmQueue,
+            feedback: &mut FeedbackReacquisitionState,
+            tracker: &FeedbackRateTracker,
+            scheduler: &mut PacketFrameScheduler,
+            recovery: &PcmUnderrunRecovery,
+            active: &mut usize,
+        ) -> Option<Vec<u8>> {
+            if !feedback.audio_submission_allowed() || recovery.is_rebuffering()
+                || !crate::usb_feedback::audio_clock_is_ready_with_lock(
+                    true,
+                    tracker.estimate_hz(),
+                    tracker.is_locked(3),
+                )
+            {
+                return None;
+            }
+
+            let mut candidate = *scheduler;
+            let rate = tracker.estimate_hz().unwrap_or(48_000.0);
+            let mut requested_frames = 0usize;
+            for _ in 0..8 {
+                requested_frames += candidate.next_frames(rate, 125).unwrap();
+            }
+            let pcm = queue.take_frames(requested_frames, false)?;
+            if pcm.is_empty() {
+                return None;
+            }
+
+            *scheduler = candidate;
+            *active += 1;
+            feedback.audio_submission_started();
+            Some(pcm)
+        }
+
+        fn complete_simulated_transfer(
+            active: &mut usize,
+            completed: &mut u64,
+            feedback: &mut FeedbackReacquisitionState,
+            tracker: &mut FeedbackRateTracker,
+            scheduler: &mut PacketFrameScheduler,
+        ) {
+            assert!(*active > 0);
+            *active -= 1;
+            *completed += 1;
+            if *active == 0 && *feedback == FeedbackReacquisitionState::Quiescing {
+                scheduler.reset();
+                tracker.reset();
+                feedback.audio_ring_drained();
+            }
+        }
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut feedback = FeedbackReacquisitionState::Running;
+        let mut tracker = FeedbackRateTracker::new(0.25).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut underrun = PcmUnderrunRecovery::default();
+        let mut active = 0usize;
+        let mut completed = 0u64;
+
+        // Begin at 48 kHz and submit two transfers. Eight 125-us packets
+        // consume 48 frames per transfer.
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+        queue.push(&vec![0x11; 96 * 4]).unwrap();
+        let first = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        let second = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert_eq!(first.len(), 48 * 4);
+        assert_eq!(second.len(), 48 * 4);
+        assert!(first.iter().all(|byte| *byte == 0x11));
+        assert!(second.iter().all(|byte| *byte == 0x11));
+        assert_eq!(queue.occupancy().0, 0);
+        assert_eq!(active, 2);
+
+        // Feedback becomes stale while both old-clock transfers are pending.
+        // The old estimate is invalidated and no further audio may be submitted.
+        assert!(feedback.begin_if_stale(true));
+        tracker.reset();
+        assert!(feedback.ignores_feedback_for_estimation());
+        assert!(submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).is_none());
+
+        // A late sample during quiescing is deliberately ignored.
+        assert!(feedback.ignores_feedback_for_estimation());
+        assert_eq!(tracker.estimate_hz(), None);
+
+        // Complete out of order. Reacquisition cannot begin until the final
+        // transfer drains, at which point the old scheduler phase is discarded.
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(feedback, FeedbackReacquisitionState::Quiescing);
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(feedback, FeedbackReacquisitionState::AwaitingFreshFeedback);
+        assert_eq!(tracker.estimate_hz(), None);
+
+        // The dry ring starts underrun recovery even though the feedback clock
+        // is independently waiting for reacquisition.
+        assert!(crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active, completed, false, false,
+        ));
+        assert!(underrun.begin_rebuffering());
+
+        // The DAC clock has shifted slightly. Three fresh, stable samples lock
+        // the new epoch, but the PCM watermark must still gate audio submission.
+        for rate in [48_200.0, 48_210.0, 48_190.0] {
+            tracker.update_checked(rate, 0.02).unwrap();
+            if tracker.is_locked(3) {
+                feedback.fresh_sample_accepted();
+            }
+        }
+        assert!(tracker.is_locked(3));
+        assert_eq!(feedback, FeedbackReacquisitionState::Repriming);
+        queue.push(&vec![0x5a; 127 * 4]).unwrap();
+        assert!(!underrun.try_resume(queue.occupancy().0, 128));
+        assert!(submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).is_none());
+
+        // One additional frame reaches the watermark. The first recovered
+        // transfer must contain only newly queued PCM, never the old ring data.
+        queue.push(&[0x5a; 4]).unwrap();
+        assert!(underrun.try_resume(queue.occupancy().0, 128));
+        let recovered = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert!(recovered.iter().all(|byte| *byte == 0x5a));
+        assert_eq!(feedback, FeedbackReacquisitionState::Running);
+        assert_eq!(active, 1);
+
+        // Drain the remaining valid queue in another transfer. Its completion
+        // leaves fewer than one transfer's frames, producing a second underrun.
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        let tail = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &mut underrun, &mut active,
+        ).unwrap();
+        assert!(tail.iter().all(|byte| *byte == 0x5a));
+        complete_simulated_transfer(
+            &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
+        );
+        assert_eq!(queue.occupancy().0, 32);
+        assert!(crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+            active, completed, false, false,
+        ));
+        assert!(underrun.begin_rebuffering());
+        assert!(!underrun.try_resume(queue.occupancy().0, 128));
+
+        // A second producer refill resumes only at the watermark and preserves
+        // FIFO order across the old queued tail and newly published frames.
+        queue.push(&vec![0xa5; 96 * 4]).unwrap();
+        assert!(underrun.try_resume(queue.occupancy().0, 128));
+        let second_recovery = submit_simulated_transfer(
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
+        ).unwrap();
+        assert_eq!(&second_recovery[..32 * 4], vec![0x5a; 32 * 4]);
+        assert_eq!(&second_recovery[32 * 4..], vec![0xa5; 16 * 4]);
+        assert_eq!(active, 1);
+    }
+
+    #[test]
+    fn feedback_callback_from_previous_clock_epoch_is_rejected_even_after_ring_drain() {
+        use crate::usb_feedback::{FeedbackRateTracker, FeedbackReacquisitionState, PacketFrameScheduler};
+        use super::feedback_sample_belongs_to_clock_epoch;
+        use std::time::{Duration, Instant};
+
+        let mut reacquisition = FeedbackReacquisitionState::default();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+
+        // Two old-clock audio callbacks remain pending when feedback becomes stale.
+        let old_feedback_submission = Instant::now();
+        assert!(reacquisition.begin_if_stale(true));
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Quiescing);
+        assert!(reacquisition.ignores_feedback_for_estimation());
+
+        // Audio callbacks may complete out of order. The old ring cannot be
+        // declared drained until the final callback has been observed.
+        let mut pending_audio = vec![0u8, 1u8];
+        for callback in [1u8, 0u8] {
+            let index = pending_audio.iter().position(|id| *id == callback).unwrap();
+            pending_audio.swap_remove(index);
+            if pending_audio.is_empty() {
+                scheduler.reset();
+                reacquisition.audio_ring_drained();
+            }
+        }
+        assert!(pending_audio.is_empty());
+        assert_eq!(reacquisition, FeedbackReacquisitionState::AwaitingFreshFeedback);
+        let fresh_epoch_started_at = Instant::now();
+        // Even a feedback transfer re-armed during quiescing is stale if it
+        // was submitted before the old audio ring had fully drained.
+        assert!(!feedback_sample_belongs_to_clock_epoch(
+            Some(old_feedback_submission),
+            Some(fresh_epoch_started_at),
+        ));
+
+        // The delayed old feedback callback must not mutate the newly reset
+        // estimator. Only a transfer submitted in the new epoch may seed it.
+        assert_eq!(tracker.estimate_hz(), Some(48_000.0));
+        tracker.reset();
+        assert_eq!(tracker.estimate_hz(), None);
+        let new_feedback_submission = fresh_epoch_started_at + Duration::from_millis(1);
+        assert!(feedback_sample_belongs_to_clock_epoch(
+            Some(new_feedback_submission),
+            Some(fresh_epoch_started_at),
+        ));
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        for _ in 0..3 {
+            tracker.update_checked(48_900.0, 0.02).unwrap();
+        }
+        assert!(tracker.is_locked(3));
+        reacquisition.fresh_sample_accepted();
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Repriming);
+        assert!(reacquisition.audio_submission_allowed());
+        reacquisition.audio_submission_started();
+        assert_eq!(reacquisition, FeedbackReacquisitionState::Running);
+    }
+
+    #[test]
+    fn clock_drift_while_callbacks_are_pending_preserves_scheduler_phase_and_watermark_edges() {
+        use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler};
+        use crate::usb_isochronous::PcmUnderrunRecovery;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut recovery = PcmUnderrunRecovery::default();
+        let mut pending = Vec::<u8>::new();
+        let mut active = 0usize;
+        let mut completed = 0usize;
+        let mut next_marker = 0u32;
+        let watermark = crate::usb_feedback::conservative_packet_frame_bound(48_000, 125)
+            .unwrap() as usize * 8 * 2;
+        assert_eq!(watermark, 128);
+
+        // Publish enough sequentially marked PCM for three transfers.
+        let mut pcm = Vec::with_capacity(160 * 4);
+        for marker in 0..160u32 {
+            pcm.extend_from_slice(&marker.to_le_bytes());
+        }
+        queue.push(&pcm).unwrap();
+        tracker.update_checked(48_000.0, 0.02).unwrap();
+
+        let mut submit = |callback_id: u8, rate_hz: f64| {
+            let mut candidate = scheduler;
+            let mut requested_frames = 0usize;
+            for _ in 0..8 {
+                requested_frames += candidate.next_frames(rate_hz, 125).unwrap();
+            }
+            let bytes = queue.take_frames(requested_frames, false).unwrap();
+            assert_eq!(bytes.len(), requested_frames * 4);
+            for frame in bytes.chunks_exact(4) {
+                let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                assert_eq!(marker, next_marker, "PCM order changed with callbacks pending");
+                next_marker += 1;
+            }
+            scheduler = candidate;
+            active += 1;
+            pending.push(callback_id);
+            requested_frames
+        };
+
+        // The first transfer remains in flight while feedback changes. Its
+        // already scheduled packet count must not be retroactively modified.
+        assert_eq!(submit(0, tracker.estimate_hz().unwrap()), 48);
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        assert_eq!(tracker.estimate_hz(), Some(48_900.0));
+
+        // Continue submitting at the new clock before the older callback
+        // arrives. Fractional scheduler phase must carry across both epochs.
+        assert_eq!(submit(1, tracker.estimate_hz().unwrap()), 48);
+        tracker.update_checked(48_900.0, 0.02).unwrap();
+        assert_eq!(submit(2, tracker.estimate_hz().unwrap()), 49);
+        assert_eq!(active, 3);
+        assert_eq!(pending.len(), 3);
+        assert_eq!(next_marker, 145);
+
+        // Callback order is intentionally different from submission order.
+        for callback_id in [1u8, 0, 2] {
+            let index = pending.iter().position(|id| *id == callback_id).unwrap();
+            pending.swap_remove(index);
+            active -= 1;
+            completed += 1;
+        }
+        assert_eq!(active, 0);
+        assert_eq!(completed, 3);
+        assert!(pending.is_empty());
+
+        // Recovery is strictly gated at the watermark boundary, then can
+        // repeat without discarding the queued tail or corrupting FIFO order.
+        assert!(recovery.begin_rebuffering());
+        queue.push(&vec![0x7b; 112 * 4]).unwrap();
+        assert_eq!(queue.occupancy().0, watermark - 1);
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark));
+        queue.push(&[0x7b; 4]).unwrap();
+        assert_eq!(queue.occupancy().0, watermark);
+        assert!(recovery.try_resume(queue.occupancy().0, watermark));
+
+        let mut candidate = scheduler;
+        let mut requested_frames = 0usize;
+        for _ in 0..8 {
+            requested_frames += candidate.next_frames(48_900.0, 125).unwrap();
+        }
+        assert_eq!(requested_frames, 49);
+        let resumed = queue.take_frames(requested_frames, false).unwrap();
+        assert_eq!(resumed.len(), requested_frames * 4);
+        for (index, frame) in resumed.chunks_exact(4).enumerate() {
+            if index < 15 {
+                assert_eq!(u32::from_le_bytes(frame.try_into().unwrap()), 145 + index as u32);
+            } else {
+                assert_eq!(frame, [0x7b; 4]);
+            }
+        }
+
+        // A second recovery again rejects 127 and accepts exactly 128 frames.
+        recovery.begin_rebuffering();
+        queue.push(&[0x7b; 48 * 4]).unwrap();
+        assert_eq!(queue.occupancy().0, watermark - 1);
+        assert!(!recovery.try_resume(queue.occupancy().0, watermark));
+        queue.push(&[0x7b; 4]).unwrap();
+        assert_eq!(queue.occupancy().0, watermark);
+        assert!(recovery.try_resume(queue.occupancy().0, watermark));
+    }
+
+    #[test]
+    fn long_running_usb_stream_stress_survives_clock_edges_delayed_callbacks_and_rebuffer_cycles() {
+        use crate::usb_feedback::{FeedbackRateTracker, PacketFrameScheduler, validate_feedback_rate_hz};
+        use crate::usb_isochronous::{should_begin_pcm_underrun_recovery, PcmUnderrunRecovery};
+        
+
+        const CYCLES: usize = 2_048;
+        const WATERMARK: usize = 128;
+        const FRAMES_PER_TRANSFER_AT_48K: usize = 48;
+
+        let queue = PcmQueue::new(4).unwrap();
+        let mut tracker = FeedbackRateTracker::new(1.0).unwrap();
+        let mut scheduler = PacketFrameScheduler::default();
+        let mut recovery = PcmUnderrunRecovery::default();
+        let mut pending_callbacks = Vec::<(usize, u8)>::new();
+        let mut active_transfers = 0usize;
+        let mut completed_transfers = 0u64;
+        let mut callback_tick = 0usize;
+        let mut last_frame_marker = 0u32;
+        let mut total_submitted_frames = 0usize;
+
+        for cycle in 0..CYCLES {
+            // Sweep repeatedly between -9.9% and +9.9% of nominal. The
+            // per-sample movement stays below the estimator's 2% step guard.
+            let sweep_position = cycle % 2_048;
+            let triangle = if sweep_position <= 1_023 {
+                sweep_position as f64 / 1_023.0
+            } else {
+                (2_047 - sweep_position) as f64 / 1_023.0
+            };
+            let rate_hz = 48_000.0 * (0.901 + triangle * 0.198);
+            validate_feedback_rate_hz(48_000, rate_hz).unwrap();
+            assert!(tracker.update_checked(rate_hz, 0.02).unwrap().is_some());
+            if cycle + 1 >= 3 {
+                assert!(tracker.is_locked(3));
+            } else {
+                assert!(!tracker.is_locked(3));
+            }
+
+            // Refill only to the recovery watermark. Each frame carries a
+            // monotonically increasing marker so FIFO corruption or stale
+            // replay across recovery boundaries is observable.
+            let queued = queue.occupancy().0;
+            if queued < WATERMARK {
+                let refill = WATERMARK - queued;
+                let marker = (cycle + 1) as u32;
+                let mut pcm = Vec::with_capacity(refill * 4);
+                for _ in 0..refill {
+                    pcm.extend_from_slice(&marker.to_le_bytes());
+                }
+                queue.push(&pcm).unwrap();
+            }
+            assert!(recovery.try_resume(queue.occupancy().0, WATERMARK));
+
+            // Submit two transfers while retaining their completion callbacks.
+            // Their callbacks are dispatched later and in alternating order.
+            for _ in 0..2 {
+                let mut candidate = scheduler;
+                let mut requested_frames = 0usize;
+                for _ in 0..8 {
+                    requested_frames += candidate.next_frames(rate_hz, 125).unwrap();
+                }
+                let pcm = queue.take_frames(requested_frames, false)
+                    .expect("watermark must contain at least two complete transfers");
+                assert_eq!(pcm.len(), requested_frames * 4);
+                for frame in pcm.chunks_exact(4) {
+                    let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                    assert!(marker >= last_frame_marker,
+                        "PCM FIFO marker regressed at cycle {cycle}");
+                    last_frame_marker = marker;
+                }
+                scheduler = candidate;
+                total_submitted_frames += requested_frames;
+                active_transfers += 1;
+                let delay = 1 + ((cycle + active_transfers) % 7);
+                pending_callbacks.push((callback_tick + delay, (cycle % 2) as u8));
+            }
+
+            // The remaining queue is deliberately shorter than a full
+            // transfer. No further submission is possible while callbacks
+            // remain outstanding; an empty active ring is required before
+            // underrun recovery may begin.
+            let mut candidate = scheduler;
+            let mut next_frames = 0usize;
+            for _ in 0..8 {
+                next_frames += candidate.next_frames(rate_hz, 125).unwrap();
+            }
+            assert!(queue.take_frames(next_frames, false).is_none());
+            assert!(!should_begin_pcm_underrun_recovery(
+                active_transfers, completed_transfers, false, false,
+            ));
+
+            while !pending_callbacks.is_empty() {
+                callback_tick += 1;
+                // Scan all callbacks rather than assuming FIFO completion order:
+                // libusb callbacks may arrive out of submission order.
+                while let Some(index) = pending_callbacks.iter()
+                    .position(|(deadline, _)| *deadline <= callback_tick)
+                {
+                    pending_callbacks.swap_remove(index);
+                    assert!(active_transfers > 0);
+                    active_transfers -= 1;
+                    completed_transfers += 1;
+                }
+            }
+
+            assert_eq!(active_transfers, 0);
+            assert!(should_begin_pcm_underrun_recovery(
+                active_transfers, completed_transfers, false, false,
+            ));
+            assert!(recovery.begin_rebuffering());
+            assert!(recovery.is_rebuffering());
+            assert!(!recovery.try_resume(queue.occupancy().0, WATERMARK));
+            assert!(queue.occupancy().0 < FRAMES_PER_TRANSFER_AT_48K * 2);
+        }
+
+        assert_eq!(active_transfers, 0);
+        assert!(pending_callbacks.is_empty());
+        assert_eq!(completed_transfers, (CYCLES * 2) as u64);
+        assert!(total_submitted_frames > CYCLES * 80);
+        assert!(queue.occupancy().0 < WATERMARK);
+    }
 
     #[test]
     fn transfer_status_error_classification_is_independent_of_packet_metrics() {

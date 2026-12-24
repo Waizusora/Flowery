@@ -47,3 +47,6 @@ Thumbs.db
 *.swp
 *.swo
 *.patch
+
+# Android shared libusb build intermediates (script output)
+native/prebuilt/

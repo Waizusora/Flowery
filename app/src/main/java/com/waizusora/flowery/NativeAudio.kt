@@ -1,13 +1,23 @@
 package com.waizusora.flowery
 object NativeAudio {
-    init { System.loadLibrary("flowery_audio") }
+    init {
+        // libusb is packaged as a separate shared object for LGPL relinking.
+        System.loadLibrary("usb-1.0")
+        System.loadLibrary("flowery_audio")
+    }
     external fun nativeParseUsbAudioDescriptors(descriptors: ByteArray): String
     external fun nativePlanUsbAudioPlayback(descriptors: ByteArray, sampleRate: Int, channels: Int, bitResolution: Int, dataFormat: Int): String
     external fun nativePlanUsbOutputCompatibility(descriptors: ByteArray, sampleRate: Int, channels: Int, validBits: Int, sourceDataFormat: Int): String
+    external fun nativePlanUsbOutputCompatibilityAtRate(descriptors: ByteArray, sampleRate: Int, channels: Int, validBits: Int, sourceDataFormat: Int, forcedOutputRate: Int): String
+    external fun nativeValidateUac2NativeDsdMetadata(metadataJson: String, descriptorSnapshot: ByteArray, actualVendorId: Int, actualProductId: Int): String
+    external fun nativePlanUsbNativeDsd(descriptors: ByteArray, vendorId: Int, productId: Int, dsdRate: Int, channels: Int): String
+    external fun nativePlanUsbDop(descriptors: ByteArray, vendorId: Int, productId: Int, dsdRate: Int, channels: Int, dopAuthorized: Boolean): String
+    external fun nativeGetDsdSourceInfo(decoder: Long): LongArray?
+    external fun nativeGetDsdPcmOutputRate(decoder: Long, maxOutputRate: Int, outputBits: Int): Int
     external fun nativeOpenUsbAudioSession(fileDescriptor: Int, interfaceNumber: Int, alternateSetting: Int): Long
     external fun nativeCloseUsbAudioSession(handle: Long): Int
     external fun nativeGetUsbBusSpeed(handle: Long): Int
-    external fun nativeStartUsbIsochronousPlayback(session: Long, decoder: Long, endpoint: Int, rawMaxPacketSize: Int, interval: Int, sampleRate: Int, channels: Int, validBits: Int, subslotBytes: Int, dataFormat: Int, feedbackEndpointAddress: Int, feedbackMaxPacketSize: Int, feedbackInterval: Int, feedbackIntervalMode: Int, initialPositionMs: Long): Int
+    external fun nativeStartUsbIsochronousPlayback(session: Long, decoder: Long, endpoint: Int, rawMaxPacketSize: Int, interval: Int, sampleRate: Int, channels: Int, validBits: Int, subslotBytes: Int, dataFormat: Int, feedbackEndpointAddress: Int, feedbackMaxPacketSize: Int, feedbackInterval: Int, feedbackIntervalMode: Int, initialPositionMs: Long, uac2MetadataJson: String?, descriptorSnapshot: ByteArray?, vendorId: Int, productId: Int): Int
     external fun nativeSeekUsbPlayback(session: Long, decoder: Long, positionMs: Long): Long
     external fun nativePauseUsbPlayback(session: Long): Int
     external fun nativeResumeUsbPlayback(session: Long): Int
@@ -41,6 +51,7 @@ object NativeAudio {
     external fun nativeRingCapacityFrames(sampleRate: Int): Int
     external fun nativePlaybackLowWatermarkFrames(sampleRate: Int, capacityFrames: Int): Int
     external fun nativeCreateStreamDecoder(fileDescriptor: Int, extension: String): Long
+    external fun nativeDecodeStreamForBenchmark(fileDescriptor: Int, extension: String): LongArray
     external fun nativeSetReplayGainSettings(mode: Int, trackPreampDb: Float, albumPreampDb: Float, preventClipping: Boolean): Int
     external fun nativePreparePlaybackSession(decoder: Long): LongArray
     external fun nativePlaybackSessionCommand(session: Long, command: Int): Long
@@ -65,6 +76,7 @@ object NativeAudio {
     external fun nativeGetOutputDiagnostics(): LongArray
     external fun nativeGetLastOutputOpenDiagnostics(): LongArray
     external fun nativeReadTagsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String): String
+    external fun nativeReadEmbeddedLyricsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String): String
     external fun nativeWriteTagsFromFd(fileDescriptor: Int, extension: String, tempDirectory: String, title: String, artist: String, album: String, albumArtist: String, genre: String, year: String, track: String, disc: String, comment: String, composer: String, lyrics: String, artwork: ByteArray): String
     external fun nativeSetOutputVolume(volume: Float)
     external fun nativeStopOutput()

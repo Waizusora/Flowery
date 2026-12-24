@@ -13,7 +13,8 @@
 | `native/src/streaming.rs` | Incremental Symphonia decode and source-rate PCM frame production |
 | `native/src/pcm_format.rs` | Generic signed-integer PCM format and quantization contract |
 | `native/src/pcm_transport.rs` | Shared bounded SPSC PCM byte-ring construction for independent backend producer/consumer endpoints |
-| `native/src/usb_audio.rs` | Vendor-independent UAC1/UAC2 configuration descriptor parsing and playback alternate discovery |\n| `native/src/output_compatibility.rs` | Descriptor-driven USB DAC output tuple selection and explicit conversion/bit-perfect assessment |
+| `native/src/usb_audio.rs` | Vendor-independent UAC1/UAC2/UAC3 configuration descriptor parsing and playback alternate discovery |
+| `native/src/output_compatibility.rs` | Descriptor-driven USB DAC output tuple selection and explicit conversion/bit-perfect assessment |
 | `native/src/usb_isochronous.rs` | Full/high-speed isochronous PCM packet scheduling and transfer lifecycle validation helpers |
 | `native/src/usb_feedback.rs` | Explicit feedback packet decoding, clock tracking, outlier rejection, and frame scheduling |
 | `native/src/usb_stream.rs` | Asynchronous libusb isochronous OUT worker, transfer ring, pause/seek/stop, cancellation, and teardown |
@@ -29,9 +30,9 @@ Android-managed output:
 
 Direct USB output:
 
-`SAF descriptor → Symphonia → typed source PCM chunks → bounded rtrb SPSC PCM ring → USB Type I subslot packing → isochronous OUT transfer ring → USB DAC`
+`SAF descriptor → Symphonia → typed source PCM chunks → bounded rtrb SPSC PCM ring → adaptive PCM output pipeline → USB Type I subslot packing → isochronous OUT transfer ring → USB DAC`
 
-Flowery validates source rate, channel count, source precision, and data format against the selected USB alternate. It does not intentionally resample the direct USB stream. The direct path is not advertised as bit-perfect without end-to-end validation of decoder behavior, source representation, USB transport, and DAC output.
+Flowery first validates the decoded source rate, channel count, precision, and data format against descriptor-derived DAC capabilities. When the selected USB output tuple differs from the source tuple, the live USB PCM producer converts the samples before USB subslot packing: sample-rate changes use the stateful 64-tap windowed-sinc resampler, and integer bit-depth reduction uses TPDF dithering. Exact matching integer tuples retain the typed passthrough path. The direct path is not advertised as bit-perfect when conversion occurs, and exact-match output still requires end-to-end validation of decoder behavior, USB transport, clocking, and DAC output.
 
 ## PCM transport ownership
 
@@ -63,11 +64,11 @@ UAC1 endpoint sampling frequency is configured through the endpoint control requ
 
 ## Direct USB transfer worker
 
-The Android native transport owns a bounded ring of four to 32 libusb isochronous OUT transfers, each containing eight service packets. The selected depth is calculated from the sample rate and service interval using a 4 ms target for constant-frame packets and an 8 ms target for fractional-frame packets, then constrained to half of the PCM queue capacity. If the minimum four-transfer ring cannot fit that budget, startup fails closed rather than exceeding the queue bound. The worker also owns an explicit feedback IN transfer when the selected alternate advertises one. Full-speed and high-speed service intervals and payload capacities are calculated from bus speed, `bInterval`, and the complete `wMaxPacketSize` transaction encoding. SuperSpeed is rejected until companion-descriptor scheduling is implemented.
+The Android native transport owns a bounded ring of four to 32 libusb isochronous OUT transfers, each containing eight service packets. The selected depth is calculated from the sample rate and service interval using a 4 ms target for constant-frame packets and an 8 ms target for fractional-frame packets, then constrained to half of the PCM queue capacity. If the minimum four-transfer ring cannot fit that budget, startup fails closed rather than exceeding the queue bound. The worker also owns an explicit feedback IN transfer when the selected alternate advertises one. Full-speed and high-speed service intervals and payload capacities are calculated from bus speed, `bInterval`, and the complete `wMaxPacketSize` transaction encoding. SuperSpeed isochronous scheduling uses validated SuperSpeed Endpoint Companion descriptors and the SuperSpeed service-interval budget. SuperSpeedPlus companion extensions remain unsupported, and physical SuperSpeed controller/DAC behavior is still hardware-unverified.
 
 Transfer callbacks only publish an atomic completion flag. The worker performs packet-status and actual-length validation, updates played-frame accounting, refills PCM buffers, resubmits transfers, and processes feedback clock estimates. Full-speed 10.14 and high-speed 16.16 explicit feedback formats are decoded; estimates are range-checked, smoothed, guarded against abrupt outliers, and used for packet frame scheduling. Implicit feedback is not implemented. Devices that require implicit feedback must not be assumed to work.
 
-The PCM producer validates decoder metadata at the final encoding boundary and packs the decoder's typed samples into signed little-endian USB Type I subslots with left-aligned valid bits. The USB worker does not apply application volume, EQ, normalization, mixing, or sample-rate conversion. This does not by itself prove bit-perfect output: source decoding and quantization behavior, DAC clocking, and physical transport still require device-level validation.
+The PCM producer owns a persistent output pipeline before the USB encoding boundary. Exact matching tuples preserve typed integer samples; mismatched tuples are converted through normalized high-precision samples, with stateful sample-rate conversion where required and TPDF dither for integer precision reduction. The final encoder packs the negotiated output into signed little-endian USB Type I subslots with left-aligned valid bits. The USB transfer worker itself does not apply application volume, EQ, normalization, or mixing. Conversion means the resulting stream is not bit-perfect relative to the decoded source PCM. Exact-match passthrough still does not prove bit-perfect output: source decoding, DAC clocking, and physical transport require device-level validation.
 
 ## USB lifecycle and failure containment
 

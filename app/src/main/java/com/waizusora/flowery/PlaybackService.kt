@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
@@ -25,12 +26,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.media.session.MediaButtonReceiver
-import android.support.v4.media.MediaMetadataCompat
-import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.view.KeyEvent
 import java.util.concurrent.Executors
 
 class PlaybackService : Service() {
@@ -105,7 +105,7 @@ class PlaybackService : Service() {
     }
 
     private lateinit var player: PlaybackCoordinator
-    private lateinit var session: MediaSessionCompat
+    private lateinit var session: MediaSession
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
@@ -143,7 +143,7 @@ class PlaybackService : Service() {
     private var currentArtwork: Bitmap? = null
     private var currentArtworkBytes: ByteArray? = null
     private var currentArtworkKey = ""
-    @Volatile private var playbackState = PlaybackStateCompat.STATE_STOPPED
+    @Volatile private var playbackState = PlaybackState.STATE_STOPPED
     @Volatile private var playRequestGeneration = 0L
     private var lastPublishedMetadataDuration = -1L
     @Volatile private var sourceMetadataDurationMs = 0L
@@ -176,9 +176,9 @@ class PlaybackService : Service() {
             val selectedRoute = routeResolver.resolve(nextTarget)
             val previousTarget = lastOutputRouteTarget
             lastOutputRouteTarget = nextTarget
-            val wasPlaying = playbackState == PlaybackStateCompat.STATE_PLAYING ||
-                playbackState == PlaybackStateCompat.STATE_CONNECTING
-            val wasPaused = playbackState == PlaybackStateCompat.STATE_PAUSED
+            val wasPlaying = playbackState == PlaybackState.STATE_PLAYING ||
+                playbackState == PlaybackState.STATE_CONNECTING
+            val wasPaused = playbackState == PlaybackState.STATE_PAUSED
             val uriText = queue.getOrNull(queueIndex)
             if (!outputRouteRestartPending && !recoveryNeedsPrepare &&
                 (wasPlaying || wasPaused) && !uriText.isNullOrBlank()) {
@@ -201,7 +201,7 @@ class PlaybackService : Service() {
                         "previousPositionMs=$previousPositionMs restartPositionMs=$restartPositionMs " +
                         "manualResumeRequired=true segmentStartMs=$segmentStartMs segmentEndMs=${segmentEndMs ?: -1L}"
                 )
-                playbackState = PlaybackStateCompat.STATE_PAUSED
+                playbackState = PlaybackState.STATE_PAUSED
                 publishSessionState(restartPositionMs)
                 val outputLabel = selectedRoute.deviceName?.takeIf { it.isNotBlank() }
                     ?: nextTarget.displayName
@@ -277,7 +277,7 @@ class PlaybackService : Service() {
                     lastStandaloneVolumeProbeMs = nowMs
                     runCatching { player.refreshStandaloneUsbVolumeDetection() }
                 }
-                if (playbackState == PlaybackStateCompat.STATE_PLAYING &&
+                if (playbackState == PlaybackState.STATE_PLAYING &&
                     nowMs - lastAudioDiagnosticMs >= 5_000L) {
                     lastAudioDiagnosticMs = nowMs
                     Log.i("FloweryDiagnostics", "AUDIO_PIPELINE ${player.audioPipelineDiagnostics()}")
@@ -316,7 +316,7 @@ class PlaybackService : Service() {
                     .putExtra(EXTRA_USB_VOLUME_MIN_DB, player.usbVolumeMinimumDb())
                     .putExtra(EXTRA_USB_VOLUME_MAX_DB, player.usbVolumeMaximumDb())
                     .putExtra(EXTRA_USB_VOLUME_RESOLUTION_DB, player.usbVolumeResolutionDb())
-                    .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackStateCompat.STATE_PLAYING)
+                    .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackState.STATE_PLAYING)
                     .putExtra(EXTRA_CURRENT_URI, queue.getOrNull(queueIndex).orEmpty())
                     .putExtra(EXTRA_CURRENT_CUE_START, queueCueStarts.getOrNull(queueIndex) ?: 0L)
                     .putExtra(EXTRA_CURRENT_CUE_PLAYLIST, queueCuePlaylists.getOrNull(queueIndex).orEmpty())
@@ -359,25 +359,8 @@ class PlaybackService : Service() {
             }
         }
         createNotificationChannel()
-        session = MediaSessionCompat(this, "FloweryPlayback").apply {
-            // Advertise transport-control support to Android's media-button routing,
-            // including Bluetooth AVRCP devices.
-            setFlags(
-                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
-                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
-            )
-            setMediaButtonReceiver(
-                PendingIntent.getBroadcast(
-                    this@PlaybackService,
-                    0,
-                    Intent(Intent.ACTION_MEDIA_BUTTON).setClass(
-                        this@PlaybackService,
-                        MediaButtonReceiver::class.java
-                    ),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
-            setCallback(object : MediaSessionCompat.Callback() {
+        session = MediaSession(this, "FloweryPlayback").apply {
+            setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = resumePlayback()
                 override fun onPause() = pausePlayback()
                 override fun onStop() = stopPlayback()
@@ -393,6 +376,7 @@ class PlaybackService : Service() {
             })
             isActive = true
         }
+        configureMediaButtonReceiver()
         restorePlaybackSnapshot()
         publishSessionState()
         mainHandler.post(progressUpdates)
@@ -406,6 +390,28 @@ class PlaybackService : Service() {
         audioManager.registerAudioDeviceCallback(outputDeviceCallback, mainHandler)
     }
 
+    private fun configureMediaButtonReceiver() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            session.setMediaButtonBroadcastReceiver(
+                ComponentName(this, PlaybackMediaButtonReceiver::class.java)
+            )
+        } else {
+            setLegacyMediaButtonReceiver()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setLegacyMediaButtonReceiver() {
+        session.setMediaButtonReceiver(
+            PendingIntent.getBroadcast(
+                this,
+                0,
+                Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlaybackMediaButtonReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null && recoverySessionAvailable) {
             // START_STICKY process recreation is always a paused recovery, never auto-play.
@@ -415,10 +421,21 @@ class PlaybackService : Service() {
             return START_STICKY
         }
         if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
-            // MediaButtonReceiver forwards legacy/system media-button intents into
-            // the active MediaSession; callbacks above own all transport behavior.
-            MediaButtonReceiver.handleIntent(session, intent)
-            return if (recoverySessionAvailable && queue.isNotEmpty()) START_STICKY else START_NOT_STICKY
+            // A media-button broadcast may recreate this service after process death.
+            // Enter foreground before dispatching the event to avoid the FGS timeout.
+            startForeground(NOTIFICATION_ID, buildNotification())
+            val keyEvent = androidx.core.content.IntentCompat.getParcelableExtra(
+                intent,
+                Intent.EXTRA_KEY_EVENT,
+                KeyEvent::class.java
+            )
+            if (keyEvent != null && ::session.isInitialized) {
+                session.controller.dispatchMediaButtonEvent(keyEvent)
+            }
+            if (recoverySessionAvailable && queue.isNotEmpty()) return START_STICKY
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_RESTORE -> {
@@ -428,8 +445,8 @@ class PlaybackService : Service() {
                         "RECOVERY_ACTIVITY_REQUEST_HANDLED queueSize=${queue.size} index=$queueIndex " +
                             "positionMs=$recoveryPositionMs requiresPrepare=$recoveryNeedsPrepare"
                     )
-                    if (playbackState != PlaybackStateCompat.STATE_PLAYING &&
-                        playbackState != PlaybackStateCompat.STATE_CONNECTING) {
+                    if (playbackState != PlaybackState.STATE_PLAYING &&
+                        playbackState != PlaybackState.STATE_CONNECTING) {
                         startForeground(NOTIFICATION_ID, buildNotification())
                         publishState("Playback session restored · press Play to continue")
                     }
@@ -542,11 +559,28 @@ class PlaybackService : Service() {
             }
 
             ACTION_UPDATE_METADATA -> {
+                val requestedIdentity = PlaybackMetadataIdentity(
+                    uri = intent.getStringExtra(EXTRA_CURRENT_URI).orEmpty(),
+                    cueStartMs = intent.getLongExtra(EXTRA_CURRENT_CUE_START, 0L),
+                    cuePlaylist = intent.getStringExtra(EXTRA_CURRENT_CUE_PLAYLIST).orEmpty().ifBlank { null },
+                    playlistName = intent.getStringExtra(EXTRA_CURRENT_PLAYLIST_NAME).orEmpty().ifBlank { null },
+                    playlistOrder = intent.getIntExtra(EXTRA_CURRENT_PLAYLIST_ORDER, -1).takeIf { it >= 0 },
+                )
+                val activeIdentity = PlaybackMetadataIdentity(
+                    uri = queue.getOrNull(queueIndex).orEmpty(),
+                    cueStartMs = queueCueStarts.getOrNull(queueIndex) ?: 0L,
+                    cuePlaylist = queueCuePlaylists.getOrNull(queueIndex)?.ifBlank { null },
+                    playlistName = queuePlaylistNames.getOrNull(queueIndex)?.ifBlank { null },
+                    playlistOrder = queuePlaylistOrders.getOrNull(queueIndex)?.takeIf { it >= 0 },
+                )
+                if (!requestedIdentity.matches(activeIdentity)) {
+                    Log.i("FloweryDiagnostics", "TRACK_METADATA_UPDATE_REJECTED requested=$requestedIdentity active=$activeIdentity")
+                    return START_NOT_STICKY
+                }
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: currentArtist
-                publishTrackMetadata(
-                    player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
-                )
+                val requestedDuration = intent.getLongExtra(EXTRA_DURATION, 0L)
+                publishTrackMetadata(requestedDuration.takeIf { it > 0L } ?: sourceMetadataDurationMs)
                 publishState("Metadata updated")
             }
         }
@@ -618,14 +652,14 @@ class PlaybackService : Service() {
             CallInterruptionPolicy.Transition.CALL_STARTED -> {
                 Log.w("FloweryDiagnostics", "CALL_INTERRUPTION_STARTED state=$playbackState")
                 persistPlaybackSnapshot()
-                if (playbackState == PlaybackStateCompat.STATE_PLAYING ||
-                    playbackState == PlaybackStateCompat.STATE_CONNECTING) {
+                if (playbackState == PlaybackState.STATE_PLAYING ||
+                    playbackState == PlaybackState.STATE_CONNECTING) {
                     // Serialize pause behind any in-flight engine start on the I/O executor.
                     io.execute {
                         val paused = runCatching { player.pause() }.getOrDefault(false)
                         mainHandler.post {
                             if (callInterruptionPolicy.isInterrupted) {
-                                playbackState = PlaybackStateCompat.STATE_PAUSED
+                                playbackState = PlaybackState.STATE_PAUSED
                                 publishSessionState()
                                 publishState(if (paused)
                                     "Paused · phone or app call · press Play after call"
@@ -709,7 +743,7 @@ class PlaybackService : Service() {
         recoveryNeedsPrepare = false
         enginePositionAvailable = false
         recoveryPositionMs = initialPositionMs.coerceAtLeast(0L)
-        playbackState = PlaybackStateCompat.STATE_CONNECTING
+        playbackState = PlaybackState.STATE_CONNECTING
         persistPlaybackSnapshot()
         val virtualEntry = !queueCuePlaylists.getOrNull(selectedIndex).isNullOrBlank() ||
             !queuePlaylistNames.getOrNull(selectedIndex).isNullOrBlank()
@@ -758,7 +792,7 @@ class PlaybackService : Service() {
                 player.play(uri, segmentStartMs, segmentEndMs, initialPositionMs = initialPositionMs, preparedResources = preparedCurrent, retainOutputForNextTrack = hasNextQueueItem)
                 if (requestGeneration != playRequestGeneration) return@execute
                 Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_return index=$selectedIndex; waiting_for_engine_started_callback=true")
-                playbackState = PlaybackStateCompat.STATE_CONNECTING
+                playbackState = PlaybackState.STATE_CONNECTING
                 publishSessionState()
             } catch (error: Throwable) {
                 runCatching { preparedCurrent?.close() }
@@ -826,16 +860,16 @@ class PlaybackService : Service() {
             currentArtworkKey == lastPublishedArtworkKey
         ) return
 
-        session.setMetadata(MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, currentTitle)
-            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, currentArtist)
-            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs.coerceAtLeast(0L))
+        session.setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, currentArtist)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs.coerceAtLeast(0L))
             .apply {
                 currentArtwork?.let { bitmap ->
-                    putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
-                    putBitmap(MediaMetadataCompat.METADATA_KEY_ART, bitmap)
+                    putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bitmap)
+                    putBitmap(MediaMetadata.METADATA_KEY_ART, bitmap)
                 }
             }
             .build())
@@ -905,7 +939,7 @@ class PlaybackService : Service() {
             publishState("Pause request was rejected")
             return
         }
-        playbackState = PlaybackStateCompat.STATE_PAUSED
+        playbackState = PlaybackState.STATE_PAUSED
         publishSessionState()
         publishState("Paused")
         persistPlaybackSnapshot()
@@ -921,10 +955,10 @@ class PlaybackService : Service() {
             val position = recoveryPositionMs
             Log.i("FloweryDiagnostics", "RECOVERY_MANUAL_PLAY index=$queueIndex positionMs=$position callInterrupted=${callInterruptionPolicy.isInterrupted}")
             playCurrent(initialPositionMs = position)
-        } else if (playbackState == PlaybackStateCompat.STATE_STOPPED) playCurrent()
+        } else if (playbackState == PlaybackState.STATE_STOPPED) playCurrent()
         else {
             if (requestFocus() && player.resume()) {
-                playbackState = PlaybackStateCompat.STATE_PLAYING
+                playbackState = PlaybackState.STATE_PLAYING
                 recoveryNeedsPrepare = false
                 publishSessionState()
                 persistPlaybackSnapshot()
@@ -944,7 +978,7 @@ class PlaybackService : Service() {
         else abandonLegacyAudioFocus()
         focusRequest = null
         focusListener = null
-        playbackState = PlaybackStateCompat.STATE_STOPPED
+        playbackState = PlaybackState.STATE_STOPPED
         enginePositionAvailable = false
         recoverySessionAvailable = false
         recoveryNeedsPrepare = false
@@ -971,7 +1005,7 @@ class PlaybackService : Service() {
         else abandonLegacyAudioFocus()
         focusRequest = null
         focusListener = null
-        playbackState = PlaybackStateCompat.STATE_STOPPED
+        playbackState = PlaybackState.STATE_STOPPED
         enginePositionAvailable = false
         recoverySessionAvailable = false
         recoveryNeedsPrepare = false
@@ -985,8 +1019,8 @@ class PlaybackService : Service() {
     }
 
     private fun seekBy(deltaMs: Long) {
-        if (playbackState != PlaybackStateCompat.STATE_PLAYING &&
-            playbackState != PlaybackStateCompat.STATE_PAUSED) return
+        if (playbackState != PlaybackState.STATE_PLAYING &&
+            playbackState != PlaybackState.STATE_PAUSED) return
         val duration = player.durationMs().takeIf { it > 0L } ?: sourceMetadataDurationMs
         val current = if (recoveryNeedsPrepare) recoveryPositionMs else player.positionMs()
         val target = (current + deltaMs).coerceAtLeast(0L).let {
@@ -1058,8 +1092,8 @@ class PlaybackService : Service() {
         recoveryNeedsPrepare = plan.requiresPrepareOnPlay
         callInterruptionPolicy.restoreInterrupted(restored.callInterrupted)
         // A process restart never resumes audio automatically, even if it was playing before death.
-        playbackState = if (plan.sessionAvailable && !plan.autoPlay) PlaybackStateCompat.STATE_PAUSED
-            else PlaybackStateCompat.STATE_STOPPED
+        playbackState = if (plan.sessionAvailable && !plan.autoPlay) PlaybackState.STATE_PAUSED
+            else PlaybackState.STATE_STOPPED
         Log.i("FloweryDiagnostics", "RECOVERY_SNAPSHOT_RESTORED queueSize=${queue.size} index=$queueIndex positionMs=$recoveryPositionMs wasPlaying=${restored.wasPlaying} callInterrupted=${restored.callInterrupted} autoPlay=${plan.autoPlay}")
         publishTrackMetadata(0L)
     }
@@ -1067,7 +1101,7 @@ class PlaybackService : Service() {
     private fun persistPlaybackSnapshot() {
         if (!recoverySessionAvailable || queue.isEmpty()) return
         if (enginePositionAvailable && !recoveryNeedsPrepare && !outputRouteRestartPending &&
-            (playbackState == PlaybackStateCompat.STATE_PLAYING || playbackState == PlaybackStateCompat.STATE_PAUSED)) {
+            (playbackState == PlaybackState.STATE_PLAYING || playbackState == PlaybackState.STATE_PAUSED)) {
             val observedPosition = runCatching { player.positionMs() }.getOrDefault(recoveryPositionMs)
             if (observedPosition >= 0L) recoveryPositionMs = observedPosition
         }
@@ -1084,7 +1118,7 @@ class PlaybackService : Service() {
             repeatMode = repeatMode,
             shuffleEnabled = shuffle,
             positionMs = recoveryPositionMs,
-            wasPlaying = playbackState == PlaybackStateCompat.STATE_PLAYING || playbackState == PlaybackStateCompat.STATE_CONNECTING,
+            wasPlaying = playbackState == PlaybackState.STATE_PLAYING || playbackState == PlaybackState.STATE_CONNECTING,
             callInterrupted = callInterruptionPolicy.isInterrupted,
             currentTitle = currentTitle,
             currentArtist = currentArtist,
@@ -1094,7 +1128,7 @@ class PlaybackService : Service() {
 
     private fun syncPlaybackWakeLock() {
         val lock = playbackWakeLock ?: return
-        val shouldHold = playbackState == PlaybackStateCompat.STATE_PLAYING
+        val shouldHold = playbackState == PlaybackState.STATE_PLAYING
         runCatching {
             if (shouldHold && !lock.isHeld) {
                 lock.acquire()
@@ -1112,10 +1146,10 @@ class PlaybackService : Service() {
             "Paused · phone or app call · press Play after call"
         } else message
         playbackState = when {
-            effectiveMessage.startsWith("Playing") -> PlaybackStateCompat.STATE_PLAYING
-            effectiveMessage.startsWith("Paused") -> PlaybackStateCompat.STATE_PAUSED
+            effectiveMessage.startsWith("Playing") -> PlaybackState.STATE_PLAYING
+            effectiveMessage.startsWith("Paused") -> PlaybackState.STATE_PAUSED
             effectiveMessage == "Stopped" || effectiveMessage.startsWith("Playback finished") ||
-                effectiveMessage.startsWith("Playback error:") -> PlaybackStateCompat.STATE_STOPPED
+                effectiveMessage.startsWith("Playback error:") -> PlaybackState.STATE_STOPPED
             else -> playbackState
         }
         syncPlaybackWakeLock()
@@ -1149,7 +1183,7 @@ class PlaybackService : Service() {
                     putExtra(EXTRA_CURRENT_ARTWORK, currentArtworkBytes)
                 }
             }
-            .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackStateCompat.STATE_PLAYING)
+            .putExtra(EXTRA_IS_PLAYING, playbackState == PlaybackState.STATE_PLAYING)
             .putExtra(EXTRA_SHUFFLE_ENABLED, shuffle)
             .putExtra(EXTRA_REPEAT_MODE, repeatMode)
         sendBroadcast(intent)
@@ -1162,13 +1196,13 @@ class PlaybackService : Service() {
     private fun publishSessionState(positionMs: Long = player.positionMs()) {
         syncPlaybackWakeLock()
         if (!::session.isInitialized) return
-        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
-            PlaybackStateCompat.ACTION_PLAY_PAUSE or
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
-        session.setPlaybackState(PlaybackStateCompat.Builder()
+        val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO
+        session.setPlaybackState(PlaybackState.Builder()
             .setActions(actions)
             .setState(playbackState, positionMs.coerceAtLeast(0L),
-                if (playbackState == PlaybackStateCompat.STATE_PLAYING) 1f else 0f,
+                if (playbackState == PlaybackState.STATE_PLAYING) 1f else 0f,
                 SystemClock.elapsedRealtime())
             .build())
     }
@@ -1178,25 +1212,37 @@ class PlaybackService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val playing = playbackState == PlaybackState.STATE_PLAYING
+        return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setLargeIcon(currentArtwork)
             .setContentIntent(openIntent)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(playbackState == PlaybackStateCompat.STATE_PLAYING)
-            .setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+            .setOngoing(playing)
+            .setStyle(Notification.MediaStyle()
                 .setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(0, 1, 2))
-            .addAction(android.R.drawable.ic_media_previous, "Previous", servicePending(ACTION_PREVIOUS, 1))
-            .addAction(
-                if (playbackState == PlaybackStateCompat.STATE_PLAYING) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (playbackState == PlaybackStateCompat.STATE_PLAYING) "Pause" else "Play",
-                servicePending(if (playbackState == PlaybackStateCompat.STATE_PLAYING) ACTION_PAUSE else ACTION_RESUME, 2)
-            )
-            .addAction(android.R.drawable.ic_media_next, "Next", servicePending(ACTION_NEXT, 3))
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                "Previous",
+                servicePending(ACTION_PREVIOUS, 1)
+            ).build())
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(
+                    this,
+                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                ),
+                if (playing) "Pause" else "Play",
+                servicePending(if (playing) ACTION_PAUSE else ACTION_RESUME, 2)
+            ).build())
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                "Next",
+                servicePending(ACTION_NEXT, 3)
+            ).build())
             .build()
     }
 
@@ -1222,7 +1268,25 @@ class PlaybackService : Service() {
         Log.w("FloweryDiagnostics", "SERVICE_DESTROY index=$queueIndex queueSize=${queue.size} playbackState=$playbackState")
         persistPlaybackSnapshot()
         playbackPrefetch.close()
-        player.close { queueState.close() }
+        // PlaybackCoordinator closes asynchronously and invokes this callback only
+        // after the engine worker has joined and native USB teardown has drained
+        // (or safely retained) every callback-visible transfer resource.
+        val wakeLockToReleaseAfterTeardown = playbackWakeLock
+        playbackWakeLock = null
+        player.close {
+            try {
+                queueState.close()
+            } finally {
+                wakeLockToReleaseAfterTeardown?.let { lock ->
+                    runCatching {
+                        if (lock.isHeld) lock.release()
+                        Log.d("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK released after engine teardown")
+                    }.onFailure {
+                        Log.w("FloweryDiagnostics", "PLAYBACK_WAKE_LOCK release after teardown failed", it)
+                    }
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let(audioManager::abandonAudioFocusRequest)
         else abandonLegacyAudioFocus()
         hasAudioFocus = false
@@ -1236,8 +1300,7 @@ class PlaybackService : Service() {
         session.release()
         io.shutdownNow()
         playbackDispatch.shutdownNow()
-        playbackWakeLock?.let { lock -> if (lock.isHeld) runCatching { lock.release() } }
-        playbackWakeLock = null
+        // The wake lock is released by the close callback after worker/native teardown.
         super.onDestroy()
     }
 

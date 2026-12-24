@@ -22,6 +22,7 @@ fn ring_capacity_frames(sample_rate: i32) -> i32 {
     capacity.min(i32::MAX as u64) as i32
 }
 
+#[cfg(test)]
 fn frames_at_milliseconds(milliseconds: i64, sample_rate: i32) -> i64 {
     if milliseconds <= 0 || sample_rate <= 0 {
         return 0;

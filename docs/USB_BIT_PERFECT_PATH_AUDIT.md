@@ -9,28 +9,34 @@ analog output.
 
 1. `StreamDecoder` records the source sample rate, channel count, precision,
    and Symphonia sample representation when opening the track.
-2. Decoded audio remains in the typed `UsbPcmSamples` variants. Integer
-   `U8`, `S16`, `S24`, and `S32` samples are not normalized through
-   floating-point PCM.
-3. `validate_usb_stream_plan` requires the selected USB plan's sample rate,
-   channel count, data-format code, and valid bit resolution to match the
-   decoder metadata.
-4. `read_usb_pcm_chunk` repeats the source precision and data-format checks at
-   the final encoding boundary, then packs the typed samples into the selected
-   USB subslot layout.
-5. `fill_and_submit` copies those encoded bytes into isochronous packet
-   buffers and submits them through libusb. It does not apply software volume,
-   normalization, EQ, mixing, or resampling.
+2. Decoded audio enters the producer as typed `UsbPcmSamples`. Exact matching
+   integer output tuples can retain this typed representation without
+   normalization.
+3. The descriptor-driven compatibility planner selects the output PCM tuple.
+   The producer's `UsbPcmOutputPipeline` accepts the source tuple and selected
+   output tuple; the output sample rate is therefore allowed to differ from
+   the decoder's source rate.
+4. When conversion is required, the producer converts normalized high-precision
+   samples, applies the stateful resampler for rate changes and TPDF dither for
+   integer precision reduction, then encodes the selected USB subslot format.
+   Exact matching tuples bypass these conversions.
+5. `fill_and_submit` copies the already encoded output bytes into isochronous
+   packet buffers and submits them through libusb. This transfer worker does not
+   apply software volume, normalization, EQ, mixing, or sample conversion. The
+   adaptive PCM processing occurs upstream in the producer.
 
 ## Format behavior
 
-- Integer PCM 16/24/32-bit remains on integer sample variants through packing.
+- Exact matching integer PCM 16/24/32-bit remains on integer sample variants
+  through packing. A tuple mismatch routes through the adaptive conversion
+  pipeline and must not be described as typed integer passthrough.
 - Symphonia FLAC/ALAC output represented as left-aligned `i32` is packed to
   the source valid-bit width, including 24-bit data in either 3-byte or
   4-byte subslots.
-- The decoder's source sample rate is used for the USB PCM format and must
-  equal the selected endpoint plan's rate. The packet scheduler changes packet
-  frame counts to follow the USB service interval and clock; it does not
+- The selected USB endpoint rate is the output-pipeline target, not necessarily
+  the decoder's source rate. When they differ, the producer resamples before
+  packing; the packet scheduler then changes packet frame counts to follow the
+  negotiated USB service interval and clock. Packet scheduling itself does not
   resample audio.
 - `f64` used by USB feedback handling is clock-rate arithmetic only, not an
   audio sample representation.
@@ -91,6 +97,26 @@ packing.
 - These control-transfer checks are covered by Kotlin fake-control tests;
   actual DAC behavior and host-controller timing still require hardware tests.
 
+## UAC2 Native DSD profile boundary
+
+UAC2 RAW_DATA is not a complete Native DSD transport contract. Flowery requires
+an exact device-specific VID/PID/interface/alternate profile for channels,
+subslot width, valid bits, word packing, bit order, and DSD-to-transport clock
+divisor. The profile must match the descriptor-validated schema-v2 metadata and
+the clock topology used by Android negotiation.
+
+Before transfer, the Android session rechecks the connected identity and raw
+descriptor snapshot. The native JNI boundary repeats schema/descriptor/profile
+validation, compares endpoint, packet size, interval, feedback association,
+transport rate, and sample geometry, and libusb checks the opened device's
+VID/PID. The UAC2 serializer then applies only the profile-declared packing and
+bit order; it does not infer either from RAW_DATA.
+
+The production profile registry is currently empty. The software integration
+and synthetic tests therefore do not authorize a physical DAC for UAC2 Native
+DSD. Existing physical USB Direct UAC2 playback results cover the previously
+tested playback path, not UAC2 Native DSD packing.
+
 ## Isochronous service interval
 
 - The runtime and pure packet scheduler share one USB 2.0 `bInterval`
@@ -111,10 +137,15 @@ packing.
   in the defined 1..9 range, and zero `bSynchAddress`. UAC1 usage-type bits
   are reserved and must be zero.
 - UAC2 asynchronous OUT uses 7-byte standard endpoint descriptors and has no
-  `bSynchAddress` field. Its explicit feedback IN endpoint is associated using
-  USB endpoint-number matching (same endpoint number, opposite direction) in
-  the same alternate setting. The feedback endpoint must advertise
-  isochronous transfer, no synchronization, and Feedback usage type `01`.
+  `bSynchAddress` field. The parser prefers the opposite-direction feedback IN
+  endpoint with the same endpoint number in the same alternate setting. For
+  compatibility with devices that expose one feedback IN endpoint at a
+  different endpoint number, the current implementation also accepts that
+  sole opposite-direction candidate. This is a bounded compatibility rule,
+  not an explicit descriptor address association; alternates with multiple
+  candidates remain rejected as ambiguous. The feedback endpoint must
+  advertise isochronous transfer, no synchronization, and Feedback usage type
+  `01`.
 - An asynchronous OUT endpoint with no protocol-valid explicit feedback
   association or invalid feedback parameters is rejected. UAC1 and UAC2
   association rules are not interchangeable. Implicit feedback is not
@@ -241,9 +272,15 @@ packing.
 
 ## Scope and remaining verification
 
-The code audit finds no software gain/DSP stage in the USB transfer path. The
-integer source path does not convert samples to `f32` or `f64`, and no
-resampler is present in this path.
+The code audit finds no software gain, EQ, normalization, or mixing stage in the
+USB Direct path. It does, however, contain an adaptive PCM format-conversion
+stage in the producer before USB packing. Exact matching integer tuples bypass
+that conversion and retain the typed integer path. When the negotiated output
+rate differs from the source rate, the producer uses the stateful 64-tap
+windowed-sinc resampler; when integer precision is reduced, it applies TPDF
+dither. Conversion paths use normalized high-precision samples, so they are not
+bit-perfect relative to the decoded source PCM. The USB transfer worker itself
+only transports the already encoded output buffers.
 
 This is not yet a complete end-to-end bit-perfect certification. Remaining
 work includes:
@@ -308,11 +345,32 @@ cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
 negotiation tests, native stream lifecycle tests, Kotlin control-transfer
 fakes, JNI contract checks, and Android debug / release builds.
 
-This snapshot is software-CI evidence only. Stage 35 is not a hardware
-certification: physical UAC1 and UAC2 DAC testing, USB bus capture and PCM
-payload comparison, negotiated-clock observation, and Android host-controller
-stress testing remain outstanding. Implicit feedback is supported on Full- and High-Speed asynchronous alternates.
-SuperSpeed uses the dedicated SuperSpeed schedule and companion interval budget when present.
+This snapshot is software-CI evidence only. At the time of this Stage 35
+snapshot, physical UAC1 testing, UAC2 Native DSD testing, USB bus capture and
+PCM payload comparison, negotiated-clock observation, and Android
+host-controller stress testing remained outstanding. The previously recorded
+UAC2 PCM playback tests do not certify UAC2 Native DSD. Implicit feedback is
+not implemented in the implementation represented by this snapshot;
+asynchronous OUT alternates without a valid explicit feedback association are
+rejected. SuperSpeed uses the dedicated SuperSpeed schedule and companion
+interval budget when present.
+
+### Subsequent physical validation update — 2026-12-15
+
+Physical USB Direct UAC1 playback has since passed on the DAC identified by
+VID:PID `0x001f:0x0b23` and the captured 295-byte descriptor blob. The tested
+configuration is Full-Speed, stereo PCM, 44.1/48 kHz, with synchronous OUT
+alternates for 16-bit and 24-bit output and no explicit feedback endpoint.
+UAC1 `SET_CUR` plus clock readback succeeded; seven playback starts were
+successful and 87 transfer-summary snapshots reported zero transfer errors,
+packet errors, zero-padded frames, and ring-dry events. Audible output was
+confirmed by the tester.
+
+This closes only the physical UAC1 gate for that DAC descriptor. UAC2 Native
+DSD, cross-device UAC1 compatibility, USB bus capture, PCM payload comparison,
+and host-controller stress testing remain separate validation items. See
+`docs/PHYSICAL_DEVICE_TESTING.md` and the exact descriptor fixture at
+`native/tests/fixtures/uac1_dac_001f_0b23.hex`.
 
 
 ## Stage 36 descriptor parser hardening
@@ -324,3 +382,30 @@ UAC1 AudioStreaming class-specific endpoint descriptors (EP_GENERAL) are
 required to use their canonical seven-byte length; oversized descriptors are
 rejected instead of being partially interpreted. These are host-side software
 regressions and do not replace testing against physical DAC descriptors.
+
+## Stage 37 UAC2 Native DSD clock-topology metadata
+
+The UAC2 Native DSD candidate metadata contract is schema version 2. In
+addition to the ordered clock entity IDs and terminal Clock Source controls,
+it carries every Clock Selector step (entity ID, control bits, input clock
+IDs, and the one-based input pin represented by that candidate path) and every
+Clock Multiplier step (entity ID, control bits, and upstream clock ID).
+The selector pin is a path candidate derived from the descriptor graph; it is
+not asserted to be the device's currently selected pin. Runtime selector
+readback/selection remains a separate control-transfer operation.
+
+Rust deserializes these topology records and compares the complete selector
+and multiplier sequences against the exact parsed descriptor snapshot. The
+Android session requires the metadata path to match the exact path used for
+GET_RANGE/GET_CUR/SET_CUR negotiation. The native start boundary revalidates
+the descriptor snapshot, VID/PID, endpoint/feedback tuple, transport geometry,
+and exact profile before enabling the profile-selected UAC2 serializer.
+Producer setup is synchronized with worker startup; any submitted transfers
+are drained before a failed startup returns to clock rollback. Fatal rollback
+failure blocks automatic PCM fallback.
+
+This completes the software session-to-transfer integration, but not device
+authorization: the production VID/PID profile registry remains empty until a
+physical DAC's packing, bit order, clock divisor, and descriptor behavior have
+been independently validated. See
+[UAC2_NATIVE_DSD_INTEGRATION.md](UAC2_NATIVE_DSD_INTEGRATION.md).

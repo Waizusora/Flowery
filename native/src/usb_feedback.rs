@@ -41,13 +41,20 @@ impl PacketFrameScheduler {
     }
 
     pub fn next_frames(&mut self, rate_hz: f64, interval_us: u32) -> Result<usize, String> {
-        if !rate_hz.is_finite() || !(1_000.0..=MAX_FEEDBACK_RATE_HZ).contains(&rate_hz) {
+        // The nominal +10% boundary can be represented one ULP above the
+        // exact global maximum (for example 768_000 * 1.10). Accept only that
+        // representation error, then clamp before millihertz quantization.
+        let max_rounding_error = MAX_FEEDBACK_RATE_HZ * f64::EPSILON;
+        if !rate_hz.is_finite()
+            || rate_hz < 1_000.0
+            || rate_hz > MAX_FEEDBACK_RATE_HZ + max_rounding_error
+        {
             return Err("Packet scheduler rate is outside the supported USB audio range".into());
         }
         if interval_us == 0 {
             return Err("USB service interval must be non-zero".into());
         }
-        let rate_millihz = (rate_hz * 1_000.0).round() as u64;
+        let rate_millihz = (rate_hz.min(MAX_FEEDBACK_RATE_HZ) * 1_000.0).round() as u64;
         let numerator = rate_millihz
             .checked_mul(u64::from(interval_us))
             .ok_or("USB service interval frame calculation overflow")?;
@@ -57,6 +64,24 @@ impl PacketFrameScheduler {
         self.phase %= 1_000_000_000;
         usize::try_from(frames).map_err(|_| "USB packet frame count exceeds platform limits".into())
     }
+}
+
+/// Conservative frame bound for a nominal stream over an arbitrary USB service duration.
+///
+/// Uses the same +10% feedback limit enforced by validate_feedback_rate_hz, with
+/// integer arithmetic. One additional frame covers fractional scheduler phase and
+/// millihertz quantization, so this is suitable for prebuffer and queue budgeting.
+pub fn conservative_packet_frame_bound(nominal_rate_hz: u32, interval_us: u64) -> Result<u64, String> {
+    if !(1_000..=768_000).contains(&nominal_rate_hz) || interval_us == 0 {
+        return Err("Invalid nominal USB audio rate or service interval for frame bound".into());
+    }
+    let numerator = u64::from(nominal_rate_hz)
+        .checked_mul(11)
+        .and_then(|rate_tenths| rate_tenths.checked_mul(interval_us))
+        .ok_or("USB conservative frame bound overflow")?;
+    numerator.div_ceil(10_000_000)
+        .checked_add(1)
+        .ok_or_else(|| "USB conservative frame bound overflow".into())
 }
 
 /// Worker-owned lifecycle for recovering an expired explicit-feedback clock.
@@ -162,8 +187,8 @@ pub fn validate_feedback_rate_hz(nominal_hz: u32, measured_hz: f64) -> Result<()
     // Feedback is a clock measurement, not a new stream rate. A value
     // outside ±10% is almost certainly a unit/endpoint/speed decoding error.
     // Keep this guard deliberately conservative before it reaches packet sizing.
-    const MIN_CLOCK_RATIO: f64 = 0.90;
-    const MAX_CLOCK_RATIO: f64 = 1.10;
+    const MIN_CLOCK_RATIO: f64 = 9.0 / 10.0;
+    const MAX_CLOCK_RATIO: f64 = 11.0 / 10.0;
     let lower = f64::from(nominal_hz) * MIN_CLOCK_RATIO;
     let upper = f64::from(nominal_hz) * MAX_CLOCK_RATIO;
     if measured_hz < lower || measured_hz > upper {
@@ -232,6 +257,7 @@ impl FeedbackOutlierGuard {
         self.consecutive >= self.limit
     }
 
+    #[cfg(test)]
     pub fn consecutive(&self) -> u8 {
         self.consecutive
     }
@@ -277,10 +303,9 @@ pub fn feedback_completion_timeout(interval_us: u32) -> std::time::Duration {
         .max(std::time::Duration::from_millis(500))
 }
 
-/// Classify a feedback callback interval as delayed relative to the descriptor
-/// polling interval. Two polling periods are allowed for host scheduling jitter.
-/// Return a callback interval only when both timestamps belong to the same cadence epoch.
-/// A missing baseline or a non-monotonic timestamp starts a fresh epoch.
+/// Compute elapsed time between accepted feedback callback completions.
+/// Only monotonic timestamps from the same cadence epoch produce an interval.
+/// Delayed classification is performed separately by feedback_interval_is_delayed.
 pub fn feedback_cadence_interval_us(previous_sample_at_us: Option<u64>, current_sample_at_us: u64) -> Option<u64> {
     previous_sample_at_us
         .filter(|previous| current_sample_at_us > *previous)
@@ -376,6 +401,7 @@ impl FeedbackRateTracker {
         Ok(Some(estimate))
     }
 
+    #[cfg(test)]
     pub fn estimate_hz(&self) -> Option<f64> { self.estimate_hz }
 
     /// Number of consecutive samples accepted within the configured step limit.
@@ -440,6 +466,47 @@ mod tests {
         tracker.reset();
         assert_eq!(tracker.estimate_hz(), None);
         assert_eq!(tracker.update_checked(47_999.0, 0.02).unwrap(), Some(47_999.0));
+    }
+
+    #[test]
+    fn conservative_prebuffer_bound_covers_scheduler_across_rates_and_intervals() {
+        for nominal_rate in [44_100, 48_000, 96_000, 192_000, 384_000, 768_000] {
+            for interval_us in [125, 250, 500, 1_000] {
+                let bound = conservative_packet_frame_bound(nominal_rate, u64::from(interval_us)).unwrap();
+                let transfer_interval_us = u64::from(interval_us) * 8;
+                let transfer_bound = conservative_packet_frame_bound(nominal_rate, transfer_interval_us).unwrap();
+                for rate in [
+                    f64::from(nominal_rate) * 0.90,
+                    f64::from(nominal_rate),
+                    f64::from(nominal_rate) * 1.10,
+                ] {
+                    let mut scheduler = PacketFrameScheduler::default();
+                    let mut transfer_frames = 0u64;
+                    for packet in 0..4_096 {
+                        let frames = scheduler.next_frames(rate, interval_us).unwrap();
+                        assert!(frames as u64 <= bound,
+                            "nominal={nominal_rate} rate={rate} interval={interval_us} packet={packet} frames={frames} bound={bound}");
+                        transfer_frames += frames as u64;
+                        if packet % 8 == 7 {
+                            let transfer_index = packet / 8;
+                            assert!(transfer_frames <= transfer_bound,
+                                "nominal={nominal_rate} rate={rate} interval={interval_us} transfer={transfer_index} frames={transfer_frames} bound={transfer_bound}");
+                            transfer_frames = 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn conservative_prebuffer_bound_rejects_invalid_inputs_and_overflow() {
+        assert!(conservative_packet_frame_bound(0, 125).is_err());
+        assert!(conservative_packet_frame_bound(48_000, 0).is_err());
+        assert!(conservative_packet_frame_bound(768_001, 125).is_err());
+        assert!(conservative_packet_frame_bound(768_000, u64::MAX).is_err());
+        assert_eq!(conservative_packet_frame_bound(48_000, 125).unwrap(), 8);
+        assert_eq!(conservative_packet_frame_bound(44_100, 1_000).unwrap(), 50);
     }
 
     #[test]
@@ -525,6 +592,15 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_accepts_exact_nominal_plus_ten_percent_at_maximum_rate() {
+        let upper = 768_000.0 * 1.10;
+        assert!(upper > MAX_FEEDBACK_RATE_HZ);
+        assert!(validate_feedback_rate_hz(768_000, upper).is_ok());
+        assert!(PacketFrameScheduler::default().next_frames(upper, 125).is_ok());
+        assert!(PacketFrameScheduler::default().next_frames(upper + 0.0001, 125).is_err());
+    }
+
+    #[test]
     fn tracker_rejects_out_of_range_and_non_finite_samples_without_mutating_estimate() {
         let mut upper_margin = FeedbackRateTracker::new(1.0).unwrap();
         assert_eq!(upper_margin.update_checked(844_800.0, 0.02).unwrap(), Some(844_800.0));
@@ -561,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn feedback_cadence_allows_two_periods_and_flags_longer_gaps() {
+    fn feedback_cadence_allows_four_periods_and_flags_longer_gaps() {
         assert!(!feedback_interval_is_delayed(1_000, 1_000));
         assert!(!feedback_interval_is_delayed(4_000, 1_000));
         assert!(feedback_interval_is_delayed(4_001, 1_000));

@@ -233,7 +233,7 @@ fun FloweryNavigation(
     Scaffold(containerColor = background, bottomBar = {
         if (destination != Destination.WELCOME) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavIcon(Icons.Default.Folder, "Folders", destination == Destination.FOLDERS, foreground) {
+            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, "Library", destination == Destination.FOLDERS, foreground) {
                 destination = Destination.FOLDERS; selectedFolder = null; virtualCueFolder = false
             }
             NavIcon(Icons.Default.Lyrics, "Lyrics", lyricsVisible, foreground) {
@@ -294,7 +294,8 @@ fun FloweryNavigation(
                         onDragCancel = { horizontalDistance = 0f }
                     )
                 }
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+                .then(if (destination == Destination.FOLDERS) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (destination) {
@@ -342,6 +343,7 @@ fun FloweryNavigation(
                     onSearchLyrics = { showLyricsSearch = true }
                 )
                 Destination.FOLDERS -> FoldersDestination(
+                    context = context,
                     folders = folders,
                     tracks = tracks,
                     selectedFolder = selectedFolder,
@@ -407,7 +409,7 @@ fun FloweryNavigation(
                     folders = folders, tracks = tracks, scan = onScan,
                     playTrack = onPlay)
             }
-            Spacer(Modifier.height(8.dp))
+            if (destination != Destination.FOLDERS) Spacer(Modifier.height(8.dp))
         }
     }
     }

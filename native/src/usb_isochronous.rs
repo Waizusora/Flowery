@@ -7,6 +7,7 @@
 pub enum UsbBusSpeed { Full, High, Super }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(test)]
 pub struct IsochronousPacket {
     pub service_index: u32,
     pub sample_frames: u32,
@@ -14,6 +15,7 @@ pub struct IsochronousPacket {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(test)]
 pub struct IsochronousSchedule {
     pub service_interval_micros: u32,
     pub max_payload_bytes: u32,
@@ -97,6 +99,7 @@ pub fn max_isochronous_payload(raw: u16, speed: UsbBusSpeed) -> Result<u32, Stri
 
 
 /// Validate an endpoint's descriptor-derived service period and payload budget.
+#[cfg(test)]
 pub fn validate_isochronous_endpoint_capacity(
     raw_max_packet_size: u16,
     b_interval: u8,
@@ -126,17 +129,16 @@ pub fn required_isochronous_packet_capacity(
     if !(1_000..=768_000).contains(&sample_rate) || channels == 0 || subslot_bytes == 0 || interval_us == 0 {
         return Err("Invalid USB audio rate, PCM frame size, or service interval".into());
     }
-    let nominal = u64::from(sample_rate);
-    let maximum_rate = if feedback_required {
-        (nominal * 110 + 99) / 100
-    } else {
-        nominal
-    };
-    let frames = maximum_rate
+    // Match PacketFrameScheduler's millihertz accumulator exactly:
+    // feedback may reach nominal * 1.10, and the scheduler rounds Hz to
+    // millihertz before multiplying by the service interval.
+    let rate_millihz = u64::from(sample_rate)
+        .checked_mul(if feedback_required { 1_100 } else { 1_000 })
+        .ok_or("USB packet capacity calculation overflow")?;
+    let frames = rate_millihz
         .checked_mul(u64::from(interval_us))
-        .and_then(|value| value.checked_add(999_999))
         .ok_or("USB packet capacity calculation overflow")?
-        / 1_000_000;
+        .div_ceil(1_000_000_000);
     let bytes = frames
         .checked_mul(u64::from(channels))
         .and_then(|value| value.checked_mul(u64::from(subslot_bytes)))
@@ -146,11 +148,12 @@ pub fn required_isochronous_packet_capacity(
 
 /// Copy complete interleaved PCM frames into one isochronous packet payload.
 /// The destination is zero-filled first so a final short packet is silence-padded.
+#[cfg(test)]
 pub fn copy_pcm_into_packet(destination: &mut [u8], source: &[u8], frame_bytes: usize) -> Result<usize, String> {
     if frame_bytes == 0 {
         return Err("PCM frame size must be non-zero".into());
     }
-    if destination.len() % frame_bytes != 0 || source.len() % frame_bytes != 0 {
+    if !destination.len().is_multiple_of(frame_bytes) || !source.len().is_multiple_of(frame_bytes) {
         return Err("PCM packet data is not aligned to complete sample frames".into());
     }
     if source.len() > destination.len() {
@@ -169,6 +172,29 @@ pub enum PcmUnderrunRecovery {
     #[default]
     Running,
     Rebuffering,
+}
+
+/// Recovery transitions are meaningful only while playback is active.
+/// Intentional shutdown and terminal stream failures must not be classified as
+/// PCM underruns or trigger a resume rebuffer cycle.
+pub fn recovery_transition_allowed(
+    cancelling: bool,
+    stop_requested: bool,
+    stream_failed: bool,
+) -> bool {
+    !cancelling && !stop_requested && !stream_failed
+}
+
+/// Detect a dry playback ring only after at least one transfer has
+/// completed. This avoids treating an unprimed startup ring as an underrun,
+/// while allowing short initial bursts to enter recovery immediately.
+pub fn should_begin_pcm_underrun_recovery(
+    active_transfers: usize,
+    completed_transfers: u64,
+    eof: bool,
+    paused: bool,
+) -> bool {
+    active_transfers == 0 && completed_transfers > 0 && !eof && !paused
 }
 
 impl PcmUnderrunRecovery {
@@ -251,6 +277,23 @@ pub fn pause_completion_is_current(
 /// A pause is fully drained only after no audio transfer remains submitted.
 pub fn pause_is_drained(paused: bool, audio_transfers_pending: bool) -> bool {
     paused && !audio_transfers_pending
+}
+
+/// Detect the empty transfer ring immediately after a deliberate Pause/Resume cycle.
+/// This path needs the same PCM reserve before resubmission, but is not an underrun:
+/// Pause intentionally drained the submitted transfers.
+pub fn should_begin_resume_rebuffering(
+    active_transfers: usize,
+    completed_transfers: u64,
+    eof: bool,
+    paused: bool,
+    resume_generation_changed: bool,
+) -> bool {
+    resume_generation_changed
+        && active_transfers == 0
+        && completed_transfers > 0
+        && !eof
+        && !paused
 }
 
 /// True only after every submitted audio and feedback transfer has published
@@ -392,6 +435,7 @@ pub fn event_error_message(code: i32) -> String {
 
 /// Validate the transfer and every packet before accounting frames or reusing its buffer.
 /// A short OUT packet is treated as an underrun: it is not silently counted as played audio.
+#[cfg(test)]
 pub fn validate_isochronous_completion(
     transfer_status: i32,
     packets: &[IsochronousPacketCompletion],
@@ -432,10 +476,12 @@ pub fn validate_isochronous_completion_iter(
 /// Maximum number of service intervals accepted by the pure schedule planner.
 /// Runtime transfers use a fixed, much smaller packet ring; this cap also keeps
 /// diagnostic/planning callers from requesting unbounded allocations.
+#[cfg(test)]
 const MAX_SCHEDULE_SERVICES: u32 = 4_096;
 
 /// Build a deterministic PCM packet schedule for the requested USB service intervals.
 /// Fractional sample frames are distributed without long-term drift.
+#[cfg(test)]
 pub fn build_isochronous_schedule(
     sample_rate: u32,
     channels: u8,
@@ -962,6 +1008,72 @@ mod tests {
     }
 
     #[test]
+    fn jadeaudio_ja11_dop128_stereo_24bit_fits_exact_high_speed_packet_budget() {
+        // JA11's 24-bit alternate advertises wMaxPacketSize=0x0126 (294 bytes)
+        // with a 125 us high-speed service interval. At DoP128's 352.8 kHz
+        // carrier, reserve the full +10% explicit-feedback tolerance.
+        let required = required_isochronous_packet_capacity(352_800, 2, 3, 125, true).unwrap();
+        assert_eq!(required, 294);
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(0x0126, 1, UsbBusSpeed::High, required).unwrap(),
+            (125, 294),
+        );
+        assert!(validate_isochronous_endpoint_capacity(
+            0x0125, 1, UsbBusSpeed::High, required,
+        ).is_err());
+    }
+
+    #[test]
+    fn feedback_packet_capacity_bounds_fractional_scheduler_at_plus_ten_percent() {
+        // PacketFrameScheduler quantizes to millihertz and carries fractional
+        // phase between service intervals. The descriptor budget must cover
+        // the largest packet it can actually emit at the accepted +10% limit.
+        let rates = [44_100, 48_000, 96_000, 192_000, 384_000, 768_000];
+        let intervals = [125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000];
+
+        for rate in rates {
+            for interval_us in intervals {
+                let frame_bytes = 2_u32 * 4;
+                let capacity = required_isochronous_packet_capacity(
+                    rate, 2, 4, interval_us, true,
+                ).unwrap();
+                assert_eq!(capacity % frame_bytes, 0);
+
+                let accepted_upper = f64::from(rate) * 1.10;
+                let mut scheduler = crate::usb_feedback::PacketFrameScheduler::default();
+                let mut largest_packet_frames = 0_u64;
+                for _ in 0..20_000 {
+                    let frames = scheduler.next_frames(accepted_upper, interval_us).unwrap();
+                    largest_packet_frames = largest_packet_frames.max(frames as u64);
+                }
+
+                let reserved_frames = u64::from(capacity / frame_bytes);
+                assert!(
+                    largest_packet_frames <= reserved_frames,
+                    "rate={rate} interval={interval_us}us scheduler={largest_packet_frames} reserved={reserved_frames}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plus_ten_percent_capacity_matches_high_speed_wmax_packet_boundary() {
+        // 768 kHz, stereo, 32-bit PCM at 125 us can schedule 106 frames
+        // (848 bytes) at +10%. A descriptor with exactly that payload fits;
+        // one byte less must be rejected before any transfer is submitted.
+        let required = required_isochronous_packet_capacity(768_000, 2, 4, 125, true).unwrap();
+        assert_eq!(required, 848);
+        assert_eq!(max_isochronous_payload(848, UsbBusSpeed::High).unwrap(), 848);
+        assert_eq!(
+            validate_isochronous_endpoint_capacity(848, 1, UsbBusSpeed::High, required).unwrap(),
+            (125, 848),
+        );
+        assert!(validate_isochronous_endpoint_capacity(
+            847, 1, UsbBusSpeed::High, required,
+        ).is_err());
+    }
+
+    #[test]
     fn packet_capacity_rejects_rates_outside_the_scheduler_range() {
         assert!(required_isochronous_packet_capacity(999, 2, 2, 1_000, false).is_err());
         assert!(required_isochronous_packet_capacity(768_001, 2, 2, 1_000, false).is_err());
@@ -1206,6 +1318,54 @@ mod tests {
             ),
             TransferDrainState::Drained
         );
+    }
+
+    #[test]
+    fn pcm_underrun_detection_handles_short_initial_transfer_rings() {
+        // A single completed transfer followed by an empty ring is already
+        // an underrun; waiting for more completions than ring slots misses it.
+        assert!(should_begin_pcm_underrun_recovery(0, 1, false, false));
+        assert!(should_begin_pcm_underrun_recovery(0, 3, false, false));
+
+        // Startup, an active transfer, EOF drain, and pause are not underruns.
+        assert!(!should_begin_pcm_underrun_recovery(0, 0, false, false));
+        assert!(!should_begin_pcm_underrun_recovery(1, 1, false, false));
+        assert!(!should_begin_pcm_underrun_recovery(0, 1, true, false));
+        assert!(!should_begin_pcm_underrun_recovery(0, 1, false, true));
+    }
+
+    #[test]
+    fn intentional_shutdown_with_nearly_empty_ring_does_not_enter_recovery() {
+        // The physical Next/Previous trace reached an empty transfer ring while
+        // the old stream was being stopped. That is intentional teardown, not
+        // an underrun requiring a PCM prebuffer cycle.
+        let dry_ring = should_begin_pcm_underrun_recovery(0, 1, false, false);
+        assert!(dry_ring);
+        assert!(recovery_transition_allowed(false, false, false));
+        assert!(!recovery_transition_allowed(true, false, false));
+        assert!(!recovery_transition_allowed(false, true, false));
+        assert!(!recovery_transition_allowed(false, false, true));
+
+        let drained_pause_resume = should_begin_resume_rebuffering(0, 60_905, false, false, true);
+        assert!(drained_pause_resume);
+        assert!(!(
+            recovery_transition_allowed(true, false, false) && drained_pause_resume
+        ));
+        assert!(!(
+            recovery_transition_allowed(false, true, false) && drained_pause_resume
+        ));
+    }
+
+    #[test]
+    fn resume_after_drained_pause_uses_rebuffering_not_underrun_classification() {
+        // A deliberate pause drains all audio transfers. The first worker cycle
+        // after Resume must rebuild the reserve without recording a real underrun.
+        assert!(should_begin_resume_rebuffering(0, 60_905, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, false, true, true));
+        assert!(!should_begin_resume_rebuffering(1, 60_905, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 0, false, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, true, false, true));
+        assert!(!should_begin_resume_rebuffering(0, 60_905, false, false, false));
     }
 
     #[test]

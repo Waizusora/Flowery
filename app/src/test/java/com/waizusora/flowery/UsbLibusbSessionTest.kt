@@ -7,6 +7,252 @@ import org.junit.Test
 
 class UsbLibusbSessionTest {
     @Test
+    fun setsAndVerifiesUac1EndpointSamplingFrequency() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isSuccess)
+        assertTrue(fake.requests.contains("34:1:256:0")) // SET_CUR, class/endpoint OUT
+        assertTrue(fake.requests.contains("162:129:256:0")) // GET_CUR, class/endpoint IN
+        assertEquals("uac1:48000", fake.writes.last())
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("verified", snapshot?.confidence)
+        assertEquals(48_000, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsAb13x44100SetCurWhenGetCurRemainsAt48000() {
+        // AB13X playback endpoint is 0x03. SET_CUR transfers the requested
+        // 44.1 kHz value, but the device reports 48 kHz through GET_CUR.
+        val fake = FakeUsbControl().apply { uac1ReadbackOverride = 48_000 }
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x03, 44_100)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("requested 44100 Hz, device reports 48000 Hz") == true)
+        assertTrue(fake.rawRequests.contains("34:1:256:3:3"))
+        assertTrue(fake.rawRequests.contains("162:129:256:3:3"))
+        assertEquals("uac1:44100", fake.writes.last())
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("unconfirmed", snapshot?.confidence)
+        assertEquals(44_100, snapshot?.requiredOutputHz)
+        assertEquals(48_000, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsUac1ClockWhenGetCurReportsDifferentRate() {
+        val fake = FakeUsbControl().apply { uac1ReadbackOverride = 44_100 }
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("clock mismatch") == true)
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("unconfirmed", snapshot?.confidence)
+        assertEquals(44_100, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun preservesUnverifiedUac1StatusWhenGetCurIsUnavailable() {
+        val fake = FakeUsbControl().apply { failUac1Readback = true }
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 48_000)
+
+        assertTrue(result.isSuccess)
+        val snapshot = session.lastClockNegotiationSnapshot()
+        assertEquals("set_without_readback", snapshot?.confidence)
+        assertEquals(null, snapshot?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsUac1SamplingFrequencyAboveSpecificationLimit() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+
+        val result = session.setUac1SampleRate(0x02, 0x800000)
+
+        assertTrue(result.isFailure)
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
+    fun probesNearestActiveUac2ClockRateWithoutMutatingClockState() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 1,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.probeNearestUac2ClockOutputRate(
+            controlInterfaceNumber = 0,
+            paths = listOf(path),
+            requestedOutputRateHz = 44_100
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(48_000, result.getOrNull())
+        assertTrue(fake.writes.isEmpty())
+        assertTrue(fake.requests.any { it.startsWith("161:2:256:9") })
+    }
+
+    @Test
+    fun parsesUac2ClockFrequencyRangesAndChecksResolution() {
+        val payload = ByteArray(26)
+        payload[0] = 2
+        payload[1] = 0
+        fun putU32(offset: Int, value: Long) {
+            repeat(4) { index -> payload[offset + index] = (value ushr (index * 8)).toByte() }
+        }
+        putU32(2, 44_100); putU32(6, 48_000); putU32(10, 100)
+        putU32(14, 88_200); putU32(18, 96_000); putU32(22, 100)
+        val ranges = parseUac2ClockFrequencyRanges(payload, payload.size)
+        assertEquals(2, ranges?.size)
+        assertTrue(ranges!![0].supports(44_100))
+        assertTrue(ranges[0].supports(47_900))
+        assertFalse(ranges[0].supports(47_950))
+        assertTrue(ranges[1].supports(96_000))
+    }
+
+    @Test
+    fun formatsUac2GetRangeDiagnosticsFor352800And384000HzSeparately() {
+        val raw = byteArrayOf(0x01, 0x00, 0x44, 0xAC.toByte())
+        val wideRange = listOf(Uac2ClockFrequencyRange(44_100, 384_000, 100))
+        val wide = formatUac2ClockGetRangeDiagnostic(wideRange, raw, raw.size, emptyList())
+
+        assertTrue(wide.contains("ranges=44100-384000/100"))
+        assertTrue(wide.contains("supportsOutput352800=true"))
+        assertTrue(wide.contains("supportsOutput384000=true"))
+        assertTrue(wide.contains("multipliers=1/1"))
+        assertTrue(wide.contains("raw=010044AC"))
+
+        val cappedRange = listOf(Uac2ClockFrequencyRange(44_100, 352_800, 100))
+        val capped = formatUac2ClockGetRangeDiagnostic(cappedRange, raw, raw.size, emptyList())
+        assertTrue(capped.contains("supportsOutput352800=true"))
+        assertTrue(capped.contains("supportsOutput384000=false"))
+    }
+
+    @Test
+    fun negotiatesExactDoP128CarrierWhenClockRangeAdvertises352800Hz() {
+        val fake = FakeUsbControl().apply {
+            clockRangeMinimumHz = 44_100
+            clockRangeMaximumHz = 384_000
+            clockRangeResolutionHz = 100
+        }
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 3,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 3,
+            sampleRate = 352_800,
+            clockPaths = listOf(path)
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("source:352800"), fake.writes)
+        assertEquals(352_800, session.lastClockNegotiationSnapshot()?.requiredOutputHz)
+        assertEquals(352_800, session.lastClockNegotiationSnapshot()?.activeSourceHz)
+    }
+
+    @Test
+    fun rejectsDoP128CarrierWhenClockRangeStopsAt192kHz() {
+        val fake = FakeUsbControl().apply {
+            clockRangeMinimumHz = 44_100
+            clockRangeMaximumHz = 192_000
+            clockRangeResolutionHz = 100
+        }
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 3,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 3,
+            sampleRate = 352_800,
+            clockPaths = listOf(path)
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(fake.writes.isEmpty())
+    }
+
+    @Test
+    fun rejectsMalformedOrTruncatedUac2ClockFrequencyRanges() {
+        val payload = ByteArray(26)
+        payload[0] = 2
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, 25))
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, 27))
+        payload[0] = 0
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, payload.size))
+        payload[0] = 1
+        assertEquals(null, parseUac2ClockFrequencyRanges(payload, payload.size))
+    }
+
+    @Test
+    fun mapsAdvertisedClockSourceRatesThroughUac2MultiplierRatios() {
+        val sourceRanges = listOf(Uac2ClockFrequencyRange(44_100, 48_000, 100))
+        val doubleRate = listOf(Uac2ClockMultiplierRatio(2, 1))
+        assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 96_000, doubleRate))
+        assertEquals(96_000, selectNearestUac2ClockOutputRate(sourceRanges, 192_000, doubleRate))
+        assertEquals(88_200, selectNearestUac2ClockOutputRate(
+            listOf(Uac2ClockFrequencyRange(44_100, 44_100, 0)), 96_000, doubleRate
+        ))
+    }
+
+    @Test
+    fun rejectsInvalidOrOverflowingUac2ClockMultiplierRatios() {
+        val ranges = listOf(Uac2ClockFrequencyRange(44_100, 48_000, 0))
+        assertEquals(null, selectNearestUac2ClockOutputRate(
+            ranges, 48_000, listOf(Uac2ClockMultiplierRatio(0, 1))
+        ))
+        assertEquals(null, selectNearestUac2ClockOutputRate(
+            ranges, Int.MAX_VALUE, listOf(Uac2ClockMultiplierRatio(Long.MAX_VALUE, 1))
+        ))
+    }
+
+    @Test
+    fun selectsNearestClockRateOnAdvertisedResolutionGrid() {
+        val ranges = listOf(
+            Uac2ClockFrequencyRange(44_100, 48_000, 100),
+            Uac2ClockFrequencyRange(88_200, 96_000, 100)
+        )
+        assertEquals(48_000, selectNearestUac2ClockRate(ranges, 48_000))
+        assertEquals(47_900, selectNearestUac2ClockRate(ranges, 47_950))
+        assertEquals(96_000, selectNearestUac2ClockRate(ranges, 192_000))
+        assertEquals(null, selectNearestUac2ClockRate(ranges, 0))
+    }
+    @Test
+    fun acceptsOnlyDefinedUac2ClockSelectorControlValues() {
+        assertTrue(isValidUac2ClockSelectorControls(0x01))
+        assertTrue(isValidUac2ClockSelectorControls(0x03))
+        assertFalse(isValidUac2ClockSelectorControls(0x00))
+        assertFalse(isValidUac2ClockSelectorControls(0x02))
+        assertFalse(isValidUac2ClockSelectorControls(0x05))
+    }
+
+    @Test
     fun acceptsOnlyReadableUac2ClockMultiplierControlEncodings() {
         assertTrue(isValidUac2ClockMultiplierControls(0x05)) // read-only / read-only
         assertTrue(isValidUac2ClockMultiplierControls(0x0F)) // read-write / read-write
@@ -14,6 +260,7 @@ class UsbLibusbSessionTest {
         assertFalse(isValidUac2ClockMultiplierControls(0x00)) // absent / absent
         assertFalse(isValidUac2ClockMultiplierControls(0x06)) // reserved numerator encoding
         assertFalse(isValidUac2ClockMultiplierControls(0x09)) // reserved denominator encoding
+        assertFalse(isValidUac2ClockMultiplierControls(0x15)) // reserved upper bits
     }
 
     private class FakeUsbControl : UsbControlTransfer {
@@ -25,10 +272,17 @@ class UsbLibusbSessionTest {
         var failSourceVerification = false
         var sourceWriteCompleted = false
         var sourceRate = 44_100
+        var clockRangeMinimumHz = 48_000
+        var clockRangeMaximumHz = 48_000
+        var clockRangeResolutionHz = 0
         val writes = mutableListOf<String>()
         val requests = mutableListOf<String>()
+        val rawRequests = mutableListOf<String>()
         var failNextSourceWrite = false
         var failSourceRestore = false
+        var failUac1Readback = false
+        var uac1CurrentRate = 44_100
+        var uac1ReadbackOverride: Int? = null
 
         override fun transfer(
             requestType: Int,
@@ -41,13 +295,31 @@ class UsbLibusbSessionTest {
         ): Int {
             val entityId = index ushr 8
             requests += "$requestType:$request:$value:$entityId"
+            rawRequests += "$requestType:$request:$value:$index:$length"
+            if (requestType == 0x22 && request == 0x01 && value == 0x0100 &&
+                index in 1..127 && length == 3
+            ) {
+                uac1CurrentRate = readU24(buffer)
+                writes += "uac1:$uac1CurrentRate"
+                return 3
+            }
+            if (requestType == 0xA2 && request == 0x81 && value == 0x0100 &&
+                index in 1..127 && length == 3
+            ) {
+                if (failUac1Readback) return -1
+                val rate = uac1ReadbackOverride ?: uac1CurrentRate
+                buffer[0] = rate.toByte()
+                buffer[1] = (rate ushr 8).toByte()
+                buffer[2] = (rate ushr 16).toByte()
+                return 3
+            }
             if (requestType == 0xA1 && request == 0x02 && entityId == 9) {
-                // One discrete range: 48 kHz only.
+                // Configurable single range for exact-rate negotiation tests.
                 buffer[0] = 1
                 buffer[1] = 0
-                putU32(buffer, 2, 48_000)
-                putU32(buffer, 6, 48_000)
-                putU32(buffer, 10, 0)
+                putU32(buffer, 2, clockRangeMinimumHz)
+                putU32(buffer, 6, clockRangeMaximumHz)
+                putU32(buffer, 10, clockRangeResolutionHz)
                 return 14
             }
             if (requestType == 0xA1 && request == 0x01 && value == 0x0100) {
@@ -85,6 +357,11 @@ class UsbLibusbSessionTest {
             }
             return -1
         }
+
+        private fun readU24(bytes: ByteArray): Int =
+            (bytes[0].toInt() and 0xFF) or
+                ((bytes[1].toInt() and 0xFF) shl 8) or
+                ((bytes[2].toInt() and 0xFF) shl 16)
 
         private fun putU32(bytes: ByteArray, offset: Int, value: Int) {
             bytes[offset] = value.toByte()
@@ -258,13 +535,38 @@ class UsbLibusbSessionTest {
     }
 
     @Test
+    fun preservesUac3ProtocolInConfirmedClockSnapshot() {
+        val fake = FakeUsbControl()
+        val session = UsbLibusbSession(null, 1L, fake)
+        val path = Uac2ClockPath(
+            sourceEntityId = 9,
+            sourceControls = 2,
+            selectors = emptyList(),
+            multipliers = emptyList(),
+            clockEntities = listOf(9)
+        )
+
+        val result = session.negotiateUac2Clock(
+            controlInterfaceNumber = 0,
+            clockSourceEntityId = 9,
+            clockControls = 2,
+            sampleRate = 48_000,
+            clockPaths = listOf(path),
+            protocol = 0x30
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(0x30, session.lastClockNegotiationSnapshot()?.protocol)
+    }
+
+    @Test
     fun restoresClockSourceAndSelectorAfterStartupRollback() {
         val fake = FakeUsbControl()
         val session = UsbLibusbSession(null, 1L, fake)
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -294,7 +596,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -321,8 +623,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -347,7 +649,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -369,8 +671,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -392,8 +694,8 @@ class UsbLibusbSessionTest {
             sourceEntityId = 9,
             sourceControls = 2,
             selectors = listOf(
-                Uac2ClockSelectorStep(5, 2, 2, listOf(7, 6)),
-                Uac2ClockSelectorStep(6, 2, 3, listOf(7, 8, 9))
+                Uac2ClockSelectorStep(5, 3, 2, listOf(7, 6)),
+                Uac2ClockSelectorStep(6, 3, 3, listOf(7, 8, 9))
             ),
             multipliers = emptyList(),
             clockEntities = listOf(5, 6, 9)
@@ -414,7 +716,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -449,7 +751,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(8, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(8, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -475,7 +777,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(6, 7))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(6, 7))),
             multipliers = listOf(Uac2ClockMultiplierStep(6, 0x05, 9)),
             clockEntities = listOf(5, 6, 9)
         )
@@ -490,7 +792,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 8))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 8))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -510,7 +812,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 3, listOf(7, 8))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 3, listOf(7, 8))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -530,7 +832,7 @@ class UsbLibusbSessionTest {
         val path = Uac2ClockPath(
             sourceEntityId = 9,
             sourceControls = 2,
-            selectors = listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 9))),
+            selectors = listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 9))),
             multipliers = emptyList(),
             clockEntities = listOf(5, 9)
         )
@@ -635,8 +937,8 @@ class UsbLibusbSessionTest {
         )
         val session = UsbLibusbSession(null, 1L, fake)
         val paths = listOf(
-            Uac2ClockPath(7, 2, listOf(Uac2ClockSelectorStep(5, 2, 1, listOf(7, 8))), emptyList(), listOf(5, 7)),
-            Uac2ClockPath(8, 2, listOf(Uac2ClockSelectorStep(5, 2, 2, listOf(7, 8))), emptyList(), listOf(5, 8))
+            Uac2ClockPath(7, 2, listOf(Uac2ClockSelectorStep(5, 3, 1, listOf(7, 8))), emptyList(), listOf(5, 7)),
+            Uac2ClockPath(8, 2, listOf(Uac2ClockSelectorStep(5, 3, 2, listOf(7, 8))), emptyList(), listOf(5, 8))
         )
 
         val result = session.negotiateUac2Clock(0, 7, 2, 48_000, clockPaths = paths)
@@ -701,6 +1003,18 @@ class UsbLibusbSessionTest {
         assertEquals(44_100, fake.sourceRates[9])
     }
 
+
+    @Test
+    fun retriesPendingClockRollbackBeforeNativeDrainAndConnectionClose() {
+        val events = mutableListOf<String>()
+        closeUsbConnectionAfterNativeDrain(
+            beforeNativeClose = { events += "clock-rollback" },
+            nativeClose = { events += "native-close"; 0 },
+            closeConnection = { events += "fd-close" },
+            retainConnection = { events += "retain" }
+        )
+        assertEquals(listOf("clock-rollback", "native-close", "fd-close"), events)
+    }
 
     @Test
     fun closesAndroidConnectionOnlyAfterNativeTransferDrainSucceeds() {

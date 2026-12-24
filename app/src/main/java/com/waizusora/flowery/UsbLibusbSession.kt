@@ -13,6 +13,10 @@ private fun safeUsbLogI(tag: String, message: String) {
     try { Log.i(tag, message) } catch (_: RuntimeException) { }
 }
 
+private fun safeUsbLogW(tag: String, message: String) {
+    try { Log.w(tag, message) } catch (_: RuntimeException) { }
+}
+
 private fun safeUsbLogE(tag: String, message: String) {
     try { Log.e(tag, message) } catch (_: RuntimeException) { }
 }
@@ -33,8 +37,13 @@ private const val USB_UNSAFE_CLOSE_MESSAGE =
 internal fun closeUsbConnectionAfterNativeDrain(
     nativeClose: () -> Int,
     closeConnection: () -> Unit,
-    retainConnection: () -> Unit
+    retainConnection: () -> Unit,
+    beforeNativeClose: () -> Unit = {}
 ) {
+    // Restore any uncommitted clock/selector changes while the USB control
+    // connection is still usable. A rollback error must not skip native transfer
+    // draining; the caller records that error and native close still owns teardown.
+    try { beforeNativeClose() } catch (_: Throwable) { }
     val safelyClosed = try {
         nativeClose() == 0
     } catch (error: Throwable) {
@@ -95,10 +104,15 @@ internal fun isUac2ControlWritable(controls: Int): Boolean = (controls and 0x02)
 /** True when a UAC2 bit pair is present (read-only or programmable). */
 internal fun isUac2ControlPresent(controls: Int): Boolean = (controls and 0x03) != 0
 
+/** Selector frequency/source controls must use a defined UAC2 bit-pair value. */
+internal fun isValidUac2ClockSelectorControls(controls: Int): Boolean =
+    controls == 0x01 || controls == 0x03
+
 internal fun isValidUac2ClockMultiplierControls(controls: Int): Boolean {
     val numeratorControl = controls and 0x03
     val denominatorControl = (controls shr 2) and 0x03
-    return (numeratorControl == 1 || numeratorControl == 3) &&
+    return (controls and 0xF0) == 0 &&
+        (numeratorControl == 1 || numeratorControl == 3) &&
         (denominatorControl == 1 || denominatorControl == 3)
 }
 
@@ -163,10 +177,162 @@ internal data class Uac2ClockMultiplierStep(val entityId: Int, val controls: Int
  * Confidence values:
  * - verified: host-programmable UAC2 path; SET_CUR confirmed by GET_CUR
  * - read_only_matched: UAC2 read-only source whose GET_RANGE includes the rate
- * - set_without_readback: UAC1 endpoint SET_CUR with no class readback
+ * - verified: UAC1 endpoint SET_CUR followed by matching endpoint GET_CUR, or verified UAC2 clock negotiation
+ * - set_without_readback: UAC1 endpoint SET_CUR succeeded but endpoint GET_CUR was unavailable
  * - descriptor_fixed: alternate advertises a fixed rate; no control transfer
  * - incomplete: negotiation has not completed
  */
+internal data class Uac2ClockFrequencyRange(
+    val minimumHz: Long,
+    val maximumHz: Long,
+    val resolutionHz: Long
+) {
+    fun supports(rateHz: Int): Boolean {
+        val rate = rateHz.toLong()
+        return rate in minimumHz..maximumHz &&
+            (resolutionHz == 0L || (rate - minimumHz) % resolutionHz == 0L)
+    }
+
+    fun nearestSupportedRate(rateHz: Int): Int? {
+        if (rateHz <= 0 || minimumHz <= 0L || maximumHz > Int.MAX_VALUE.toLong() ||
+            minimumHz > maximumHz || resolutionHz < 0L) return null
+        val requested = rateHz.toLong().coerceIn(minimumHz, maximumHz)
+        val candidate = if (resolutionHz == 0L) {
+            requested
+        } else {
+            val steps = (requested - minimumHz) / resolutionHz
+            val lower = minimumHz + steps * resolutionHz
+            val upper = if (lower <= maximumHz - resolutionHz) lower + resolutionHz else lower
+            if (requested - lower <= upper - requested) lower else upper
+        }
+        return candidate.takeIf { it in minimumHz..maximumHz && it <= Int.MAX_VALUE }?.toInt()
+    }
+}
+
+/**
+ * Parses the UAC2 Clock Source RANGE payload (wNumSubRanges followed by
+ * MIN/MAX/RES 32-bit little-endian triplets). Invalid, truncated, empty, or
+ * oversized responses are rejected rather than treated as capabilities.
+ */
+internal fun parseUac2ClockFrequencyRanges(
+    payload: ByteArray,
+    transferredLength: Int
+): List<Uac2ClockFrequencyRange>? {
+    if (transferredLength < 2 || transferredLength > payload.size) return null
+    val count = (payload[0].toInt() and 0xff) or ((payload[1].toInt() and 0xff) shl 8)
+    if (count !in 1..32) return null
+    val requiredLength = 2 + count * 12
+    if (transferredLength != requiredLength) return null
+    fun readU32(offset: Int): Long =
+        (payload[offset].toLong() and 0xff) or
+            ((payload[offset + 1].toLong() and 0xff) shl 8) or
+            ((payload[offset + 2].toLong() and 0xff) shl 16) or
+            ((payload[offset + 3].toLong() and 0xff) shl 24)
+    val ranges = (0 until count).map { index ->
+        val offset = 2 + index * 12
+        Uac2ClockFrequencyRange(
+            readU32(offset), readU32(offset + 4), readU32(offset + 8)
+        )
+    }
+    if (ranges.any {
+            it.minimumHz <= 0L || it.minimumHz > it.maximumHz ||
+                it.maximumHz > Int.MAX_VALUE.toLong()
+        }) return null
+    return ranges
+}
+
+/**
+ * Formats observational GET_RANGE diagnostics only. Capability decisions remain
+ * in the existing parser and clock-rate selector/negotiator.
+ */
+internal fun formatUac2ClockGetRangeDiagnostic(
+    ranges: List<Uac2ClockFrequencyRange>?,
+    rawPayload: ByteArray,
+    transferredLength: Int,
+    multipliers: List<Uac2ClockMultiplierRatio>
+): String {
+    val rangeSummary = ranges?.joinToString(";") {
+        "${it.minimumHz}-${it.maximumHz}/${it.resolutionHz}"
+    } ?: "invalid"
+    fun supportsOutput(rateHz: Int): Boolean =
+        ranges?.let { selectNearestUac2ClockOutputRate(it, rateHz, multipliers) == rateHz } == true
+    val raw = if (transferredLength in 1..rawPayload.size) {
+        rawPayload.take(transferredLength)
+            .joinToString("") { "%02X".format(it.toInt() and 0xff) }
+    } else {
+        ""
+    }
+    val ratioSummary = if (multipliers.isEmpty()) "1/1" else
+        multipliers.joinToString(";") { "${it.numerator}/${it.denominator}" }
+    return "ranges=$rangeSummary supportsOutput352800=${supportsOutput(352_800)} " +
+        "supportsOutput384000=${supportsOutput(384_000)} multipliers=$ratioSummary raw=$raw"
+}
+
+internal data class Uac2ClockMultiplierRatio(
+    val numerator: Long,
+    val denominator: Long
+)
+
+/**
+ * Selects an output clock rate whose complete multiplier path maps to an
+ * advertised Clock Source frequency. Each ratio follows UAC2 multiplier
+ * semantics: sourceHz = outputHz * denominator / numerator.
+ */
+internal fun selectNearestUac2ClockOutputRate(
+    sourceRanges: List<Uac2ClockFrequencyRange>,
+    requestedOutputRateHz: Int,
+    multipliers: List<Uac2ClockMultiplierRatio>
+): Int? {
+    if (requestedOutputRateHz <= 0) return null
+    var numerator = 1L
+    var denominator = 1L
+    for (ratio in multipliers) {
+        if (ratio.numerator <= 0L || ratio.denominator <= 0L) return null
+        numerator = runCatching { Math.multiplyExact(numerator, ratio.numerator) }.getOrNull() ?: return null
+        denominator = runCatching { Math.multiplyExact(denominator, ratio.denominator) }.getOrNull() ?: return null
+    }
+    val requestedSourceNumerator = runCatching {
+        Math.multiplyExact(requestedOutputRateHz.toLong(), denominator)
+    }.getOrNull() ?: return null
+    val candidates = mutableSetOf<Int>()
+    for (range in sourceRanges) {
+        if (range.minimumHz <= 0L || range.minimumHz > range.maximumHz ||
+            range.maximumHz > Int.MAX_VALUE.toLong() || range.resolutionHz < 0L) continue
+        val resolution = range.resolutionHz
+        val idealFloor = requestedSourceNumerator / numerator
+        val bounded = idealFloor.coerceIn(range.minimumHz, range.maximumHz)
+        val baseSteps = if (resolution == 0L) 0L else (bounded - range.minimumHz) / resolution
+        val sourceCandidates = if (resolution == 0L) {
+            listOf(bounded)
+        } else {
+            (-2L..2L).mapNotNull { delta ->
+                val steps = baseSteps + delta
+                if (steps < 0L) null else runCatching {
+                    Math.addExact(range.minimumHz, Math.multiplyExact(steps, resolution))
+                }.getOrNull()?.takeIf { it in range.minimumHz..range.maximumHz }
+            }
+        }
+        for (sourceHz in sourceCandidates) {
+            val outputNumerator = runCatching { Math.multiplyExact(sourceHz, numerator) }.getOrNull() ?: continue
+            if (outputNumerator % denominator != 0L) continue
+            val outputHz = outputNumerator / denominator
+            if (outputHz in 1..Int.MAX_VALUE.toLong()) candidates += outputHz.toInt()
+        }
+    }
+    return candidates.minWithOrNull(
+        compareBy<Int> { kotlin.math.abs(it.toLong() - requestedOutputRateHz.toLong()) }.thenBy { it }
+    )
+}
+
+internal fun selectNearestUac2ClockRate(
+    ranges: List<Uac2ClockFrequencyRange>,
+    requestedRateHz: Int
+): Int? {
+    if (requestedRateHz <= 0) return null
+    return ranges.mapNotNull { it.nearestSupportedRate(requestedRateHz) }
+        .minWithOrNull(compareBy<Int> { kotlin.math.abs(it.toLong() - requestedRateHz.toLong()) }.thenBy { it })
+}
+
 internal data class UacClockNegotiationSnapshot(
     val requiredOutputHz: Int,
     val requiredSourceHz: Int,
@@ -383,7 +549,7 @@ internal class UsbLibusbSession internal constructor(
         if (!control.supportsWrite || !ensureControlInterfaceClaimed(control.controlInterface)) {
             return Result.failure(IllegalStateException("USB DAC does not expose a writable Feature Unit volume control"))
         }
-        data class Changed(val channel: Int, val oldValue: Int)
+        data class Changed(val channel: Int, val oldValue: Int, val targetValue: Int)
         val changed = mutableListOf<Changed>()
         return try {
             var resultSnapshot: UacVolumeSnapshot? = null
@@ -405,10 +571,22 @@ internal class UsbLibusbSession internal constructor(
                     val payload = byteArrayOf(target.toByte(), (target ushr 8).toByte())
                     // Record before the request: a transport exception may occur after
                     // the device accepted the control transfer.
-                    changed += Changed(channel, oldValue)
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_SET_BEGIN unit=${control.unitId} channel=$channel " +
+                            "beforeDb256=$oldValue targetDb256=$target"
+                    )
+                    changed += Changed(channel, oldValue, target)
                     val written = volumeControlTransfer("SET_CUR_ch$channel", 0x21, UAC2_CUR, value, index, payload, 2)
                     val verified = readCurrentVolume(control, channel)
-                    if (written != 2 || verified != target) {
+                    val isVerified = written == 2 && verified == target
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_SET_VERIFY unit=${control.unitId} channel=$channel " +
+                            "targetDb256=$target transferred=$written readbackDb256=${verified ?: "unavailable"} " +
+                            "verified=$isVerified"
+                    )
+                    if (!isVerified) {
                         throw IllegalStateException("Feature Unit volume SET_CUR verification failed for channel $channel")
                     }
                 }
@@ -424,7 +602,12 @@ internal class UsbLibusbSession internal constructor(
                 }
             }
             val snapshot = resultSnapshot ?: readUacVolume(control).getOrThrow()
-            safeUsbLogI("FloweryUsbNative", "USB_VOLUME_SET unit=${control.unitId} channel=${snapshot.channel} requestedFraction=$fraction currentDb256=${snapshot.currentDb256} writable=true")
+            val changes = changed.joinToString(",") { "ch${it.channel}:${it.oldValue}->${it.targetValue}" }.ifEmpty { "unchanged" }
+            safeUsbLogI(
+                "FloweryUsbNative",
+                "USB_VOLUME_SET unit=${control.unitId} channel=${snapshot.channel} requestedFraction=$fraction " +
+                    "currentDb256=${snapshot.currentDb256} changes=$changes writable=true verified=true"
+            )
             Result.success(snapshot)
         } catch (error: Exception) {
             val rollbackErrors = mutableListOf<String>()
@@ -433,9 +616,20 @@ internal class UsbLibusbSession internal constructor(
                     val index = (control.unitId shl 8) or control.controlInterface
                     val value = (UAC_FEATURE_VOLUME_CONTROL shl 8) or change.channel
                     val payload = byteArrayOf(change.oldValue.toByte(), (change.oldValue ushr 8).toByte())
+                    safeUsbLogW(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_ROLLBACK_BEGIN unit=${control.unitId} channel=${change.channel} " +
+                            "fromDb256=${change.targetValue} restoreDb256=${change.oldValue}"
+                    )
                     val written = volumeControlTransfer("ROLLBACK_ch${change.channel}", 0x21, UAC2_CUR, value, index, payload, 2)
                     val verified = readCurrentVolume(control, change.channel)
-                    if (written != 2 || verified != change.oldValue) {
+                    val isVerified = written == 2 && verified == change.oldValue
+                    safeUsbLogI(
+                        "FloweryUsbNative",
+                        "USB_VOLUME_ROLLBACK_VERIFY unit=${control.unitId} channel=${change.channel} " +
+                            "transferred=$written readbackDb256=${verified ?: "unavailable"} verified=$isVerified"
+                    )
+                    if (!isVerified) {
                         rollbackErrors += "channel ${change.channel} restore verification failed"
                     }
                 } catch (rollbackError: Exception) {
@@ -451,12 +645,17 @@ internal class UsbLibusbSession internal constructor(
 
     /**
      * Applies the descriptor-advertised UAC1 endpoint sampling frequency.
-     * UAC2 clock controls are deliberately not inferred from endpoint data.
+     *
+     * Audio 1.0 §5.2.3.2.1–§5.2.3.2.3 defines endpoint SET_CUR and GET_CUR.
+     * Readback is attempted after a successful write. Some legacy devices do
+     * not implement GET_CUR reliably, so a failed/short read remains explicitly
+     * unverified rather than being presented as a confirmed clock rate.
      */
     @Synchronized
     fun setUac1SampleRate(endpointAddress: Int, sampleRate: Int): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
-        if (endpointAddress !in 1..127 || sampleRate !in 1..0xFFFFFF) {
+        // The UAC1 Sampling Frequency Control parameter is limited to 0x7FFFFF Hz.
+        if (endpointAddress !in 1..127 || sampleRate !in 1..0x7FFFFF) {
             return Result.failure(IllegalArgumentException("Invalid UAC1 endpoint sampling frequency"))
         }
         val payload = byteArrayOf(
@@ -470,7 +669,44 @@ internal class UsbLibusbSession internal constructor(
                 payload, payload.size, 1_000
             )
             safeUsbLogI("FloweryUsbNative", "UAC1_CLOCK_SET endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate transferred=$transferred")
-            if (transferred == payload.size) {
+            if (transferred != payload.size) {
+                return Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
+            }
+
+            val readback = ByteArray(3)
+            val readbackLength = controlTransfer.transfer(
+                0xA2, UAC1_GET_CUR, 0x0100, endpointAddress,
+                readback, readback.size, 1_000
+            )
+            if (readbackLength == readback.size) {
+                val activeRate = (readback[0].toInt() and 0xFF) or
+                    ((readback[1].toInt() and 0xFF) shl 8) or
+                    ((readback[2].toInt() and 0xFF) shl 16)
+                if (activeRate !in 1..0x7FFFFF) {
+                    return Result.failure(IllegalStateException("UAC1 GET_CUR returned an invalid sampling frequency: $activeRate"))
+                }
+                lastClockNegotiation = UacClockNegotiationSnapshot(
+                    requiredOutputHz = sampleRate,
+                    requiredSourceHz = sampleRate,
+                    activeSourceHz = activeRate,
+                    previousSourceHz = null,
+                    sourceWritable = true,
+                    confidence = if (activeRate == sampleRate) "verified" else "unconfirmed",
+                    sourceEntityId = null,
+                    pathEntityCount = 0,
+                    protocol = 0x00
+                )
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC1_CLOCK_READBACK endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate activeHz=$activeRate transferred=$readbackLength"
+                )
+                if (activeRate != sampleRate) {
+                    return Result.failure(IllegalStateException(
+                        "UAC1 endpoint clock mismatch: requested $sampleRate Hz, device reports $activeRate Hz"
+                    ))
+                }
+                Result.success(Unit)
+            } else {
                 lastClockNegotiation = UacClockNegotiationSnapshot(
                     requiredOutputHz = sampleRate,
                     requiredSourceHz = sampleRate,
@@ -482,10 +718,118 @@ internal class UsbLibusbSession internal constructor(
                     pathEntityCount = 0,
                     protocol = 0x00
                 )
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC1_CLOCK_READBACK_UNAVAILABLE endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate transferred=$readbackLength"
+                )
                 Result.success(Unit)
-            } else Result.failure(IllegalStateException("UAC1 SET_CUR sampling frequency failed: controlTransfer=$transferred"))
+            }
         } catch (error: Exception) {
             safeUsbLogE("FloweryUsbNative", "UAC1_CLOCK_SET_FAILED endpoint=0x${endpointAddress.toString(16)} requestedHz=$sampleRate", error)
+            Result.failure(error)
+        }
+    }
+
+    /**
+     * Reads the active UAC2 clock path capabilities without changing selector or
+     * source state. The returned rate is only a planning candidate: callers must
+     * rebuild the transport plan and PCM pipeline before starting playback.
+     */
+    @Synchronized
+    fun probeNearestUac2ClockOutputRate(
+        controlInterfaceNumber: Int,
+        paths: List<Uac2ClockPath>,
+        requestedOutputRateHz: Int
+    ): Result<Int> {
+        if (closed) return Result.failure(IllegalStateException("USB session is closed"))
+        if (controlInterfaceNumber !in 0..255 || requestedOutputRateHz <= 0 || paths.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Invalid UAC2 clock capability probe parameters"))
+        }
+        if (!ensureControlInterfaceClaimed(controlInterfaceNumber)) {
+            return Result.failure(IllegalStateException("Unable to claim USB AudioControl interface $controlInterfaceNumber"))
+        }
+        return try {
+            val candidates = mutableListOf<Int>()
+            val failures = mutableListOf<String>()
+            for (path in paths) {
+                if (!path.hasConsistentTopology() || path.sourceEntityId !in 1..255 ||
+                    !isUac2ControlPresent(path.sourceControls)) {
+                    failures += "invalid or uncontrollable clock source path"
+                    continue
+                }
+                var pathAvailable = true
+                for (selector in path.selectors) {
+                    if (selector.entityId !in 1..255 || selector.selectedPin !in 1..selector.inputSources.size ||
+                        !isValidUac2ClockSelectorControls(selector.controls)) {
+                        pathAvailable = false
+                        break
+                    }
+                    val selectorIndex = (selector.entityId shl 8) or controlInterfaceNumber
+                    val activePin = ByteArray(1)
+                    if (controlTransfer.transfer(0xA1, 0x01, 0x0100, selectorIndex, activePin, 1, 1_000) != 1 ||
+                        (activePin[0].toInt() and 0xff) != selector.selectedPin) {
+                        pathAvailable = false
+                        break
+                    }
+                }
+                if (!pathAvailable) {
+                    failures += "clock selector path is not currently active"
+                    continue
+                }
+                val ratios = mutableListOf<Uac2ClockMultiplierRatio>()
+                for (multiplier in path.multipliers) {
+                    if (multiplier.entityId !in 1..255 ||
+                        !isValidUac2ClockMultiplierControls(multiplier.controls)) {
+                        pathAvailable = false
+                        break
+                    }
+                    val index = (multiplier.entityId shl 8) or controlInterfaceNumber
+                    fun readRatio(control: Int): Long? {
+                        val bytes = ByteArray(4)
+                        val length = controlTransfer.transfer(
+                            0xA1, 0x01, control shl 8, index, bytes, bytes.size, 1_000
+                        )
+                        return if (length == 4) readU32(bytes, 0) else null
+                    }
+                    val numerator = readRatio(1)
+                    val denominator = readRatio(2)
+                    if (numerator == null || denominator == null || numerator <= 0L || denominator <= 0L) {
+                        pathAvailable = false
+                        break
+                    }
+                    ratios += Uac2ClockMultiplierRatio(numerator, denominator)
+                }
+                if (!pathAvailable) {
+                    failures += "unable to read a valid clock multiplier ratio"
+                    continue
+                }
+                val rangeBuffer = ByteArray(2 + 12 * 32)
+                val sourceIndex = (path.sourceEntityId shl 8) or controlInterfaceNumber
+                val transferred = controlTransfer.transfer(
+                    0xA1, 0x02, 0x0100, sourceIndex, rangeBuffer, rangeBuffer.size, 1_000
+                )
+                val ranges = parseUac2ClockFrequencyRanges(rangeBuffer, transferred)
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC2_CLOCK_PROBE_GET_RANGE entity=${path.sourceEntityId} " +
+                        "requestedOutputHz=$requestedOutputRateHz transferred=$transferred " +
+                        formatUac2ClockGetRangeDiagnostic(ranges, rangeBuffer, transferred, ratios)
+                )
+                if (ranges == null) {
+                    failures += "Clock Source GET_RANGE returned an invalid response"
+                    continue
+                }
+                selectNearestUac2ClockOutputRate(ranges, requestedOutputRateHz, ratios)
+                    ?.let(candidates::add)
+            }
+            val selected = candidates.minWithOrNull(
+                compareBy<Int> { kotlin.math.abs(it.toLong() - requestedOutputRateHz.toLong()) }.thenBy { it }
+            )
+            if (selected != null) Result.success(selected)
+            else Result.failure(IllegalStateException(
+                failures.firstOrNull() ?: "No active UAC2 clock path advertises a compatible output rate"
+            ))
+        } catch (error: Exception) {
             Result.failure(error)
         }
     }
@@ -506,13 +850,15 @@ internal class UsbLibusbSession internal constructor(
         selectorSourceControls: IntArray = intArrayOf(),
         clockMultiplierEntityId: Int = 0,
         clockMultiplierControls: Int = 0,
-        clockPaths: List<Uac2ClockPath> = emptyList()
+        clockPaths: List<Uac2ClockPath> = emptyList(),
+        protocol: Int = 0x20
     ): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
         if (controlInterfaceNumber !in 0..255 || clockSourceEntityId !in 0..255 ||
             clockControls !in 0..255 || sampleRate <= 0 ||
             clockSelectorEntityId !in 0..255 || clockSelectorControls !in 0..255 ||
-            clockMultiplierEntityId !in 0..255 || clockMultiplierControls !in 0..255) {
+            clockMultiplierEntityId !in 0..255 || clockMultiplierControls !in 0..255 ||
+            protocol !in setOf(0x20, 0x30)) {
             return Result.failure(IllegalArgumentException("Invalid UAC2 clock negotiation parameters"))
         }
         // UAC2 clock requests are addressed to the AudioControl interface. usbfs
@@ -534,18 +880,22 @@ internal class UsbLibusbSession internal constructor(
                 val range = ByteArray(2 + 12 * 32)
                 val length = controlTransfer.transfer(0xA1, 0x02, 0x0100, entityIndex, range, range.size, 1_000)
                 lastRangeLength = length
-                if (length < 2) return false
-                val count = (range[0].toInt() and 0xFF) or ((range[1].toInt() and 0xFF) shl 8)
-                if (count !in 1..32 || length < 2 + count * 12) return false
-                for (i in 0 until count) {
-                    val offset = 2 + i * 12
-                    val minimum = readU32(range, offset)
-                    val maximum = readU32(range, offset + 4)
-                    val resolution = readU32(range, offset + 8)
-                    if (minimum <= rate.toLong() && rate.toLong() <= maximum &&
-                        (resolution == 0L || (rate.toLong() - minimum) % resolution == 0L)) return true
+                val parsedRanges = parseUac2ClockFrequencyRanges(range, length)
+                val supportsRequestedRate = parsedRanges?.any { it.supports(rate) } == true
+                val rawHex = if (length in 1..range.size) {
+                    range.take(length).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                } else {
+                    ""
                 }
-                return false
+                val rangeSummary = parsedRanges?.joinToString(";") {
+                    "${it.minimumHz}-${it.maximumHz}/${it.resolutionHz}"
+                } ?: "invalid"
+                safeUsbLogI(
+                    "FloweryUsbNative",
+                    "UAC2_CLOCK_SOURCE_GET_RANGE entity=$sourceId requestedSourceHz=$rate " +
+                        "transferred=$length supportsRequested=$supportsRequestedRate ranges=$rangeSummary raw=$rawHex"
+                )
+                return supportsRequestedRate
             }
 
             fun canNegotiateSource(sourceId: Int, controls: Int, rate: Int): Boolean {
@@ -626,7 +976,7 @@ internal class UsbLibusbSession internal constructor(
                         if (selector.entityId !in 1..255 || selector.inputSources.isEmpty() ||
                             selector.inputSources.any { it !in 1..255 } ||
                             selector.selectedPin !in 1..selector.inputSources.size ||
-                            !isUac2ControlPresent(selector.controls)) {
+                            !isValidUac2ClockSelectorControls(selector.controls)) {
                             failures += "invalid selector descriptor controls"; valid = false; break
                         }
                         val selectorIndex = (selector.entityId shl 8) or controlInterfaceNumber
@@ -734,7 +1084,7 @@ internal class UsbLibusbSession internal constructor(
                         confidence = if (sourceHostProgrammable) "verified" else "read_only_matched",
                         sourceEntityId = path.sourceEntityId,
                         pathEntityCount = path.clockEntities.size,
-                        protocol = 0x20
+                        protocol = protocol
                     )
                     pendingClockRollback = { restoreState() }
                     return Result.success(Unit)
@@ -860,7 +1210,7 @@ internal class UsbLibusbSession internal constructor(
                     confidence = "read_only_matched",
                     sourceEntityId = selectedClockSource,
                     pathEntityCount = 1,
-                    protocol = 0x20
+                    protocol = protocol
                 )
                 return Result.success(Unit)
             }
@@ -895,7 +1245,7 @@ internal class UsbLibusbSession internal constructor(
                 confidence = "verified",
                 sourceEntityId = selectedClockSource,
                 pathEntityCount = 1,
-                protocol = 0x20
+                protocol = protocol
             )
             Result.success(Unit)
         } catch (error: Exception) {
@@ -925,7 +1275,11 @@ internal class UsbLibusbSession internal constructor(
         feedbackMaxPacketSize: Int,
         feedbackInterval: Int,
         feedbackIntervalMode: Int,
-        initialPositionMs: Long = 0L
+        initialPositionMs: Long = 0L,
+        uac2MetadataJson: String? = null,
+        descriptorSnapshot: ByteArray? = null,
+        vendorId: Int = 0,
+        productId: Int = 0
     ): Result<Unit> {
         if (closed) return Result.failure(IllegalStateException("USB session is closed"))
         return try {
@@ -933,7 +1287,8 @@ internal class UsbLibusbSession internal constructor(
                 nativeHandle, decoderHandle, endpointAddress, rawMaxPacketSize,
                 interval, sampleRate, channels,
                 validBits, subslotBytes, dataFormat, feedbackEndpointAddress,
-                feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs
+                feedbackMaxPacketSize, feedbackInterval, feedbackIntervalMode, initialPositionMs,
+                uac2MetadataJson, descriptorSnapshot, vendorId, productId
             )
             safeUsbLogI("FloweryUsbNative", "NATIVE_START result=$result sampleRate=$sampleRate channels=$channels validBits=$validBits subslotBytes=$subslotBytes dataFormat=$dataFormat endpoint=0x${endpointAddress.toString(16)} rawMaxPacketSize=$rawMaxPacketSize interval=$interval feedbackEndpoint=0x${feedbackEndpointAddress.toString(16)} feedbackPacketBytes=$feedbackMaxPacketSize feedbackInterval=$feedbackInterval feedbackIntervalMode=$feedbackIntervalMode initialPositionMs=$initialPositionMs")
             if (result == 0) Result.success(Unit)
@@ -1004,15 +1359,21 @@ internal class UsbLibusbSession internal constructor(
     @Synchronized
     fun rollbackClockNegotiation(): Result<Unit> {
         val rollback = pendingClockRollback ?: return Result.success(Unit)
-        pendingClockRollback = null
         return try {
             val errors = rollback()
-            if (errors.isEmpty()) Result.success(Unit)
-            else Result.failure(IllegalStateException(
-                "FATAL: unable to restore UAC2 clock state after playback startup failure: " +
-                    errors.joinToString()
-            ))
+            if (errors.isEmpty()) {
+                pendingClockRollback = null
+                Result.success(Unit)
+            } else {
+                // Keep the idempotent restore operation pending so close() can
+                // retry before releasing the USB control connection.
+                Result.failure(IllegalStateException(
+                    "FATAL: unable to restore UAC2 clock state after playback startup failure: " +
+                        errors.joinToString()
+                ))
+            }
         } catch (error: Exception) {
+            // A failed rollback remains pending for one final close-time attempt.
             Result.failure(IllegalStateException(
                 "FATAL: UAC2 clock rollback threw after playback startup failure", error
             ))
@@ -1048,6 +1409,15 @@ internal class UsbLibusbSession internal constructor(
         closed = true
         safeUsbLogI("FloweryUsbNative", "SESSION_CLOSE_BEGIN nativeHandle=$nativeHandle")
         closeUsbConnectionAfterNativeDrain(
+            beforeNativeClose = {
+                rollbackClockNegotiation().onFailure { error ->
+                    safeUsbLogE(
+                        "FloweryUsbNative",
+                        "FATAL: clock rollback failed during session close; proceeding only to drain native USB transfers",
+                        error
+                    )
+                }
+            },
             nativeClose = { NativeAudio.nativeCloseUsbAudioSession(nativeHandle) },
             closeConnection = {
                 // libusb_wrap_sys_device does not own or close this descriptor.

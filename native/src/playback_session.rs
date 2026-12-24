@@ -60,6 +60,7 @@ pub(super) fn session_ref(handle: jlong) -> Option<Arc<SessionState>> {
 }
 
 /// Whether another live AAudio session may already own or be preparing the shared output.
+#[cfg(target_os = "android")]
 pub(crate) fn has_other_active_aaudio_session(handle: jlong) -> bool {
     registry()
         .lock()
@@ -87,6 +88,7 @@ fn register_session(session: SessionState) -> jlong {
     }
 }
 
+#[cfg(test)]
 fn valid_route(route: i32) -> bool { (0..=3).contains(&route) }
 
 fn is_completed_stop_noop(current: i32, command: i32) -> bool {
@@ -149,6 +151,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         return std::ptr::null_mut();
     };
     let (source_rate, channels, source_bits, source_data_format) = {
+        #[allow(unused_mut)]
         let mut guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
         #[cfg(target_os = "android")]
         if let Err(error) = guard.prime_output_format() {

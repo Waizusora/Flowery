@@ -93,6 +93,36 @@ These are host-side descriptor and topology tests. They do not prove that a
 physical DAC's clock controls behave correctly or that a selected clock is
 stable during playback.
 
+## Physical UAC1 DAC descriptor regression fixture
+
+The captured physical UAC1 configuration is preserved at
+`native/tests/fixtures/uac1_dac_001f_0b23.hex`. It contains the exact 295-byte
+raw descriptor blob captured from USB VID:PID `0x001f:0x0b23`; the test does
+not synthesize or normalize the descriptor before parsing it.
+
+The native regression test
+`parses_and_plans_the_captured_physical_uac1_dac_descriptor` verifies:
+
+- Device USB version 2.00, VID/PID, total raw descriptor length, and the
+  277-byte configuration length.
+- UAC1 identification and both stereo playback alternates.
+- Alternate 1: 24-bit PCM / 3-byte subslot, 44.1/48 kHz, endpoint OUT
+  `0x02`, synchronous isochronous, 576-byte maximum packet.
+- Alternate 2: 16-bit PCM / 2-byte subslot, 44.1/48 kHz, endpoint OUT
+  `0x02`, synchronous isochronous, 384-byte maximum packet.
+- No explicit feedback endpoint on either synchronous playback alternate.
+- Planner selection for 44.1 kHz / 16-bit and 48 kHz / 24-bit, including
+  UAC1 sample-frequency control and the absence of UAC2 clock negotiation.
+- Rejection of direct 96/192 kHz transport plans because those rates are not
+  advertised by this descriptor. Higher-rate source playback must be
+  resampled to an advertised output rate before USB transport.
+
+This fixture-level regression protects the exact descriptor interpretation and
+planner tuple observed during physical testing. It does not simulate USB
+control transfers, host-controller scheduling, or audible output. The
+corresponding physical result is recorded in
+`docs/PHYSICAL_DEVICE_TESTING.md`.
+
 ## Format matrix
 
 | Source format | Decoder representation under test | USB subslot | Status |
@@ -110,6 +140,43 @@ stable during playback.
 | ALAC 24-bit | S32, valid bits left-aligned | 4 bytes | Pending CI |
 | ALAC 32-bit | Must be confirmed against actual Symphonia decoder output | 4 bytes | Not verified |
 | Other Symphonia codecs / sample formats | Must be measured per codec and bit depth | — | Not verified |
+
+## Physical UAC1 DAC regression reference
+
+The captured Full-Speed UAC1 DAC (VID:PID 0x001f:0x0b23) is a byte-exact
+regression fixture at `native/tests/fixtures/uac1_dac_001f_0b23.hex`. The
+295-byte capture contains an 18-byte device descriptor and a 277-byte
+configuration descriptor. It exposes stereo PCM on AudioStreaming interface 1:
+
+| Alternate | Output | Advertised rates | OUT endpoint | Synchronization | Max packet |
+|---|---:|---|---|---|---:|
+| 1 | 24 valid bits / 3-byte subslot | 44.1, 48 kHz | `0x02` | Synchronous | 576 bytes |
+| 2 | 16 valid bits / 2-byte subslot | 44.1, 48 kHz | `0x02` | Synchronous | 384 bytes |
+
+Both alternates use `bInterval=1`, advertise UAC1 endpoint sampling-frequency
+control, and have no explicit feedback endpoint. That absence is valid for
+these synchronous OUT alternates; it must not be generalized to asynchronous
+UAC1 endpoints.
+
+The 2026-12-15 physical run confirmed audible USB DAC output, seven successful
+playback starts, and matching UAC1 `SET_CUR` / `GET_CUR` clock values at
+44.1 and 48 kHz. Across 87 transfer-summary snapshots (56 at 44.1 kHz and 31
+at 48 kHz), transfer errors, packet errors, zero-padded frames, and ring-dry
+events were all zero. 96/192 kHz source material was converted to the DAC's
+maximum supported 48 kHz output rate; native 96/192 kHz DAC output is not
+claimed. Full tester notes and limitations are recorded in
+[Physical Device Testing](PHYSICAL_DEVICE_TESTING.md#usb-direct--uac1-physical-dac-validation-2026-12-15).
+
+Regression coverage spans descriptor parsing and adaptive planning:
+- `usb_audio.rs` parses the captured descriptor and checks both alternates,
+  endpoint geometry, synchronous mode, absent feedback, UAC1 rate control,
+  exact 44.1/48 kHz 24-bit plans, and rejection of direct 96/192 kHz transport.
+- `output_compatibility.rs` parses the same captured descriptor and verifies
+  that 96/192 kHz, stereo, 24-bit source material selects the advertised
+  48 kHz / 24-bit alternate with resampling required.
+
+These tests protect descriptor interpretation and planner decisions. They do
+not simulate physical USB transfers or replace repeat hardware testing.
 
 ## Explicit feedback cadence
 
@@ -151,9 +218,57 @@ all legal High-Speed transaction multipliers, and exact/over-capacity payloads.
 SuperSpeed is not treated as High-Speed. Its isochronous payload budget depends
 on the SuperSpeed Endpoint Companion Descriptor, including
 `wBytesPerInterval`; the USB 2.0 `wMaxPacketSize` calculation alone is
-insufficient. SuperSpeed descriptor parsing and runtime scheduling remain
-unsupported until companion-descriptor parsing and validation are implemented.
-These are host-side arithmetic tests, not physical controller or DAC validation.
+insufficient. SuperSpeed companion-descriptor parsing and runtime admission validation are now
+implemented (Stage 37). This does not by itself establish end-to-end SuperSpeed
+isochronous scheduling or physical controller/DAC behavior.
+
+## Compatibility and finalized transport tuple identity
+
+The adaptive USB planner has two distinct decisions: select a DAC-compatible
+output PCM tuple, then finalize the USB AudioStreaming transport at the
+clock-confirmed UAC2 rate. Before opening the native session, Flowery now
+requires the finalized transport plan to match the compatibility plan in all
+of these fields:
+
+- AudioStreaming interface number, alternate setting, and OUT endpoint address;
+- sample rate and channel count;
+- valid bit depth and subslot byte width;
+- wire data format.
+
+This prevents a transport planner from silently selecting a different
+alternate or endpoint that happens to support the same nominal PCM geometry.
+DoP is checked as a 24-bit PCM carrier at the transport boundary while its
+compatibility plan remains labelled DoP. Native DSD has its own descriptor and
+metadata validation path and is not passed through this PCM invariant.
+
+Kotlin regression tests reject mismatched interface, alternate, endpoint,
+sample rate, channel count, bit depth, subslot, and wire format. These tests
+validate the software planning contract; they do not prove that a physical DAC
+accepts the selected alternate or that the active clock remains stable.
+
+### Regression verification — finalized transport tuple
+
+The regression suite includes explicit positive and negative cases for exact
+interface/alternate/endpoint identity, sample rate, channel count, bit depth,
+subslot width, and wire-format agreement. It also verifies the DoP boundary:
+the compatibility tuple is labelled DoP while the AudioStreaming transport
+tuple is validated as a 24-bit PCM carrier. The runtime computes the expected
+wire format before invoking this invariant, so the validation receives a
+well-defined format for PCM, PCM8, and IEEE-float transport.
+
+After correcting the Kotlin declaration order, GitHub Actions run
+`49137502621` on branch `try` completed successfully at commit
+`e54abea5b1da888df73dc52d8a1024c701b5e56d`. The run passed native unit tests,
+generated lyric-format fixture verification, Kotlin/JNI declaration checks,
+Android background-test harness syntax validation, Android libusb 1.0.30
+version/SONAME/ELF ABI checks, Rust Clippy for Android targets, native Android
+target compilation, Android JVM unit tests, debug and release APK builds,
+Android lint, and SQLite emulator instrumentation tests. The Kotlin tuple
+regressions above are included in the Android JVM unit-test task.
+
+This CI result verifies the software regression suite and build integration.
+It does not replace physical DAC testing, USB bus capture, or confirmation of
+the active hardware clock and endpoint behavior.
 
 ## USB packet payload path
 
@@ -292,11 +407,11 @@ or USB endpoint behavior; those remain separate runtime and hardware checks.
 
 The worker records the interval between accepted feedback callback completion
 timestamps (not worker processing timestamps), the maximum observed interval,
-and the count of intervals exceeding twice the descriptor-advertised polling
+and the count of intervals exceeding four times the descriptor-advertised polling
 interval. The periodic transfer summary also reports average and maximum
 feedback callback-to-worker dispatch latency and its sample count. This separates
 USB callback cadence from delays in the worker event loop. A compact cadence
-diagnostic is emitted every 64 accepted samples. The two-period threshold is an observability heuristic
+diagnostic is emitted every 64 accepted samples. The four-period threshold is an observability heuristic
 that tolerates ordinary host scheduling jitter; it is not a USB compliance
 verdict or proof of DAC clock quality. A zero/unknown expected interval does
 not classify a callback as delayed. When the worker detects a stale feedback
@@ -377,9 +492,10 @@ size: 3 bytes at Full-Speed and 4 bytes at High-Speed. The runtime validates
 this independently of the playback OUT endpoint's packet capacity and rejects
 mismatched sizes, including High-Speed transaction-multiplier encodings. The
 same pure validator is covered by native unit tests so the Android-only stream
-startup path does not contain an untested duplicate rule. SuperSpeed remains
-rejected until its endpoint companion descriptor and service-interval payload
-rules are implemented.
+startup path does not contain an untested duplicate rule. SuperSpeed playback admission now requires validated endpoint companion
+metadata and a service-interval payload within the runtime's supported bound.
+This companion gate is not a claim that SuperSpeed scheduling or physical DAC
+playback has been validated.
 
 
 ## Stage 35 CI verification
@@ -389,9 +505,9 @@ The current software baseline on branch `try` is commit
 `46608756783` completed successfully: native unit tests, Kotlin/JNI contract
 validation, Android native target compilation, Android unit tests, and debug /
 release APK builds all passed. This result does not substitute for physical
-UAC1/UAC2 DAC testing or USB payload capture. SuperSpeed remains unsupported
-until endpoint companion descriptor handling and service-interval payload
-validation are implemented.
+UAC1/UAC2 DAC testing or USB payload capture. At this Stage 35 baseline,
+SuperSpeed companion handling had not yet been implemented; Stage 37 below
+records the subsequent implementation and its current hardware-validation limits.
 
 
 ## Stage 36 malformed descriptor regression
@@ -453,3 +569,194 @@ chunk. Misaligned input and writes after the terminal state remain errors. The
 strict `push` wrapper still reports a full queue as an error for callers that
 cannot wait. Native tests cover the full-queue result and a producer that
 completes only after the consumer releases space.
+
+
+## Stage 37 SuperSpeed isochronous companion validation
+
+For SuperSpeed isochronous playback alternates, the parser now requires the
+six-byte USB SuperSpeed Endpoint Companion Descriptor (descriptor type 0x30).
+It validates the burst and Mult fields, rejects reserved bits and the
+SuperSpeedPlus companion extension (not supported), and requires a non-zero
+`wBytesPerInterval`. The endpoint's `wMaxPacketSize` must be in the legal
+SuperSpeed range. The advertised service-interval payload must not exceed
+`wMaxPacketSize * (bMaxBurst + 1) * (Mult + 1)`; malformed or over-capacity
+companions invalidate the alternate rather than being silently ignored.
+
+Runtime admission repeats the relevant metadata checks after the native
+session reports SuperSpeed or SuperSpeedPlus. Missing or invalid companion
+metadata causes the native session to be closed and playback admission to
+fail closed. The runtime currently caps `wBytesPerInterval` at 48,000 bytes;
+this is an application support limit, not the USB specification's theoretical
+maximum. SuperSpeedPlus companion metadata is not supported.
+
+Regression tests cover descriptor length/type, burst and Mult bounds,
+reserved/unsupported fields, zero and over-capacity interval payloads,
+oversized endpoint packet values, valid companion metadata, and runtime
+admission boundaries.
+
+CI run 47836068090 on branch `try` completed successfully, including native
+tests, Kotlin/JNI validation, Android native compilation, and the Android
+build/test workflow. This verifies the software parser and admission policy.
+No physical SuperSpeed DAC/controller test or USB bus capture has yet been
+performed, so SuperSpeed playback remains hardware-unverified.
+
+## DAC-clock-confirmed PCM resampler regression
+
+The compatibility planner now treats UAC2 and UAC3 AudioStreaming alternates
+without descriptor sample-rate lists as provisional clock candidates. The
+AudioControl Clock Source GET_RANGE remains authoritative; a provisional rate
+must not be treated as a confirmed hardware rate. When a confirmed rate is
+provided, the planner preserves it as the PCM output rate and records the
+protocol-specific clock authority.
+
+Regression coverage includes:
+
+- A 44.1 kHz source on a 48 kHz-only UAC2 DAC: the compatibility plan selects
+  48 kHz, marks resampling required, and the PCM output pipeline emits complete
+  stereo 24-bit frames at the 48 kHz output timeline.
+- A multi-rate DAC supporting 44.1 kHz and 48 kHz: a confirmed 44.1 kHz clock
+  preserves the native source rate without resampling; a confirmed 48 kHz clock
+  selects 48 kHz and requires resampling.
+- UAC3 provisional and confirmed clock-rate planner cases, including the
+  protocol-specific rate-authority labels.
+- Existing reference-DAC tests continue to check bit-depth selection and
+  output-frame / byte-count consistency.
+
+The Android runtime probes the active UAC2/UAC3 clock path, closes the
+provisional session, and re-enters planning with the confirmed output rate.
+The rebuilt compatibility plan is required to preserve that exact rate; the
+transport plan is then checked against the compatibility tuple (interface,
+alternate, endpoint, rate, channels, bit depth, subslot, and wire format).
+Final startup probes the clock again and rejects a changed rate rather than
+starting a transport/resampler mismatch.
+
+GitHub Actions run 49224469210 completed successfully on commit
+`a3541471a52fd5bb89e67dc3e672cd78e6a7f9db`. Native unit tests, Android JVM
+unit tests, Rust Clippy diagnostics, Android native compilation, debug/release
+APK builds, lint, and SQLite emulator instrumentation tests passed.
+
+This verifies the software planner, resampler output framing, runtime planning
+guards, and Android build/test integration. It does not verify a physical DAC's
+clock transition, actual endpoint timing, analog output, or USB bus payload.
+Physical tests with a 48 kHz-only DAC and a multi-rate DAC, plus a USB bus
+capture, remain required before declaring USB Direct hardware-ready.
+
+## USB PCM startup prebuffer
+
+The USB streaming worker now waits for the PCM decoder/resampler queue to
+reach the same conservative reserve used by underrun recovery before it submits
+the initial isochronous playback ring. This prevents playback from starting
+while the producer is still priming its first output frames. The wait is
+bounded to two seconds, observes stream cancellation and producer errors, and
+fails startup rather than submitting an empty ring after a timeout. Short
+streams are allowed to start with their available frames once the producer
+reports EOF; an empty stream at EOF is rejected.
+
+Regression tests cover reaching the prebuffer watermark, short-stream EOF,
+empty EOF, timeout, and cancellation. These are software tests only: physical
+validation must confirm that ordinary playback starts without
+`USB_RING_DRY`, including resampled 96/192 kHz sources routed to a 44.1/48 kHz
+UAC1 DAC. The change does not alter UAC1 descriptor parsing, endpoint
+synchronization, clock negotiation, or UAC2 behavior.
+
+
+## Feedback status semantics when an endpoint is not configured
+
+The runtime status field `feedbackStale` now applies only when the selected
+stream has an explicit feedback endpoint. If `feedbackEndpointConfigured=false`,
+then `feedbackStale=false`: the absence of feedback samples is expected and is
+not a stale-clock condition. This covers synchronous and adaptive endpoint
+modes that do not use explicit feedback. For streams with an explicit feedback
+endpoint, the existing 500 ms freshness threshold and feedback reacquisition
+behavior are unchanged.
+
+Native regression tests cover both cases: an absent endpoint never reports
+stale, while a configured endpoint preserves the tracker's stale/fresh result.
+The change affects diagnostics only; it does not alter endpoint selection,
+clock negotiation, or packet scheduling. On the captured AB17X descriptor,
+both playback alternates are synchronous (sync type 3) and have no feedback
+endpoint, so `feedbackStale` is not applicable to those streams.
+
+
+## MP-9B physical feedback and callback cadence observations (2026-12-20)
+
+Source: [flowery-usb-sync.log](https://github.com/Waizusora/log/blob/main/flowery-usb-sync.log).
+Six UAC2 JA11 sessions (PCM24 at 44.1, 48, 88.2, 96, 176.4, and 192 kHz)
+used the configured explicit feedback endpoint. All six acquired feedback and
+completed playback with natural EOF and successful stream-end status.
+
+At stream startup, the first feedback poll sometimes returned a zero-length
+payload (`received=0, expected=4`). The worker entered the existing
+non-terminal `USB_FEEDBACK_ACQUIRE_RETRY` path and later accepted feedback.
+One early 88.2 kHz sample was a stale neighbouring 48 kHz estimate and was
+rejected during acquisition; subsequent samples converged. This is an observed
+startup transient, not a steady-state transport error in this capture.
+
+| Nominal rate | Last observed estimate | Maximum callback interval | Delayed intervals |
+|---:|---:|---:|---:|
+| 44.1 kHz | 44,058.656 Hz | 5.037 ms | 3 |
+| 48 kHz | 48,000.000 Hz | 4.056 ms | 1 |
+| 88.2 kHz | 88,105.144 Hz | 9.217 ms | 14 |
+| 96 kHz | 96,000.000 Hz | 5.658 ms | 13 |
+| 176.4 kHz | 176,260.269 Hz | 7.016 ms | 1 |
+| 192 kHz | 192,000.000 Hz | 3.802 ms | 0 |
+
+The descriptor-advertised feedback polling interval is 1 ms. The current
+`feedback_interval_is_delayed` classification marks an interval delayed only
+when it exceeds four descriptor periods (>4 ms); equality is not delayed.
+The observed callback maxima and delayed counts therefore describe occasional
+late observations, especially at 88.2/96 kHz. The capture does not establish
+why those callbacks were late. Importantly, the corresponding transfer
+summaries show zero transfer/packet errors, zero ring-dry events, zero PCM
+queue waits, and zero-padded frames; all six streams reached successful EOF.
+There is no evidence in this log that the delayed feedback callbacks caused
+audio loss.
+
+UAC1 AB17X uses synchronous data endpoints with no explicit feedback endpoint.
+For those streams, `feedbackStale=false` means feedback is not configured and
+not applicable; it must not be interpreted as a measured feedback lock.
+
+No scheduler or delayed-interval threshold change is justified by this capture
+alone. Keep the existing four-period classification and continue monitoring
+callback cadence under additional host load. These observations are physical
+runtime diagnostics, not a USB bus trace or analog measurement.
+
+
+## MP-9E physical interactive-control transport observations (2026-12-24)
+
+Source: tester-supplied Android logcat capture `log.log`, reviewed with the
+physical listening result. The tested paths were AB17X UAC1 at PCM24/48 kHz
+(Full-Speed, synchronous endpoint `0x02`; 96 kHz source resampled to 48 kHz)
+and JA11 UAC2 at PCM24/96 kHz (High-Speed, asynchronous endpoint `0x04`,
+feedback endpoint `0x85`). Clock readback was verified on both paths.
+
+The capture contains 25 transfer-summary snapshots (12 UAC1 and 13 UAC2).
+Every snapshot reports zero transfer errors, packet errors, zero-padded
+frames, and ring-dry events; all 25 have matching expected and actual byte
+counts. PCM queue waits were 2 in the UAC1 snapshots and 0 in the UAC2
+snapshots. Volume writes were read back successfully for both channels on
+both DACs.
+
+Pause/resume telemetry includes 17 paused idle-wait observations and 10
+resume-rebuffer/recovery pairs. The event counts are log observations, not a
+verified count of independent manual control cycles. The tester reported
+smooth audible output without clicks, dropouts, or pauses.
+
+**Do not interpret the log as entirely error-free.** The JA11 feedback
+endpoint returned two zero-length startup packets and entered the retry path;
+later feedback samples were observed. One subsequent JA11 stream terminated
+with feedback transfer status 5 after 6,257 completed transfers
+(`USB_STREAM_END status=-1`). The cause is not established by this capture.
+The tester did not hear an interruption, but the event remains a tracked
+transport diagnostic rather than a clean stream-end pass.
+
+The capture records 12 normal stop endings (`status=0`, `error=none`),
+one feedback-error ending, six session-open events, and five native-drain
+markers; the final playback session is still active at the end of the capture.
+No unsafe-close marker appears. These observations support the tested
+interactive behavior and the five recorded native drains, but they do not
+prove teardown completion for the final active session.
+
+This evidence is limited to the captured physical sessions. It does not
+replace USB bus analysis, electrical/analog loopback, or independent
+bit-perfect output verification.

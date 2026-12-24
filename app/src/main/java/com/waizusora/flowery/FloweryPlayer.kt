@@ -238,13 +238,57 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                             "Unable to seek the decoder to the requested USB playback start position"
                         }
                     }
-                    val directUsb = UsbNativePlaybackSession.open(
-                        context, handle, sourceRate, channels, sourceBits, sourceDataFormat
+                    val dsdUsbMode = DsdUsbPreferences.read(context)
+                    val transportMode = when (dsdUsbMode) {
+                        DsdUsbOutputMode.Auto -> DsdUsbTransportMode.Auto
+                        DsdUsbOutputMode.Dop -> DsdUsbTransportMode.Dop
+                        DsdUsbOutputMode.Pcm -> DsdUsbTransportMode.Pcm
+                    }
+                    var directUsb = UsbNativePlaybackSession.open(
+                        context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
+                        dsdTransportMode = transportMode,
+                        allowDop = isDopAuthorizedForSession(
+                            dsdUsbMode,
+                            allowDopInAuto = DsdUsbPreferences.readAllowDopInAuto(context)
+                        )
                     ).getOrThrow()
                     usbPlaybackSession = directUsb
                     val applySafeStartupVolume = !safeUsbVolumeInitialized
-                    directUsb.start(actualStartPositionMs, applySafeStartupVolume = applySafeStartupVolume).getOrThrow()
-                    if (applySafeStartupVolume) safeUsbVolumeInitialized = true
+                    val initialUsbStart = directUsb.start(
+                        actualStartPositionMs,
+                        applySafeStartupVolume = applySafeStartupVolume
+                    )
+                    if (initialUsbStart.isFailure && directUsb.canFallbackToPcmOnStartFailure(initialUsbStart.exceptionOrNull())) {
+                        val nativeDsdFailure = initialUsbStart.exceptionOrNull()
+                        runCatching { directUsb.close() }
+                        val resetPositionMs = NativeAudio.nativeSeekStreamDecoder(handle, actualStartPositionMs)
+                        check(resetPositionMs >= 0L) {
+                            "Unable to restore the DSD source position before PCM fallback"
+                        }
+                        actualStartPositionMs = resetPositionMs
+                        directUsb = UsbNativePlaybackSession.open(
+                            context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
+                            dsdTransportMode = DsdUsbTransportMode.Pcm
+                        ).getOrThrow()
+                        usbPlaybackSession = directUsb
+                        directUsb.start(
+                            actualStartPositionMs,
+                            applySafeStartupVolume = applySafeStartupVolume
+                        ).getOrElse { fallbackError ->
+                            throw IllegalStateException(
+                                "Native DSD clock negotiation failed and DSD-to-PCM USB fallback also failed",
+                                fallbackError
+                            )
+                        }
+                        if (nativeDsdFailure != null) {
+                            Log.w("FloweryPlayer", "Native DSD negotiation failed; using DSD-to-PCM USB output", nativeDsdFailure)
+                        }
+                    } else {
+                        initialUsbStart.getOrThrow()
+                    }
+                    if (applySafeStartupVolume && directUsb.isHardwareVolumeAvailable() && directUsb.hasHardwareVolumeControl()) {
+                        safeUsbVolumeInitialized = true
+                    }
                     pendingSeekMs.getAndSet(-1L).takeIf { it >= 0L }?.let { queued ->
                         directUsb.seek(segmentStartMs + queued.coerceAtLeast(0L)).getOrThrow()
                     }
@@ -265,10 +309,10 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     if (startPaused || shouldStartPaused) {
                         directUsb.pause().getOrThrow()
                         paused = true
-                        onState("Paused · native USB audio")
+                        onState("Paused · ${directUsb.outputFormatLabel}")
                     } else {
                         paused = false
-                        onState("Playing · native USB audio · ${sourceRate} Hz · ${channels} ch")
+                        onState("Playing · ${directUsb.outputFormatLabel} · ${directUsb.outputSampleRateHz} Hz · ${channels} ch")
                     }
                     val openedUsbTarget = selectedTarget
                     var routeWatchTicks = 0
@@ -610,23 +654,28 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 Thread.currentThread().interrupt()
             } catch (error: Throwable) {
                 sessionFailed = true
-                val streamPumpStatus = if (handle != 0L) {
+                // USB Direct owns its own libusb isochronous workers; it never registers
+                // an AAudio Rust stream-pump worker. Querying that registry for a USB
+                // failure always returns the misleading "worker unavailable" sentinel.
+                val streamPumpDiagnosticsApplicable = handle != 0L && !usbRouteActive
+                val streamPumpStatus = if (streamPumpDiagnosticsApplicable) {
                     runCatching { NativeAudio.nativeGetStreamPumpStatus(handle) }
                         .getOrDefault(Int.MIN_VALUE)
                 } else {
                     Int.MIN_VALUE
                 }
-                val streamPumpError = if (handle != 0L) {
-                    runCatching { NativeAudio.nativeGetStreamPumpError(handle) }
+                val streamPumpError = when {
+                    handle == 0L -> "No active decoder handle"
+                    usbRouteActive -> "not_applicable_for_usb_direct"
+                    else -> runCatching { NativeAudio.nativeGetStreamPumpError(handle) }
                         .getOrElse { "Unable to read stream-pump error: ${it.message}" }
-                } else {
-                    "No active decoder handle"
                 }
+                val failureBackend = if (usbRouteActive) "USB_DIRECT" else "AAUDIO"
                 Log.e(
                     "FloweryDiagnostics",
-                    "PLAYBACK_ENGINE_FAILURE generation=$generation decoderHandle=$handle " +
-                        "sessionHandle=$sessionHandle streamPumpStatus=$streamPumpStatus " +
-                        "streamPumpError=${streamPumpError.replace('\n', ' ')}",
+                    "PLAYBACK_ENGINE_FAILURE generation=$generation backend=$failureBackend " +
+                        "decoderHandle=$handle sessionHandle=$sessionHandle " +
+                        "streamPumpStatus=$streamPumpStatus streamPumpError=${streamPumpError.replace('\n', ' ')}",
                     error
                 )
                 if (!stopped.get()) onState("Playback error: ${error.message ?: error.javaClass.simpleName}")

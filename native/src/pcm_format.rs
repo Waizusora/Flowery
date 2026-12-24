@@ -298,7 +298,7 @@ impl UsbPcmSamples {
         Ok(match decoded {
             GenericAudioBufferRef::U8(buffer) => Self::U8(interleave(&buffer)),
             GenericAudioBufferRef::S16(buffer) => Self::S16(interleave(&buffer)),
-            GenericAudioBufferRef::S24(buffer) => Self::S24(interleave(&buffer).into_iter().map(|sample| sample.inner()).collect()),
+            GenericAudioBufferRef::S24(buffer) => Self::S24(buffer.iter_interleaved().map(|sample| sample.inner()).collect()),
             GenericAudioBufferRef::S32(buffer) => Self::S32(interleave(&buffer)),
             GenericAudioBufferRef::F32(buffer) => Self::F32(interleave(&buffer)),
             GenericAudioBufferRef::F64(buffer) => Self::F64(interleave(&buffer)),
@@ -339,8 +339,32 @@ impl UsbPcmSamples {
         }
     }
 
+    /// Discard a bounded prefix without allocating a temporary PCM chunk.
+    /// All variants contain Copy sample types, so compaction is a direct move.
+    pub fn discard_prefix(&mut self, count: usize) -> usize {
+        macro_rules! discard {
+            ($values:expr) => {{
+                let take = count.min($values.len());
+                let remaining = $values.len() - take;
+                $values.copy_within(take.., 0);
+                $values.truncate(remaining);
+                take
+            }};
+        }
+        match self {
+            Self::Empty => 0,
+            Self::U8(values) => discard!(values),
+            Self::S16(values) => discard!(values),
+            Self::S24(values) => discard!(values),
+            Self::S32(values) => discard!(values),
+            Self::F32(values) => discard!(values),
+            Self::F64(values) => discard!(values),
+        }
+    }
+
     /// Preserve the original allocating drain API for USB Direct callers.
     /// Android AAudio uses `drain_into` with a reusable destination buffer.
+    #[allow(dead_code)] // Retained for USB Direct callers that need an owned PCM chunk.
     pub fn drain(&mut self, count: usize) -> Self {
         let mut output = Self::Empty;
         self.drain_into(count, &mut output)
@@ -392,6 +416,7 @@ impl UsbPcmSamples {
     }
 
     /// Allocation capacity in typed samples, used by the AAudio worker telemetry.
+    #[allow(dead_code)] // Retained for bounded-buffer diagnostics when the worker exposes capacity.
     pub fn capacity(&self) -> usize {
         match self {
             Self::Empty => 0,
@@ -450,6 +475,36 @@ mod reusable_pcm_chunk_tests {
             assert_eq!(next_capacity, capacity, "chunk buffer allocation should be retained");
             source.drain_into(2, &mut output).unwrap();
             assert_eq!(output.len(), 0);
+        }
+    }
+
+    #[test]
+    fn discard_prefix_compacts_samples_without_changing_capacity() {
+        let mut cases = [
+            UsbPcmSamples::U8(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S16(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S24(vec![1, 2, 3, 4]),
+            UsbPcmSamples::S32(vec![1, 2, 3, 4]),
+            UsbPcmSamples::F32(vec![1.0, 2.0, 3.0, 4.0]),
+            UsbPcmSamples::F64(vec![1.0, 2.0, 3.0, 4.0]),
+        ];
+        for samples in &mut cases {
+            let capacity = samples.capacity();
+            assert_eq!(samples.discard_prefix(2), 2);
+            assert_eq!(samples.len(), 2);
+            assert_eq!(samples.capacity(), capacity);
+            match samples {
+                UsbPcmSamples::U8(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S16(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S24(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::S32(values) => assert_eq!(values, &[3, 4]),
+                UsbPcmSamples::F32(values) => assert_eq!(values, &[3.0, 4.0]),
+                UsbPcmSamples::F64(values) => assert_eq!(values, &[3.0, 4.0]),
+                UsbPcmSamples::Empty => unreachable!(),
+            }
+            assert_eq!(samples.discard_prefix(usize::MAX), 2);
+            assert_eq!(samples.len(), 0);
+            assert_eq!(samples.discard_prefix(1), 0);
         }
     }
 
@@ -552,7 +607,7 @@ pub(super) fn encode_usb_integer_pcm(
     match samples {
         UsbPcmSamples::F32(values)
             if matches!(format.valid_bits, 16 | 24 | 32)
-                && matches!(format.subslot_bytes, 2 | 3 | 4)
+                && matches!(format.subslot_bytes, 2..=4)
                 && format.valid_bits as u16 <= format.subslot_bytes as u16 * 8 =>
         {
             // Symphonia emits normalized float PCM for lossy codecs. Convert
@@ -592,7 +647,7 @@ pub(super) fn encode_usb_integer_pcm(
         // a 32-bit subslot.
         UsbPcmSamples::S32(values)
             if matches!(format.valid_bits, 16 | 24 | 32)
-                && matches!(format.subslot_bytes, 2 | 3 | 4)
+                && matches!(format.subslot_bytes, 2..=4)
                 && format.valid_bits as u16 <= format.subslot_bytes as u16 * 8 =>
         {
             let padding = if format.subslot_bytes == 4 {
@@ -637,7 +692,7 @@ fn validate_sample_alignment(
     samples: &UsbPcmSamples,
     format: PcmFormat,
 ) -> Result<(), &'static str> {
-    if samples.len() % usize::from(format.channels) != 0 {
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
         return Err("Decoded PCM sample count is not channel-frame aligned");
     }
     Ok(())
@@ -708,7 +763,7 @@ pub(super) fn encode_normalized_usb_pcm(
     output: &mut Vec<u8>,
 ) -> Result<(), &'static str> {
     let format = format.validate()?;
-    if samples.len() % usize::from(format.channels) != 0 {
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
         return Err("Normalized PCM sample count is not channel-frame aligned");
     }
     match data_format {
@@ -743,10 +798,45 @@ pub(super) fn encode_normalized_usb_pcm(
 }
 
 
+/// Packs already-quantized DSD-to-PCM codes into a negotiated USB Type I
+/// integer PCM subslot. The DSD quantizer has already applied its dither, so
+/// this boundary only performs the descriptor-required left alignment.
+pub(super) fn encode_dsd_pcm_codes(
+    samples: &[i32],
+    source_bits: u8,
+    format: PcmFormat,
+    data_format: u8,
+    output: &mut Vec<u8>,
+) -> Result<(), &'static str> {
+    let format = format.validate()?;
+    if data_format != 1
+        || !matches!(source_bits, 16 | 20 | 24 | 32)
+        || source_bits != format.valid_bits
+        || format.valid_bits as u16 > format.subslot_bytes as u16 * 8
+        || !matches!(format.subslot_bytes, 2..=4)
+    {
+        return Err("DSD PCM precision does not match the negotiated USB integer PCM subslot");
+    }
+    if !samples.len().is_multiple_of(usize::from(format.channels)) {
+        return Err("DSD PCM sample count is not aligned to complete channel frames");
+    }
+
+    let minimum = -(1_i64 << (source_bits - 1));
+    let maximum = (1_i64 << (source_bits - 1)) - 1;
+    let left_shift = u32::from(format.subslot_bytes) * 8 - u32::from(source_bits);
+    output.clear();
+    output.reserve(samples.len().saturating_mul(usize::from(format.subslot_bytes)));
+    for &sample in samples {
+        let quantized = i64::from(sample).clamp(minimum, maximum);
+        let aligned = quantized << left_shift;
+        output.extend_from_slice(&aligned.to_le_bytes()[..usize::from(format.subslot_bytes)]);
+    }
+    Ok(())
+}
+
 /// Stateful conversion boundary for a negotiated USB DAC tuple.
 /// Exact source/output tuple matches retain the typed integer fast path.
 pub(super) struct UsbPcmOutputPipeline {
-    source_rate: u32,
     source_bits: u8,
     source_data_format: u8,
     output_format: PcmFormat,
@@ -799,15 +889,13 @@ impl UsbPcmOutputPipeline {
         let apply_dither = output_data_format != 3
             && output_format.valid_bits < source_bits;
         Ok(Self {
-            source_rate, source_bits, source_data_format, output_format,
+            source_bits, source_data_format, output_format,
             output_data_format, passthrough, resampler,
             dither: TpdfDither::new(dither_seed),
             apply_dither, finished: false,
         })
     }
 
-    pub fn source_rate(&self) -> u32 { self.source_rate }
-    pub fn output_rate(&self) -> u32 { self.output_format.sample_rate }
     pub fn is_resampling(&self) -> bool { self.resampler.is_some() }
     pub fn is_passthrough(&self) -> bool { self.passthrough }
 
@@ -861,7 +949,6 @@ impl UsbPcmOutputPipeline {
         Ok(output)
     }
 
-    pub fn source_data_format(&self) -> u8 { self.source_data_format }
 }
 
 #[cfg(test)]
@@ -1431,4 +1518,53 @@ mod tests {
             "a new post-seek pipeline must start from clean deterministic state");
     }
 
+}
+
+
+#[cfg(test)]
+mod dsd_pcm_usb_subslot_tests {
+    use super::{encode_dsd_pcm_codes, PcmFormat};
+
+    #[test]
+    fn packs_twenty_bit_dsd_pcm_left_aligned_in_three_byte_subslots() {
+        let format = PcmFormat {
+            sample_rate: 44_100,
+            channels: 2,
+            valid_bits: 20,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        encode_dsd_pcm_codes(&[0x1_2345, -1], 20, format, 1, &mut output).unwrap();
+        assert_eq!(output, [0x50, 0x34, 0x12, 0xf0, 0xff, 0xff]);
+    }
+
+    #[test]
+    fn packs_twenty_four_bit_dsd_pcm_left_aligned_in_four_byte_subslots() {
+        let format = PcmFormat {
+            sample_rate: 88_200,
+            channels: 1,
+            valid_bits: 24,
+            subslot_bytes: 4,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        encode_dsd_pcm_codes(&[0x12_3456, -1], 24, format, 1, &mut output).unwrap();
+        assert_eq!(output, [0x00, 0x56, 0x34, 0x12, 0x00, 0xff, 0xff, 0xff]);
+    }
+
+    #[test]
+    fn rejects_mismatched_depth_non_pcm_format_and_incomplete_channel_frame() {
+        let format = PcmFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            valid_bits: 24,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        assert!(encode_dsd_pcm_codes(&[1, 2], 20, format, 1, &mut output).is_err());
+        assert!(encode_dsd_pcm_codes(&[1, 2], 24, format, 3, &mut output).is_err());
+        assert!(encode_dsd_pcm_codes(&[1], 24, format, 1, &mut output).is_err());
+    }
 }

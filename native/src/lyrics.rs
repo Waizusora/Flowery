@@ -187,6 +187,26 @@ mod tests {
     use super::{current_lyric_index, parse_lrc, parse_plain_lyrics};
 
     #[test]
+    fn parses_authoritative_enhanced_lrc_golden_fixture_without_timing_or_text_loss() {
+        let source = include_str!("../../app/src/test/resources/lyrics/Idol.lrc");
+        let expected = include_str!("../../app/src/test/resources/lyrics/Idol.expected.tsv");
+        let lines = parse_lrc(source);
+        let expected_lines: Vec<(i64, String)> = expected.lines().map(|row| {
+            let (time, text) = row.split_once('\t').expect("expected TSV row");
+            (time.parse().expect("timestamp"), text.to_owned())
+        }).collect();
+
+        assert_eq!(lines.len(), expected_lines.len());
+        for (actual, (time_ms, text)) in lines.iter().zip(expected_lines.iter()) {
+            assert_eq!(actual.time_ms, *time_ms);
+            assert_eq!(&actual.text, text);
+            assert!(actual.synchronized);
+        }
+        assert_eq!(lines.iter().map(|line| line.words.len()).sum::<usize>(), 597);
+        assert!(lines.iter().all(|line| !line.words.is_empty()));
+    }
+
+    #[test]
     fn parses_multiple_timestamps_and_sorts_entries() {
         let lines = parse_lrc("[00:02.5][00:01.25]Second\n[00:03.125]Third");
         assert_eq!(lines.len(), 3);

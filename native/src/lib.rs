@@ -6,6 +6,7 @@ mod catalog;
 mod queue;
 mod playback_controller;
 mod playback_session;
+#[cfg(test)]
 mod gapless;
 mod playlists;
 mod pcm_format;
@@ -14,6 +15,22 @@ mod playback_policy;
 mod usb_audio;
 mod output_compatibility;
 mod high_quality_resampler;
+mod dsd_engine;
+mod dsd_pipeline;
+mod dsd_usb_transport;
+#[allow(dead_code)]
+mod dsd_uac2_profiles;
+#[allow(dead_code)]
+mod dsd_uac2_profile_manifest;
+mod dsd_uac2_metadata;
+#[allow(dead_code)]
+mod dsd_file_reader;
+#[allow(dead_code)]
+mod dst_decoder;
+#[allow(dead_code)]
+mod dst_crc;
+#[allow(dead_code)]
+mod dst_dff_reader;
 mod replay_gain;
 mod usb_uac2;
 mod usb_isochronous;
@@ -32,6 +49,36 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
+    mut env: JNIEnv, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
+    actual_vendor_id: jint, actual_product_id: jint,
+) -> jstring {
+    let json = match env.get_string(&metadata_json) {
+        Ok(value) => value.to_string_lossy().into_owned(),
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+        || !(1..=u16::MAX as jint).contains(&actual_product_id) {
+        serde_json::json!({"ok": false, "error": "Invalid connected USB VID/PID"})
+    } else { match crate::dsd_uac2_metadata::validate_json_against_descriptors(
+        &json, &descriptors, actual_vendor_id as u16, actual_product_id as u16,
+    ) {
+        Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version, "descriptor_validated": true}),
+        Err(error) => serde_json::json!({"ok": false, "error": error}),
+    }};
+    write_text_to_java(&mut env, &result.to_string())
+}
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudioSession(
@@ -82,13 +129,22 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     sample_rate: jint, channels: jint, valid_bits: jint, subslot_bytes: jint,
     data_format: jint, feedback_endpoint: jint, feedback_max_packet_size: jint,
     feedback_interval: jint, feedback_interval_mode: jint, initial_position_ms: jni::sys::jlong,
+    metadata_json: JString, descriptor_snapshot: JByteArray,
+    actual_vendor_id: jint, actual_product_id: jint,
 ) -> jint {
     if session <= 0 || decoder <= 0 || !(0..=255).contains(&endpoint)
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
         || !(1..=16).contains(&interval)
         || sample_rate <= 0 || !(1..=8).contains(&channels)
-        || !(1..=32).contains(&valid_bits) || !(1..=4).contains(&subslot_bytes)
-        || !(1..=3).contains(&data_format)
+        || !matches!(
+            (data_format, valid_bits, subslot_bytes),
+            (1, 16 | 20 | 24 | 32, 2..=4)
+                | (2, 8, 1)
+                | (3, 32, 4)
+                | (4, 64, 8)
+                | (5, 24, 3 | 4)
+                | (6, 1..=64, 1..=8)
+        )
         || !((feedback_endpoint == 0 && feedback_max_packet_size == 0 && feedback_interval == 0 && feedback_interval_mode == 0)
             || ((0x81..=0x8f).contains(&feedback_endpoint)
                 && (3..=4).contains(&feedback_max_packet_size)
@@ -98,10 +154,275 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid native USB playback parameters");
         return -1;
     }
+
+    if data_format == 5 {
+        if metadata_json.is_null() || descriptor_snapshot.is_null()
+            || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+            || !(1..=u16::MAX as jint).contains(&actual_product_id)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP requires an authorized descriptor-backed plan, descriptor snapshot, and connected VID/PID",
+            );
+            return -1;
+        }
+        let json = match java_text(&mut env, &metadata_json) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+                return -1;
+            }
+        };
+        let metadata: serde_json::Value = match serde_json::from_str(&json) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", format!("Invalid DoP plan JSON: {error}"));
+                return -1;
+            }
+        };
+        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        let plan = &metadata["plan"];
+        let number = |key: &str| plan[key].as_i64();
+        let plan_dsd_rate = number("dsd_rate").unwrap_or(0);
+        let plan_channels = number("channels").unwrap_or(0);
+        let plan_interface = number("interface_number").unwrap_or(-1);
+        let plan_alternate = number("alternate_setting").unwrap_or(-1);
+        let plan_endpoint = number("endpoint_address").unwrap_or(-1);
+        let plan_packet = number("max_packet_size").unwrap_or(-1);
+        let plan_interval = number("interval").unwrap_or(-1);
+        let plan_feedback_endpoint = number("feedback_endpoint_address").unwrap_or(0);
+        let plan_feedback_packet = number("feedback_max_packet_size").unwrap_or(0);
+        let plan_feedback_interval = number("feedback_interval").unwrap_or(0);
+        if metadata["ok"].as_bool() != Some(true)
+            || metadata["dop_authorized"].as_bool() != Some(true)
+            || plan["data_format"].as_str() != Some("pcm")
+            || plan["protocol"].as_i64() != Some(0x20)
+            || plan["bit_resolution"].as_i64() != Some(24)
+            || plan_dsd_rate <= 0 || plan_dsd_rate % 16 != 0
+            || plan_dsd_rate / 16 != i64::from(sample_rate)
+            || plan_channels != i64::from(channels)
+            || plan["sample_rate"].as_i64() != Some(i64::from(sample_rate))
+            || plan["subslot_bytes"].as_i64() != Some(i64::from(subslot_bytes))
+            || !(0..=255).contains(&plan_interface)
+            || !(1..=255).contains(&plan_alternate)
+            || plan_endpoint != i64::from(endpoint)
+            || plan_packet != i64::from(raw_max_packet_size)
+            || plan_interval != i64::from(interval)
+            || plan_feedback_endpoint != i64::from(feedback_endpoint)
+            || plan_feedback_packet != i64::from(feedback_max_packet_size)
+            || plan_feedback_interval != i64::from(feedback_interval)
+            || valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP metadata does not match the requested PCM24 DSD/16 USB transfer tuple",
+            );
+            return -1;
+        }
+        let decoder_ref = match crate::streaming::decoder_ref(decoder) {
+            Some(value) => value,
+            None => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", "Unknown DSD decoder for DoP transfer");
+                return -1;
+            }
+        };
+        let source_info = {
+            let guard = decoder_ref.lock().unwrap_or_else(|error| error.into_inner());
+            guard.dsd_source_info()
+        };
+        let matches_source = source_info.is_some_and(|(rate, source_channels, _)| {
+            rate == plan_dsd_rate as u32 && source_channels == channels as usize
+        });
+        if !matches_source {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP plan DSD rate/channel count does not match the opened source",
+            );
+            return -1;
+        }
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
+        let matched_format = parsed.formats.iter().find(|format| {
+            format.interface_number == plan_interface as u8
+                && format.alternate_setting == plan_alternate as u8
+                && format.protocol == 0x20
+                && format.endpoint_address == Some(endpoint as u8)
+                && format.max_packet_size == Some(raw_max_packet_size as u16)
+                && format.interval == Some(interval as u8)
+                && format.channels == Some(channels as u8)
+                && format.bit_resolution == Some(24)
+                && format.subslot_bytes == Some(subslot_bytes as u8)
+                && format.format_type == Some(1)
+                && (format.data_format == Some(crate::usb_audio::UsbAudioDataFormat::Pcm)
+                    || format.supported_data_formats.contains(&crate::usb_audio::UsbAudioDataFormat::Pcm))
+                && format.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8
+                && format.feedback_max_packet_size.unwrap_or(0) == feedback_max_packet_size as u16
+                && format.feedback_interval.unwrap_or(0) == feedback_interval as u8
+        });
+        let Some(format) = matched_format else {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP endpoint/alternate is not present in the supplied UAC2 descriptor snapshot",
+            );
+            return -1;
+        };
+        if crate::dsd_usb_transport::resolve_dop_usb(
+            format, plan_dsd_rate as u32, sample_rate as u32, true,
+        ).is_err() {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP descriptor tuple failed native capability revalidation",
+            );
+            return -1;
+        }
+        let clock = match crate::usb_uac2::parse_playback_clock_info_for_interface(
+            &descriptors, Some(format.interface_number),
+        ) {
+            Ok(value) if !value.clock_paths.is_empty() => value,
+            _ => {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "DoP UAC2 playback clock topology is missing or invalid",
+                );
+                return -1;
+            }
+        };
+        let current_clock_paths = serde_json::to_value(&clock.clock_paths)
+            .unwrap_or(serde_json::Value::Null);
+        if plan["uac2_control_interface_number"].as_i64() != Some(i64::from(clock.control_interface_number))
+            || plan["uac2_clock_source_entity_id"].as_i64() != Some(i64::from(clock.clock_source_entity_id))
+            || plan["uac2_clock_controls"].as_i64() != Some(i64::from(clock.clock_controls))
+            || plan["uac2_clock_paths"] != current_clock_paths
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "DoP clock topology metadata is stale or does not match the descriptor snapshot",
+            );
+            return -1;
+        }
+        let Some(open_session) = crate::usb_libusb::session_ref(session as i64) else {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", "Unknown USB session for DoP transfer");
+            return -1;
+        };
+        if open_session.interface_number != plan_interface as u8 {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Opened USB interface does not match the descriptor-backed DoP plan",
+            );
+            return -1;
+        }
+        let device = unsafe { libusb1_sys::libusb_get_device(open_session.handle) };
+        let mut descriptor: libusb1_sys::libusb_device_descriptor = unsafe { std::mem::zeroed() };
+        if device.is_null() || unsafe { libusb1_sys::libusb_get_device_descriptor(device, &mut descriptor) } != 0
+            || descriptor.idVendor != actual_vendor_id as u16
+            || descriptor.idProduct != actual_product_id as u16
+            || plan["vendor_id"].as_i64() != Some(i64::from(actual_vendor_id))
+            || plan["product_id"].as_i64() != Some(i64::from(actual_product_id))
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Opened USB device VID/PID does not match the authorized DoP plan",
+            );
+            return -1;
+        }
+    } else if data_format != 5 && data_format != 6 && (!metadata_json.is_null() || !descriptor_snapshot.is_null()
+        || actual_vendor_id != 0 || actual_product_id != 0)
+    {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "Descriptor-backed DSD metadata is only accepted for DoP and UAC2 Native DSD transports",
+        );
+        return -1;
+    }
+
+    let uac2_profile = if data_format == 6 {
+        if metadata_json.is_null() || descriptor_snapshot.is_null()
+            || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
+            || !(1..=u16::MAX as jint).contains(&actual_product_id)
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "UAC2 Native DSD requires schema v2 metadata, a descriptor snapshot, and the connected VID/PID",
+            );
+            return -1;
+        }
+        let json = match env.get_string(&metadata_json) {
+            Ok(value) => value.to_string_lossy().into_owned(),
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+                return -1;
+            }
+        };
+        let feedback_descriptor_matches = crate::usb_audio::parse_configuration_descriptors(&descriptors)
+            .formats.iter().any(|format| {
+                format.protocol == 0x20
+                    && format.endpoint_address == Some(endpoint as u8)
+                    && format.max_packet_size == Some(raw_max_packet_size as u16)
+                    && format.interval == Some(interval as u8)
+                    && format.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8
+                    && format.feedback_max_packet_size.unwrap_or(0) == feedback_max_packet_size as u16
+                    && format.feedback_interval.unwrap_or(0) == feedback_interval as u8
+            });
+        match crate::dsd_uac2_metadata::resolve_profile_for_transfer(
+            &json, &descriptors, actual_vendor_id as u16, actual_product_id as u16,
+        ) {
+            Ok((profile, metadata))
+                if feedback_descriptor_matches
+                    && metadata.endpoint_address == endpoint as u8
+                    && metadata.max_packet_size == raw_max_packet_size as u16
+                    && metadata.interval == interval as u8
+                    && metadata.transport_rate == sample_rate as u32
+                    && metadata.channels == channels as u8
+                    && metadata.bit_resolution == valid_bits as u8
+                    && metadata.subslot_bytes == subslot_bytes as u8
+                    && metadata.feedback_endpoint_address.unwrap_or(0) == feedback_endpoint as u8 =>
+            {
+                Some(profile)
+            }
+            Ok(_) => {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "UAC2 schema v2 metadata does not match the requested endpoint, sample geometry, or negotiated clock",
+                );
+                return -1;
+            }
+            Err(error) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+                return -1;
+            }
+        }
+    } else if data_format == 5 {
+        None
+    } else {
+        if !metadata_json.is_null() || !descriptor_snapshot.is_null()
+            || actual_vendor_id != 0 || actual_product_id != 0
+        {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Descriptor-backed metadata is only accepted for DoP and profile-driven UAC2 Native DSD transports",
+            );
+            return -1;
+        }
+        None
+    };
+
     match crate::usb_stream::start(
         session, decoder, endpoint as u8, raw_max_packet_size as u16,
         interval as u8, sample_rate as u32,
         channels as u8, valid_bits as u8, subslot_bytes as u8, data_format as u8,
+        uac2_profile,
         feedback_endpoint as u8, feedback_max_packet_size as u16,
         feedback_interval as u8, feedback_interval_mode as u8, initial_position_ms as u64,
     ) {
@@ -295,6 +616,382 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSourceInfo(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jni::sys::jlong,
+) -> jni::sys::jlongArray {
+    let Some(decoder) = crate::streaming::decoder_ref(handle) else {
+        return std::ptr::null_mut();
+    };
+    let info = {
+        let guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
+        guard.dsd_source_info()
+    };
+    let Some((dsd_rate, channels, duration_ms)) = info else {
+        return std::ptr::null_mut();
+    };
+    let values = [
+        jni::sys::jlong::from(dsd_rate),
+        jni::sys::jlong::try_from(channels).unwrap_or(-1),
+        jni::sys::jlong::try_from(duration_ms).unwrap_or(jni::sys::jlong::MAX),
+    ];
+    match env.new_long_array(values.len() as i32) {
+        Ok(array) => {
+            if let Err(error) = env.set_long_array_region(&array, 0, &values) {
+                let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+                return std::ptr::null_mut();
+            }
+            array.into_raw()
+        }
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdPcmOutputRate(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jni::sys::jlong,
+    max_output_rate: jint,
+    output_bits: jint,
+) -> jint {
+    if max_output_rate <= 0 || !(16..=32).contains(&output_bits) {
+        return -1;
+    }
+    let Some(decoder) = crate::streaming::decoder_ref(handle) else {
+        return -1;
+    };
+    let info = {
+        let guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
+        guard.dsd_source_info()
+    };
+    let Some((dsd_rate, channels, _)) = info else {
+        return -1;
+    };
+    match crate::dsd_engine::DsdPcmConverter::new(
+        dsd_rate, channels, max_output_rate as u32, output_bits as u32, 0,
+    ) {
+        Ok(converter) => converter.output_rate().min(i32::MAX as u32) as jint,
+        Err(_) => -1,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativeDsd(
+    mut env: JNIEnv,
+    _class: JClass,
+    descriptors: JByteArray,
+    vendor_id: jint,
+    product_id: jint,
+    dsd_rate: jint,
+    channels: jint,
+) -> jstring {
+    let bytes = match jbytes(&mut env, &descriptors) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if !(0..=u16::MAX as jint).contains(&vendor_id)
+        || !(0..=u16::MAX as jint).contains(&product_id)
+        || dsd_rate <= 0 || !(1..=8).contains(&channels)
+    {
+        serde_json::json!({"ok": false, "error": "Invalid USB VID/PID, Native DSD source rate, or channel count"})
+    } else {
+        match crate::usb_audio::plan_uac3_native_dsd(&bytes, dsd_rate as u32, channels as u8) {
+            Ok(plan) => {
+                match crate::usb_uac2::parse_playback_clock_info_for_interface(
+                    &bytes, Some(plan.interface_number),
+                ) {
+                    Err(error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("UAC3 Native DSD clock topology could not be resolved: {error}")
+                    }),
+                    Ok(clock) if clock.streaming_interface_number != plan.interface_number
+                        || clock.clock_paths.is_empty()
+                        || clock.clock_source_entity_id == 0
+                        || (clock.clock_controls & 0x03) != 0x03
+                        || clock.clock_paths.iter().any(|path| (path.source_controls & 0x03) != 0x03) =>
+                    {
+                        serde_json::json!({
+                            "ok": false,
+                            "error": "UAC3 Native DSD requires a complete playback Clock Source path with readable and writable frequency controls"
+                        })
+                    }
+                    Ok(clock) => {
+                        let mut value = match serde_json::to_value(&plan) {
+                            Ok(value) => value,
+                            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({
+                                "ok": false, "error": format!("Unable to serialize Native DSD plan: {error}")
+                            }).to_string()),
+                        };
+                        value["data_format"] = serde_json::json!("native_dsd");
+                        value["uac2_control_interface_number"] = serde_json::json!(clock.control_interface_number);
+                        value["uac2_clock_source_entity_id"] = serde_json::json!(clock.clock_source_entity_id);
+                        value["uac2_clock_controls"] = serde_json::json!(clock.clock_controls);
+                        value["uac2_clock_selector_entity_id"] = serde_json::json!(clock.clock_selector_entity_id);
+                        value["uac2_clock_selector_controls"] = serde_json::json!(clock.clock_selector_controls);
+                        value["uac2_selector_clock_sources"] = serde_json::json!(clock.selector_clock_sources);
+                        value["uac2_selector_source_controls"] = serde_json::json!(clock.selector_source_controls);
+                        value["uac2_clock_multiplier_entity_id"] = serde_json::json!(clock.clock_multiplier_entity_id);
+                        value["uac2_clock_multiplier_controls"] = serde_json::json!(clock.clock_multiplier_controls);
+                        value["uac2_clock_paths"] = serde_json::json!(clock.clock_paths);
+                        value["uac2_terminal_link"] = serde_json::json!(clock.terminal_link);
+                        serde_json::json!({
+                            "ok": true, "plan": value,
+                            "output_sample_rate": plan.sample_rate,
+                            "output_valid_bits": 64, "output_subslot_bytes": 8,
+                            "output_data_format": "native_dsd",
+                            "requires_uac2_clock_negotiation": true,
+                            "requires_uac1_sample_rate_control": false,
+                            "rate_authority": "uac3_clock_source",
+                            "requires_resampling": false,
+                            "requires_bit_depth_conversion": false,
+                            "requires_sample_format_conversion": false,
+                            "bit_perfect_candidate": true,
+                            "bit_perfect": "candidate",
+                            "bit_perfect_reason": "Native UAC3 DSD with validated 64-bit transport slots"
+                        })
+                    }
+                }
+            }
+            Err(uac3_error) => {
+                let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
+                match crate::dsd_uac2_profiles::resolve_device_profile(
+                    vendor_id as u16, product_id as u16, &parsed.formats,
+                    dsd_rate as u32, channels as u8,
+                ) {
+                    Err(profile_error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("{uac3_error}; UAC2 profile resolution: {profile_error}")
+                    }),
+                    Ok(profile_plan) => {
+                        let candidate = (|| -> Result<serde_json::Value, String> {
+                            let format = parsed.formats.iter().find(|format| {
+                                format.interface_number == profile_plan.profile.interface_number
+                                    && format.alternate_setting == profile_plan.profile.alternate_setting
+                            }).ok_or_else(|| {
+                                "Resolved UAC2 profile alternate is absent from parsed descriptors".to_string()
+                            })?;
+                            let clock = crate::usb_uac2::parse_playback_clock_info_for_interface(
+                                &bytes, Some(profile_plan.profile.interface_number),
+                            )?;
+                            let metadata_json = crate::dsd_uac2_metadata::candidate_json(
+                                &profile_plan, format, &clock,
+                            )?;
+                            crate::dsd_uac2_metadata::validate_json_against_descriptors(
+                                &metadata_json, &bytes, vendor_id as u16, product_id as u16,
+                            )?;
+                            let metadata_value: serde_json::Value = serde_json::from_str(&metadata_json)
+                                .map_err(|error| format!("Unable to decode UAC2 schema v2 candidate: {error}"))?;
+                            let plan_value = serde_json::json!({
+                                "interface_number": profile_plan.profile.interface_number,
+                                "alternate_setting": profile_plan.profile.alternate_setting,
+                                "endpoint_address": profile_plan.endpoint_address,
+                                "max_packet_size": format.max_packet_size.unwrap_or(0),
+                                "interval": format.interval.unwrap_or(0),
+                                "synchronization_type": format.synchronization_type.unwrap_or(0),
+                                "sample_rate": profile_plan.transport_rate,
+                                "channels": profile_plan.profile.channels,
+                                "subslot_bytes": profile_plan.profile.subslot_bytes,
+                                "bit_resolution": profile_plan.profile.bit_resolution,
+                                "data_format": "native_dsd",
+                                "feedback_endpoint_address": format.feedback_endpoint_address.unwrap_or(0),
+                                "feedback_max_packet_size": format.feedback_max_packet_size.unwrap_or(0),
+                                "feedback_interval": format.feedback_interval.unwrap_or(0),
+                                "ss_max_burst": format.ss_max_burst,
+                                "ss_mult": format.ss_mult,
+                                "requires_uac2_clock_negotiation": true,
+                                "requires_uac1_sample_rate_control": false,
+                                "uac2_control_interface_number": clock.control_interface_number,
+                                "uac2_clock_source_entity_id": clock.clock_source_entity_id,
+                                "uac2_clock_controls": clock.clock_controls,
+                                "uac2_clock_selector_entity_id": clock.clock_selector_entity_id,
+                                "uac2_clock_selector_controls": clock.clock_selector_controls,
+                                "uac2_selector_clock_sources": clock.selector_clock_sources,
+                                "uac2_selector_source_controls": clock.selector_source_controls,
+                                "uac2_clock_multiplier_entity_id": clock.clock_multiplier_entity_id,
+                                "uac2_clock_multiplier_controls": clock.clock_multiplier_controls,
+                                "uac2_clock_paths": clock.clock_paths,
+                                "uac2_terminal_link": clock.terminal_link,
+                                "uac2_native_dsd_metadata": metadata_value
+                            });
+                            Ok(serde_json::json!({
+                                "ok": true,
+                                "plan": plan_value.clone(),
+                                "uac2_native_dsd_metadata": plan_value["uac2_native_dsd_metadata"].clone(),
+                                "output_sample_rate": profile_plan.transport_rate,
+                                "output_valid_bits": profile_plan.profile.bit_resolution,
+                                "output_subslot_bytes": profile_plan.profile.subslot_bytes,
+                                "output_data_format": "native_dsd",
+                                "requires_uac2_clock_negotiation": true,
+                                "requires_uac1_sample_rate_control": false,
+                                "rate_authority": "uac2_clock_source_get_range_pending",
+                                "requires_resampling": false,
+                                "requires_bit_depth_conversion": false,
+                                "requires_sample_format_conversion": false,
+                                "bit_perfect_candidate": true,
+                                "bit_perfect": "candidate",
+                                "bit_perfect_reason": "Exact UAC2 Native DSD profile, descriptor tuple, packing and bit order validated"
+                            }))
+                        })();
+                        match candidate {
+                            Ok(value) => value,
+                            Err(error) => serde_json::json!({
+                                "ok": false,
+                                "error": format!("UAC2 profile candidate validation failed: {error}")
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
+    mut env: JNIEnv,
+    _class: JClass,
+    descriptors: JByteArray,
+    vendor_id: jint,
+    product_id: jint,
+    dsd_rate: jint,
+    channels: jint,
+    dop_authorized: jni::sys::jboolean,
+) -> jstring {
+    let bytes = match jbytes(&mut env, &descriptors) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if !(1..=u16::MAX as jint).contains(&vendor_id)
+        || !(1..=u16::MAX as jint).contains(&product_id)
+        || !matches!(dsd_rate, 2_822_400 | 5_644_800)
+        || !(1..=8).contains(&channels)
+        || dop_authorized == 0
+    {
+        serde_json::json!({
+            "ok": false,
+            "error": "DoP requires explicit authorization, a supported DSD64/128 rate, valid VID/PID, and 1..=8 channels"
+        })
+    } else {
+        let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
+        let carrier_rate = (dsd_rate as u32) / 16;
+        let candidates: Vec<_> = parsed.formats.iter().filter_map(|format| {
+            if format.protocol != 0x20 {
+                return None;
+            }
+            crate::dsd_usb_transport::resolve_dop_usb(
+                format, dsd_rate as u32, carrier_rate, true,
+            ).ok().filter(|plan| plan.channels == channels as usize)
+                .map(|plan| (format, plan))
+        }).collect();
+        match candidates.as_slice() {
+            [] => serde_json::json!({
+                "ok": false,
+                "error": format!(
+                    "No UAC2 Type I PCM24 alternate matches DoP carrier {carrier_rate} Hz, {channels} channel(s), and explicit feedback requirements"
+                )
+            }),
+            [(format, plan)] if plan.channels == channels as usize => {
+                match crate::usb_uac2::parse_playback_clock_info_for_interface(
+                    &bytes, Some(format.interface_number),
+                ) {
+                    Err(error) => serde_json::json!({
+                        "ok": false,
+                        "error": format!("DoP UAC2 clock topology could not be resolved: {error}")
+                    }),
+                    Ok(clock) if clock.streaming_interface_number != format.interface_number
+                        || clock.clock_paths.is_empty()
+                        || clock.clock_source_entity_id == 0
+                        || !clock.clock_paths.iter().any(|path| path.source_controls & 0x03 != 0) =>
+                    {
+                        serde_json::json!({
+                            "ok": false,
+                            "error": "DoP requires a complete UAC2 playback Clock Source path with readable frequency control"
+                        })
+                    }
+                    Ok(clock) => serde_json::json!({
+                        "ok": true,
+                        "dop_authorized": true,
+                        "plan": {
+                            "interface_number": plan.interface_number,
+                            "alternate_setting": plan.alternate_setting,
+                            "endpoint_address": plan.endpoint_address,
+                            "max_packet_size": format.max_packet_size.unwrap_or(0),
+                            "interval": format.interval.unwrap_or(0),
+                            "synchronization_type": format.synchronization_type.unwrap_or(0),
+                            "protocol": format.protocol,
+                            "sample_rate": plan.carrier_rate,
+                            "dsd_rate": plan.dsd_rate,
+                            "channels": plan.channels,
+                            "subslot_bytes": plan.subslot_bytes,
+                            "bit_resolution": 24,
+                            "data_format": "pcm",
+                            "requires_uac2_clock_negotiation": true,
+                            "requires_uac1_sample_rate_control": false,
+                            "uac2_control_interface_number": clock.control_interface_number,
+                            "uac2_clock_source_entity_id": clock.clock_source_entity_id,
+                            "uac2_clock_controls": clock.clock_controls,
+                            "uac2_clock_selector_entity_id": clock.clock_selector_entity_id,
+                            "uac2_clock_selector_controls": clock.clock_selector_controls,
+                            "uac2_selector_clock_sources": clock.selector_clock_sources,
+                            "uac2_selector_source_controls": clock.selector_source_controls,
+                            "uac2_clock_multiplier_entity_id": clock.clock_multiplier_entity_id,
+                            "uac2_clock_multiplier_controls": clock.clock_multiplier_controls,
+                            "uac2_clock_paths": clock.clock_paths,
+                            "uac2_terminal_link": clock.terminal_link,
+                            "feedback_endpoint_address": format.feedback_endpoint_address.unwrap_or(0),
+                            "feedback_max_packet_size": format.feedback_max_packet_size.unwrap_or(0),
+                            "feedback_interval": format.feedback_interval.unwrap_or(0),
+                            "ss_max_burst": format.ss_max_burst,
+                            "ss_mult": format.ss_mult,
+                            "vendor_id": vendor_id,
+                            "product_id": product_id
+                        },
+                        "uac2_clock_info": clock,
+                        "output_sample_rate": plan.carrier_rate,
+                        "output_channels": plan.channels,
+                        "output_valid_bits": 24,
+                        "output_subslot_bytes": plan.subslot_bytes,
+                        "output_data_format": "dop",
+                        "requires_uac2_clock_negotiation": true,
+                        "requires_uac1_sample_rate_control": false,
+                        "requires_resampling": false,
+                        "requires_bit_depth_conversion": false,
+                        "requires_sample_format_conversion": false,
+                        "bit_perfect_candidate": true,
+                        "bit_perfect": "candidate",
+                        "bit_perfect_reason": "DSD payload is framed as DoP over the exact descriptor-backed PCM24 alternate"
+                    }),
+                }
+            }
+            [(_, plan)] => serde_json::json!({
+                "ok": false,
+                "error": format!(
+                    "DoP alternate channel count {} does not match DSD source channel count {channels}",
+                    plan.channels
+                )
+            }),
+            _ => serde_json::json!({
+                "ok": false,
+                "error": "Multiple descriptor-backed DoP alternates match; refusing ambiguous interface selection"
+            }),
+        }
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibility(
     mut env: JNIEnv,
     _class: JClass,
@@ -327,6 +1024,50 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
             sample_format: source_format,
         };
         let plan = crate::output_compatibility::plan_usb_output_compatibility(&bytes, source);
+        match serde_json::to_value(plan) {
+            Ok(value) => value,
+            Err(error) => serde_json::json!({"ok": false, "error": format!("Unable to serialize output compatibility plan: {error}")}),
+        }
+    };
+    write_text_to_java(&mut env, &result.to_string())
+}
+
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibilityAtRate(
+    mut env: JNIEnv,
+    _class: JClass,
+    descriptors: JByteArray,
+    sample_rate: jint,
+    channels: jint,
+    valid_bits: jint,
+    source_data_format: jint,
+    forced_output_rate: jint,
+) -> jstring {
+    let bytes = match jbytes(&mut env, &descriptors) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return std::ptr::null_mut();
+        }
+    };
+    let result = if sample_rate <= 0 || !(1..=8).contains(&channels)
+        || !(1..=32).contains(&valid_bits) || !(1..=3).contains(&source_data_format) || forced_output_rate < 0
+    {
+        serde_json::json!({"ok": false, "error": "Invalid source PCM parameters"})
+    } else {
+        let source_format = match crate::output_compatibility::SourceSampleFormat::from_uac_code(source_data_format as u8) {
+            Ok(value) => value,
+            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({"ok": false, "error": error}).to_string()),
+        };
+        let source = crate::output_compatibility::SourcePcm {
+            sample_rate: sample_rate as u32,
+            channels: channels as u8,
+            valid_bits: valid_bits as u8,
+            sample_format: source_format,
+        };
+        let forced_rate = if forced_output_rate > 0 { Some(forced_output_rate as u32) } else { None };
+        let plan = crate::output_compatibility::plan_usb_output_compatibility_at_rate(&bytes, source, forced_rate);
         match serde_json::to_value(plan) {
             Ok(value) => value,
             Err(error) => serde_json::json!({"ok": false, "error": format!("Unable to serialize output compatibility plan: {error}")}),
@@ -483,6 +1224,43 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
 
 fn set_tag_text(tag: &mut Tag, key: ItemKey, value: String) {
     if value.trim().is_empty() { tag.remove_key(key); } else { tag.insert_text(key, value); }
+}
+
+
+fn embedded_lyrics(path: &std::path::Path) -> Result<String, String> {
+    let tagged = lofty::read_from_path(path)
+        .map_err(|e| format!("Lofty could not read this file: {e}"))?;
+    let lyrics = tagged.primary_tag().or_else(|| tagged.first_tag())
+        .and_then(|tag| tag.get_string(ItemKey::Lyrics).or_else(|| tag.get_string(ItemKey::UnsyncLyrics)))
+        .unwrap_or_default();
+    if lyrics.len() > 2 * 1024 * 1024 {
+        return Err("Embedded lyrics exceed the 2 MiB index limit".to_string());
+    }
+    Ok(lyrics.to_owned())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbeddedLyricsFromFd(
+    mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
+) -> jstring {
+    let ext = match java_text(&mut env, &extension) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let temp_dir = match java_text(&mut env, &temp_dir) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
+        Ok(value) => value,
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+    };
+    let result = embedded_lyrics(&path);
+    let _ = fs::remove_file(&path);
+    match result {
+        Ok(value) => write_text_to_java(&mut env, &value),
+        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
+    }
 }
 
 #[no_mangle]

@@ -6,10 +6,10 @@
 //! Resolves arbitrary Clock Selector / Clock Multiplier chains to Clock Sources.
 //! Cycles, duplicate entities, dangling references and unsupported controls fail closed.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2ClockPath {
     pub source_entity_id: u8,
     pub source_controls: u8,
@@ -21,7 +21,7 @@ pub struct Uac2ClockPath {
     pub multipliers: Vec<Uac2MultiplierStep>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2SelectorStep {
     pub entity_id: u8,
     pub controls: u8,
@@ -29,7 +29,7 @@ pub struct Uac2SelectorStep {
     pub selected_pin: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uac2MultiplierStep {
     pub entity_id: u8,
     pub controls: u8,
@@ -103,7 +103,7 @@ impl AudioControlInterface {
             // bmControls[1:0] uses the UAC2 two-bit control encoding:
             // 00 = absent, 01 = present/read-only, 10 = reserved, 11 = present/read-write.
             // A reserved encoding must not be treated as a usable selector control.
-            if inputs.is_empty() || !matches!(controls & 0x03, 0x01 | 0x03) {
+            if inputs.is_empty() || !matches!(controls, 0x01 | 0x03) {
                 return Err(format!("UAC2 Clock Selector {entity_id} has absent or reserved input control"));
             }
             for (index, &input_id) in inputs.iter().enumerate() {
@@ -122,7 +122,8 @@ impl AudioControlInterface {
             // permit GET_CUR. 0b00 is absent and 0b10 is reserved.
             let numerator_control = controls & 0x03;
             let denominator_control = (controls >> 2) & 0x03;
-            if !matches!(numerator_control, 0x01 | 0x03)
+            if controls & 0xF0 != 0
+                || !matches!(numerator_control, 0x01 | 0x03)
                 || !matches!(denominator_control, 0x01 | 0x03)
             {
                 return Err(format!("UAC2 Clock Multiplier {entity_id} does not expose readable numerator and denominator controls"));
@@ -163,6 +164,7 @@ impl AudioControlInterface {
     }
 }
 
+#[cfg(test)]
 pub fn parse_playback_clock_info(descriptors: &[u8]) -> Result<Uac2ClockInfo, String> {
     parse_playback_clock_info_for_interface(descriptors, None)
 }
@@ -429,7 +431,7 @@ mod tests {
 
     #[test]
     fn rejects_absent_or_reserved_multiplier_controls() {
-        for controls in [0x00, 0x02, 0x04, 0x08, 0x09, 0x0A] {
+        for controls in [0x00, 0x02, 0x04, 0x08, 0x09, 0x0A, 0x15] {
             let mut d = descriptor_prefix();
             d.extend_from_slice(&[7,0x24,0x0C,10,7,controls,0]);
             append_playback_terminal(&mut d, 10);
@@ -478,7 +480,7 @@ mod tests {
 
     #[test]
     fn rejects_absent_or_reserved_selector_controls() {
-        for controls in [0x00, 0x02] {
+        for controls in [0x00, 0x02, 0x05] {
             let mut d = descriptor_prefix();
             d.extend_from_slice(&[8,0x24,0x0A,10,0x03,0x03,0,0]);
             d.extend_from_slice(&[8,0x24,0x0A,11,0x03,0x03,0,0]);

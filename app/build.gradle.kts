@@ -13,23 +13,23 @@ val signingKeyAlias = System.getenv("KEY_ALIAS")
 val signingKeyPassword = System.getenv("KEY_PASSWORD")
 
 // Pin the upstream font source to an immutable Google Fonts commit.
-val notoSansRevision = "86aced91de05cd4f96a06838124cca45be337b2b"
-val generatedNotoRes = layout.buildDirectory.dir("generated/noto-res/main")
-val notoSansFile = generatedNotoRes.map { it.file("font/noto_sans.ttf") }
+val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
+val generatedInterRes = layout.buildDirectory.dir("generated/inter-res/main")
+val interFile = generatedInterRes.map { it.file("font/inter.ttf") }
 
-val downloadNotoSans by tasks.registering {
-    val outputFile = notoSansFile
+val downloadInter by tasks.registering {
+    val outputFile = interFile
     outputs.file(outputFile)
     outputs.upToDateWhen { outputFile.get().asFile.isFile && outputFile.get().asFile.length() > 100_000 }
     doLast {
         val destination = outputFile.get().asFile
         if (!destination.isFile || destination.length() <= 100_000) {
             destination.parentFile.mkdirs()
-            val source = URL("https://raw.githubusercontent.com/google/fonts/$notoSansRevision/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf")
+            val source = URL("https://raw.githubusercontent.com/google/fonts/$interRevision/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf")
             val temporary = destination.resolveSibling(destination.name + ".download")
             source.openStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-            require(temporary.length() > 100_000) { "Downloaded Noto Sans font is unexpectedly small." }
-            check(temporary.renameTo(destination)) { "Unable to install the Noto Sans font resource." }
+            require(temporary.length() > 100_000) { "Downloaded Inter font is unexpectedly small." }
+            check(temporary.renameTo(destination)) { "Unable to install the Inter font resource." }
         }
     }
 }
@@ -39,7 +39,7 @@ android {
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
-    sourceSets.getByName("main").res.srcDir(generatedNotoRes)
+    sourceSets.getByName("main").res.srcDir(generatedInterRes)
 
     defaultConfig {
         applicationId = "com.waizusora.flowery"
@@ -82,7 +82,7 @@ android {
     packaging { jniLibs.useLegacyPackaging = false }
 }
 
-tasks.named("preBuild").configure { dependsOn(downloadNotoSans) }
+tasks.named("preBuild").configure { dependsOn(downloadInter) }
 
 dependencies {
     // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.4.21 compiler.
@@ -100,9 +100,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.media:media:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
