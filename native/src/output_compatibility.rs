@@ -778,8 +778,8 @@ mod tests {
         let expected_output_frames = 2_048;
         assert_eq!(dac1_bytes.len(), expected_output_frames * 2 * 3);
         assert_eq!(dac2_bytes.len(), expected_output_frames * 2 * 2);
-        assert!(dac1_bytes.as_chunks::<6>().0.iter().count() == expected_output_frames);
-        assert!(dac2_bytes.as_chunks::<4>().0.iter().count() == expected_output_frames);
+        assert!(dac1_bytes.as_chunks::<6>().0.len() == expected_output_frames);
+        assert!(dac2_bytes.as_chunks::<4>().0.len() == expected_output_frames);
     }
 
 
