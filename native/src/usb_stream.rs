@@ -3012,7 +3012,7 @@ mod pcm_queue_tests {
 
         fn submit_simulated_transfer(
             queue: &PcmQueue,
-            feedback: &FeedbackReacquisitionState,
+            feedback: &mut FeedbackReacquisitionState,
             tracker: &FeedbackRateTracker,
             scheduler: &mut PacketFrameScheduler,
             recovery: &PcmUnderrunRecovery,
