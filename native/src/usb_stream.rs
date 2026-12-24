@@ -1731,36 +1731,35 @@ fn run_worker(
         }
         if (stop.load(Ordering::Acquire) || status.load(Ordering::Acquire) < 0) && !cancelling {
             cancelling = true;
-                producer_stop.store(true, Ordering::Release);
-                drain_started_at = Some(Instant::now());
-                for (index, slot) in slots.iter().enumerate() {
-                    if slot.submitted {
-                        let result = unsafe { libusb1_sys::libusb_cancel_transfer(slot.transfer) };
-                        // NOT_FOUND means libusb has already removed the transfer
-                        // from its active set; its completion callback still owns
-                        // the slot until the worker observes that callback.
-                        if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
-                            set_error(
-                                &error,
-                                &status,
-                                format!("Unable to cancel USB audio transfer {index}: libusb error {code}; waiting for callback before teardown"),
-                            );
-                        }
+            producer_stop.store(true, Ordering::Release);
+            drain_started_at = Some(Instant::now());
+            for (index, slot) in slots.iter().enumerate() {
+                if slot.submitted {
+                    let result = unsafe { libusb1_sys::libusb_cancel_transfer(slot.transfer) };
+                    // NOT_FOUND means libusb has already removed the transfer
+                    // from its active set; its completion callback still owns
+                    // the slot until the worker observes that callback.
+                    if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
+                        set_error(
+                            &error,
+                            &status,
+                            format!("Unable to cancel USB audio transfer {index}: libusb error {code}; waiting for callback before teardown"),
+                        );
                     }
                 }
-                if let Some(feedback) = feedback_slot.as_mut() {
-                    if feedback.submitted {
-                        let result = unsafe { libusb1_sys::libusb_cancel_transfer(feedback.transfer) };
-                        if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
-                            set_error(
-                                &error,
-                                &status,
-                                format!("Unable to cancel USB feedback transfer: libusb error {code}; waiting for callback before teardown"),
-                            );
-                        }
+            }
+            if let Some(feedback) = feedback_slot.as_mut() {
+                if feedback.submitted {
+                    let result = unsafe { libusb1_sys::libusb_cancel_transfer(feedback.transfer) };
+                    if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
+                        set_error(
+                            &error,
+                            &status,
+                            format!("Unable to cancel USB feedback transfer: libusb error {code}; waiting for callback before teardown"),
+                        );
                     }
-                    feedback_cancelling = true;
                 }
+                feedback_cancelling = true;
             }
         }
         if eof && crate::usb_isochronous::all_transfer_callbacks_observed(
