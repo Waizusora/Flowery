@@ -228,7 +228,8 @@ pub fn plan_usb_output_compatibility_at_rate(
     plan_from_usb_formats_with_rate(&parsed.formats, parsed.warnings, source, forced_output_rate)
 }
 
-/// Pure planner entry point used by descriptor parsing and deterministic tests.
+/// Pure planner entry point used by deterministic tests.
+#[cfg(test)]
 fn plan_from_usb_formats(
     formats: &[UsbAudioFormat],
     parser_warnings: Vec<String>,
