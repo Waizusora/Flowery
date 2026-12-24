@@ -95,14 +95,14 @@ mod integer_pcm_gain_tests {
         let mut pcm16 = [i16::MIN, -2, 0, 2, i16::MAX].iter()
             .flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
         apply_integer_pcm_gain(&mut pcm16, 16, 5, 1_i64 << 30).unwrap();
-        let decoded: Vec<i16> = pcm16.chunks_exact(2)
+        let decoded: Vec<i16> = pcm16.as_chunks::<2>().0.iter()
             .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]])).collect();
         assert_eq!(decoded, [-16_384, -1, 0, 1, 16_384]);
 
         let mut pcm24 = [-(1_i32 << 23), -2, 0, 2, (1_i32 << 23) - 1].iter()
             .flat_map(|value| value.to_le_bytes()[..3].to_vec()).collect::<Vec<_>>();
         apply_integer_pcm_gain(&mut pcm24, 24, 5, 1_i64 << 30).unwrap();
-        let decoded: Vec<i32> = pcm24.chunks_exact(3).map(|b| {
+        let decoded: Vec<i32> = pcm24.as_chunks::<3>().0.iter().map(|b| {
             let raw = b[0] as i32 | ((b[1] as i32) << 8) | ((b[2] as i32) << 16);
             (raw << 8) >> 8
         }).collect();
@@ -111,7 +111,7 @@ mod integer_pcm_gain_tests {
         let mut pcm32 = [i32::MIN, -2, 0, 2, i32::MAX].iter()
             .flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
         apply_integer_pcm_gain(&mut pcm32, 32, 5, 1_i64 << 30).unwrap();
-        let decoded: Vec<i32> = pcm32.chunks_exact(4)
+        let decoded: Vec<i32> = pcm32.as_chunks::<4>().0.iter()
             .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
         assert_eq!(decoded, [i32::MIN / 2, -1, 0, 1, (i32::MAX / 2) + 1]);
     }
@@ -1216,7 +1216,7 @@ mod tests {
         encode_usb_pcm(&UsbPcmSamples::S32(source_codes.to_vec()), format, &mut output).unwrap();
 
         let decoded_codes: Vec<i32> = output
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|bytes| i32::from_le_bytes(bytes.try_into().unwrap()))
             .collect();
         assert_eq!(decoded_codes, source_codes);
@@ -1265,7 +1265,7 @@ mod tests {
         let format = PcmFormat { sample_rate: 48_000, channels: 1, valid_bits: 24, subslot_bytes: 3, little_endian: true };
         let mut output = Vec::new();
         encode_usb_pcm_for_data_format(&samples, format, 1, &mut output).unwrap();
-        let decoded: Vec<i32> = output.chunks_exact(3).map(|b| {
+        let decoded: Vec<i32> = output.as_chunks::<3>().0.iter().map(|b| {
             let raw = i32::from(b[0]) | (i32::from(b[1]) << 8) | (i32::from(b[2]) << 16);
             (raw << 8) >> 8
         }).collect();
@@ -1278,7 +1278,7 @@ mod tests {
         let format = PcmFormat { sample_rate: 48_000, channels: 1, valid_bits: 24, subslot_bytes: 4, little_endian: true };
         let mut output = Vec::new();
         encode_usb_pcm_for_data_format(&samples, format, 1, &mut output).unwrap();
-        let decoded: Vec<i32> = output.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        let decoded: Vec<i32> = output.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
         assert_eq!(decoded, [i32::MIN, 1_073_741_824, 2_147_483_392]);
     }
 
@@ -1345,7 +1345,7 @@ mod tests {
         super::encode_normalized_usb_pcm(
             &normalized, format, 1, false, &mut super::TpdfDither::new(1), &mut output
         ).unwrap();
-        let decoded: Vec<i32> = output.chunks_exact(3).map(|b| {
+        let decoded: Vec<i32> = output.as_chunks::<3>().0.iter().map(|b| {
             let raw = i32::from(b[0]) | (i32::from(b[1]) << 8) | (i32::from(b[2]) << 16);
             (raw << 8) >> 8
         }).collect();
@@ -1375,7 +1375,7 @@ mod tests {
         super::encode_normalized_usb_pcm(
             &zeros, format, 1, true, &mut super::TpdfDither::new(0x1234_5678), &mut output
         ).unwrap();
-        let codes: Vec<i16> = output.chunks_exact(2)
+        let codes: Vec<i16> = output.as_chunks::<2>().0.iter()
             .map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         assert!(codes.iter().all(|code| (-1..=1).contains(code)));
         let mean = codes.iter().map(|code| f64::from(*code)).sum::<f64>() / codes.len() as f64;
@@ -1392,7 +1392,7 @@ mod tests {
         super::encode_normalized_usb_pcm(
             &samples, format, 1, false, &mut super::TpdfDither::new(9), &mut output
         ).unwrap();
-        let codes: Vec<i16> = output.chunks_exact(2)
+        let codes: Vec<i16> = output.as_chunks::<2>().0.iter()
             .map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         assert_eq!(codes, vec![-32768, -32768, 0, 32767, 0, 32767]);
     }
@@ -1442,7 +1442,7 @@ mod tests {
         assert!(!pipeline.is_passthrough());
         let output = pipeline.process(&source).unwrap();
         assert_eq!(output.len(), 15);
-        let codes: Vec<i32> = output.chunks_exact(3).map(|b| {
+        let codes: Vec<i32> = output.as_chunks::<3>().0.iter().map(|b| {
             let raw = i32::from(b[0]) | (i32::from(b[1]) << 8) | (i32::from(b[2]) << 16);
             (raw << 8) >> 8
         }).collect();
