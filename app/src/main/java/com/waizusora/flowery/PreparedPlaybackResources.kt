@@ -46,9 +46,9 @@ internal class PreparedPlaybackResources(
         closed = true
 
         // Continue teardown even if an earlier native release reports an error.
-        runCatching { releaseSession(sessionHandle) }
-        runCatching { releaseDecoder(decoderHandle) }
-        runCatching { closeSource.close() }
+        try { releaseSession(sessionHandle) } catch (_: Throwable) { /* Continue releasing owned resources. */ }
+        try { releaseDecoder(decoderHandle) } catch (_: Throwable) { /* Continue releasing owned resources. */ }
+        try { closeSource.close() } catch (_: Throwable) { /* Source cleanup is best-effort after native teardown. */ }
     }
 
     companion object {
@@ -105,9 +105,9 @@ internal class PreparedPlaybackResources(
                     releaseDecoder = NativeAudio::nativeCloseStreamDecoder,
                 )
             } catch (error: Throwable) {
-                if (sessionHandle != 0L) runCatching { NativeAudio.nativeClosePlaybackSession(sessionHandle) }
-                if (decoderHandle != 0L) runCatching { NativeAudio.nativeCloseStreamDecoder(decoderHandle) }
-                runCatching { source.close() }
+                if (sessionHandle != 0L) try { NativeAudio.nativeClosePlaybackSession(sessionHandle) } catch (_: Throwable) { /* Preserve the preparation failure. */ }
+                if (decoderHandle != 0L) try { NativeAudio.nativeCloseStreamDecoder(decoderHandle) } catch (_: Throwable) { /* Preserve the preparation failure. */ }
+                try { source.close() } catch (_: Throwable) { /* Preserve the preparation failure. */ }
                 throw error
             }
         }
