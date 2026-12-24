@@ -19,7 +19,7 @@ android {
     namespace = "com.waizusora.flowery"
     compileSdk = 35
     buildToolsVersion = "36.0.0"
-    ndkVersion = "27.2.12479018"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.waizusora.flowery"
