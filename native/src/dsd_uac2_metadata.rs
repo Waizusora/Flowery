@@ -166,6 +166,7 @@ fn profile_matches_metadata(
 
 /// Revalidate the versioned contract at the native transfer boundary and
 /// authorize its packing only through the exact production VID/PID profile.
+#[cfg(target_os = "android")]
 pub(crate) fn resolve_profile_for_transfer(
     json: &str,
     descriptors: &[u8],
