@@ -639,12 +639,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
                                 boundary_notified = true;
                                 thread_status.store(3, Ordering::Release);
                             }
-                            Some(1 | 4) => {
-                                if crate::playback_session::transition_session_phase(&worker_session, 4) &&
-                                    crate::playback_session::transition_session_phase(&worker_session, 5) {
-                                    thread_status.store(if boundary_notified { 4 } else { 1 }, Ordering::Release);
-                                    break;
-                                }
+                            Some(1 | 4)
+                                if crate::playback_session::transition_session_phase(&worker_session, 4)
+                                    && crate::playback_session::transition_session_phase(&worker_session, 5) =>
+                            {
+                                thread_status.store(if boundary_notified { 4 } else { 1 }, Ordering::Release);
+                                break;
                             }
                             _ => {}
                         }
