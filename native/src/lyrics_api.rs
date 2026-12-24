@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jlong, jstring};
-use jni::JNIEnv;
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -28,53 +28,61 @@ fn lrclib_request(url: &str) -> Result<String, String> {
     Ok(body)
 }
 
-fn throw_error(env: &mut JNIEnv, message: String) -> jstring {
+fn throw_error(env: &mut Env<'_>, message: String) -> jstring {
     let _ = env.throw_new("java/lang/IllegalStateException", message);
     std::ptr::null_mut()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics(
-    mut env: JNIEnv, _class: JClass, query: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, query: JString<'local>,
 ) -> jstring {
-    let query: String = match env.get_string(&query) {
-        Ok(value) => value.into(),
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
+    let query: String = unowned_env.with_env(|env| -> jni::errors::Result<String> {
+        match env.get_string(&query) {
+            Ok(value) => Ok(value.into()),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                Ok(String::new())
+            }
+        }
+    }).resolve::<ThrowRuntimeExAndDefault>();
     let query = query.trim();
-    if query.is_empty() {
-        return throw_error(&mut env, "Lyrics search query cannot be empty".to_string());
-    }
+    if query.is_empty() { return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(throw_error(env, "Lyrics search query cannot be empty".to_string()))
+    }).resolve::<ThrowRuntimeExAndDefault>(); }
     let encoded = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("q", query)
-        .finish();
+        .append_pair("q", query).finish();
     let url = format!("https://lrclib.net/api/search?{encoded}");
     let body = match lrclib_request(&url) {
         Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error),
+        Err(error) => return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, error))
+        }).resolve::<ThrowRuntimeExAndDefault>(),
     };
-    match env.new_string(body) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(env.new_string(body).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics(
-    mut env: JNIEnv, _class: JClass, id: jlong,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, id: jlong,
 ) -> jstring {
     if id <= 0 {
-        return throw_error(&mut env, "Invalid LRCLIB track ID".to_string());
+        return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, "Invalid LRCLIB track ID".to_string()))
+        }).resolve::<ThrowRuntimeExAndDefault>();
     }
     let url = format!("https://lrclib.net/api/get/{id}");
     let body = match lrclib_request(&url) {
         Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error),
+        Err(error) => return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, error))
+        }).resolve::<ThrowRuntimeExAndDefault>(),
     };
-    match env.new_string(body) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(env.new_string(body).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[derive(Deserialize)]
