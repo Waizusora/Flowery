@@ -142,11 +142,10 @@ fn valid_feedback_association(
         // and is not treated as explicit feedback here.
         (0x20 | 0x30, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
-                && match feedback_endpoints {
-                    [(candidate, _, _)]
-                        if (candidate & 0x80) != (data_address & 0x80) => true,
-                    _ => false,
-                }
+                && matches!(
+                    feedback_endpoints,
+                    [(candidate, _, _)] if (candidate & 0x80) != (data_address & 0x80)
+                )
         }
         (0x20 | 0x30, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
