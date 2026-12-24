@@ -848,7 +848,7 @@ pub(crate) fn signal_stream_track_eof(epoch: u64) -> bool {
 }
 
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputPositionFrames(_:EnvUnowned<'_>,_:JClass)->jlong{engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref().map(|o|output_track_position_frames(o.played.load(Ordering::Acquire),OUTPUT_TRACK_START_FRAME.load(Ordering::Acquire)) as i64).unwrap_or(0)}
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetOutputVolume(_:JNIEnv,_:JClass,v:f32){if let Some(o)=engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref(){o.volume.store(v.clamp(0.0,1.0).to_bits(),Ordering::Relaxed);}}
+#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetOutputVolume(_:EnvUnowned<'_>,_:JClass,v:f32){if let Some(o)=engine().lock().unwrap_or_else(|p|p.into_inner()).output.as_ref(){o.volume.store(v.clamp(0.0,1.0).to_bits(),Ordering::Relaxed);}}
 pub(crate) fn pause_output_for_session() -> Option<i32> {
     let e=engine().lock().unwrap_or_else(|p|p.into_inner());
     if e.stream.is_null() { return None; }
