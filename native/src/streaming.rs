@@ -1159,7 +1159,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
 ) -> jlong {
     unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
         Ok((|| -> jlong {
-    let ext=match env.get_string(&extension) { Ok(v)=>v.to_string().into_owned(),Err(_)=>return 0 };
+    let ext=match env.get_string(&extension) { Ok(v)=>v.to_string(),Err(_)=>return 0 };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
         Err(error)=>{let _=crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException",error);0}
@@ -2187,7 +2187,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
     unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlongArray> {
         Ok((|| -> jni::sys::jlongArray {
     let extension = match env.get_string(&extension) {
-        Ok(value) => value.to_string().into_owned(),
+        Ok(value) => value.to_string(),
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
