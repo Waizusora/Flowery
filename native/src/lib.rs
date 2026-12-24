@@ -48,6 +48,7 @@ use base64::Engine;
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
+use jni::EnvUnowned;
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
@@ -100,7 +101,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudio
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbBusSpeed(
-    _env: JNIEnv, _class: JClass, handle: jni::sys::jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jni::sys::jlong,
 ) -> jint {
     crate::usb_libusb::bus_speed(handle)
 }
@@ -663,7 +664,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdPcmOutputRate(
-    _env: JNIEnv,
+    _env: EnvUnowned<'_>,
     _class: JClass,
     handle: jni::sys::jlong,
     max_output_rate: jint,
