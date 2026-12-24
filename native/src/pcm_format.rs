@@ -297,11 +297,11 @@ impl UsbPcmSamples {
         }
         Ok(match decoded {
             GenericAudioBufferRef::U8(buffer) => Self::U8(interleave(buffer)),
-            GenericAudioBufferRef::S16(buffer) => Self::S16(interleave(&buffer)),
+            GenericAudioBufferRef::S16(buffer) => Self::S16(interleave(buffer)),
             GenericAudioBufferRef::S24(buffer) => Self::S24(buffer.iter_interleaved().map(|sample| sample.inner()).collect()),
-            GenericAudioBufferRef::S32(buffer) => Self::S32(interleave(&buffer)),
-            GenericAudioBufferRef::F32(buffer) => Self::F32(interleave(&buffer)),
-            GenericAudioBufferRef::F64(buffer) => Self::F64(interleave(&buffer)),
+            GenericAudioBufferRef::S32(buffer) => Self::S32(interleave(buffer)),
+            GenericAudioBufferRef::F32(buffer) => Self::F32(interleave(buffer)),
+            GenericAudioBufferRef::F64(buffer) => Self::F64(interleave(buffer)),
             GenericAudioBufferRef::U16(_) | GenericAudioBufferRef::U24(_) | GenericAudioBufferRef::U32(_)
             | GenericAudioBufferRef::S8(_) => return Err("USB output does not support this Symphonia decoded sample representation yet"),
         })
