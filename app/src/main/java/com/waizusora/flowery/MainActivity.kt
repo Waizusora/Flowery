@@ -644,7 +644,10 @@ class MainActivity : ComponentActivity() {
             if (grant?.isReadPermission == true) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
             if (grant?.isWritePermission == true) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             if (flags != 0) contentResolver.releasePersistableUriPermission(uri, flags)
-        }
+        }.fold(
+            onSuccess = {},
+            onFailure = { Log.w("FloweryLibrary", "Unable to release persisted folder permission", it) }
+        )
         persistFolders()
         tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
         persistScannedTracks()
