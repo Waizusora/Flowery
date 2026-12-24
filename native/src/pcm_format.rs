@@ -291,12 +291,12 @@ pub(super) enum UsbPcmSamples {
 impl UsbPcmSamples {
     pub fn from_audio_buffer(decoded: symphonia::core::audio::GenericAudioBufferRef<'_>) -> Result<Self, &'static str> {
         use symphonia::core::audio::{Audio, GenericAudioBufferRef};
-        fn interleave<T: Copy>(buffer: &symphonia::core::audio::AudioBuffer<T>) -> Vec<T>
-        where T: symphonia::core::audio::sample::Sample {
+        fn interleave<T>(buffer: &symphonia::core::audio::AudioBuffer<T>) -> Vec<T>
+        where T: Copy + symphonia::core::audio::sample::Sample {
             buffer.iter_interleaved().collect()
         }
         Ok(match decoded {
-            GenericAudioBufferRef::U8(buffer) => Self::U8(interleave(&buffer)),
+            GenericAudioBufferRef::U8(buffer) => Self::U8(interleave(buffer)),
             GenericAudioBufferRef::S16(buffer) => Self::S16(interleave(&buffer)),
             GenericAudioBufferRef::S24(buffer) => Self::S24(buffer.iter_interleaved().map(|sample| sample.inner()).collect()),
             GenericAudioBufferRef::S32(buffer) => Self::S32(interleave(&buffer)),
@@ -861,7 +861,7 @@ impl UsbPcmOutputPipeline {
         if source_rate == 0 || !matches!(source_bits, 8 | 16 | 20 | 24 | 32 | 64) {
             return Err("Unsupported source PCM rate or precision");
         }
-        if !matches!(source_data_format, 1 | 2 | 3 | 4) {
+        if !matches!(source_data_format, 1..=4) {
             return Err("Unsupported source PCM data format");
         }
         if (source_data_format == 2 && source_bits != 8)
@@ -1092,7 +1092,7 @@ mod tests {
         let mut wide_actual = Vec::new();
         encode_usb_pcm_for_data_format(&decoded, wide_format, 1, &mut wide_actual).unwrap();
         let wide_source = [-8_388_608_i32, -1, 0, 1, 8_388_607];
-        let wide_expected: Vec<u8> = wide_source.iter().map(|sample| (*sample << 8).to_le_bytes()).flatten().collect();
+        let wide_expected: Vec<u8> = wide_source.iter().flat_map(|sample| (*sample << 8).to_le_bytes()).collect();
         assert_eq!(wide_actual, wide_expected);
     }
 
@@ -1115,7 +1115,7 @@ mod tests {
         let mut wide_actual = Vec::new();
         encode_usb_pcm_for_data_format(&decoded, wide_format, 1, &mut wide_actual).unwrap();
         let wide_source = [-8_388_608_i32, -1, 0, 1, 8_388_607];
-        let wide_expected: Vec<u8> = wide_source.iter().map(|sample| (sample << 8).to_le_bytes()).flatten().collect();
+        let wide_expected: Vec<u8> = wide_source.iter().flat_map(|sample| (sample << 8).to_le_bytes()).collect();
         assert_eq!(wide_actual, wide_expected);
     }
 
