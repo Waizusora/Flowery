@@ -58,7 +58,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
     unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
     let json = match env.get_string(&metadata_json) {
-        Ok(value) => value.to_string().into_owned(),
+        Ok(value) => value.to_string(),
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
@@ -370,7 +370,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             return -1;
         }
         let json = match env.get_string(&metadata_json) {
-            Ok(value) => value.to_string().into_owned(),
+            Ok(value) => value.to_string(),
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
                 return -1;
@@ -1193,7 +1193,7 @@ fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
 }
 
 fn java_text(env: &mut Env<'_>, value: &JString) -> Result<String, String> {
-    env.get_string(value).map(|s| s.to_string().into_owned()).map_err(|e| e.to_string())
+    env.get_string(value).map(|s| s.to_string()).map_err(|e| e.to_string())
 }
 
 fn write_text_to_java(env: &mut Env<'_>, value: &str) -> jstring {
@@ -1421,7 +1421,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
         Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     match write_tags_to_path(&path, values, artwork) {
-        Ok(()) => write_text_to_java(&mut env, &path.to_string()),
+        Ok(()) => write_text_to_java(&mut env, &path.display().to_string()),
         Err(error) => {
             let _ = fs::remove_file(&path);
             let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
