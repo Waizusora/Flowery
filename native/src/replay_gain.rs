@@ -10,7 +10,7 @@ pub enum ReplayGainMode {
     Album,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ReplayGainMetadata {
     pub track_gain_db: Option<f32>,
     pub track_peak: Option<f32>,
@@ -31,17 +31,6 @@ pub struct ReplayGainPlan {
     pub gain_db: f32,
     pub linear_gain: f32,
     pub peak_limit_applied: bool,
-}
-
-impl Default for ReplayGainMetadata {
-    fn default() -> Self {
-        Self {
-            track_gain_db: None,
-            track_peak: None,
-            album_gain_db: None,
-            album_peak: None,
-        }
-    }
 }
 
 impl Default for ReplayGainSettings {
