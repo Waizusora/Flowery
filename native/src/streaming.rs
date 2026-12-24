@@ -23,10 +23,9 @@ use std::io::{Seek, SeekFrom};
 
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong};
-use jni::EnvUnowned;
+use jni::{Env, EnvUnowned};
 #[cfg(target_os = "android")]
 use jni::sys::jstring;
-use jni::JNIEnv;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
@@ -1156,13 +1155,18 @@ fn register_decoder(decoder: StreamDecoder) -> jlong {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStreamDecoder(
-    mut env: JNIEnv, _class: JClass, fd: jint, extension: JString
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString
 ) -> jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     let ext=match env.get_string(&extension) { Ok(v)=>v.to_string_lossy().into_owned(),Err(_)=>return 0 };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
         Err(error)=>{let _=env.throw_new("java/lang/IllegalArgumentException",error);0}
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
@@ -1292,8 +1296,10 @@ pub(super) fn process_aaudio_seek(
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekStreamDecoder(
-    mut env: JNIEnv, _class: JClass, handle: jlong, position_ms: jlong
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, position_ms: jlong
 ) -> jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     if position_ms < 0 { return -1; }
     let Some(decoder) = decoder_ref(handle) else { return -1; };
     let result = { let mut guard = decoder.lock().unwrap_or_else(|error| error.into_inner()); guard.seek_to(position_ms as u64) };
@@ -1301,6 +1307,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekStreamDe
         Ok(position) => position as jlong,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error); -1 }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
@@ -1467,9 +1476,11 @@ fn start_stream_pump_worker(
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegmentedStreamPump(
-    mut env: JNIEnv, _class: JClass, handle: jlong, session_handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, session_handle: jlong,
     max_frames: jint, segment_start_ms: jlong, segment_end_ms: jlong,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     if handle <= 0 || session_handle <= 0 || max_frames <= 0 ||
         segment_start_ms < 0 || segment_end_ms < -1 ||
         (segment_end_ms >= 0 && segment_end_ms < segment_start_ms) {
@@ -1513,6 +1524,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
@@ -1522,8 +1536,10 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStreamPrebuffer(
-    mut env: JNIEnv, _class: JClass, handle: jlong, minimum_frames: jint, timeout_ms: jint,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, minimum_frames: jint, timeout_ms: jint,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     if handle <= 0 || minimum_frames <= 0 || timeout_ms <= 0 {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid AAudio prebuffer wait configuration");
         return -2;
@@ -1553,6 +1569,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStrea
         if Instant::now() >= deadline { return -1; }
         thread::sleep(Duration::from_millis(1));
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
@@ -1567,13 +1586,18 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPum
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPumpError(
-    mut env: JNIEnv, _class: JClass, handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let error = stream_pump_workers().lock().unwrap_or_else(|poison| poison.into_inner())
         .get(&handle)
         .map(|worker| worker.error.lock().unwrap_or_else(|poison| poison.into_inner()).clone())
         .unwrap_or_else(|| "The Rust stream-pump worker is unavailable".to_string());
     write_text_to_java(&mut env, &error)
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 fn remove_decoder(handle: jlong) {
@@ -2158,8 +2182,10 @@ mod tests {
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStreamForBenchmark(
-    mut env: JNIEnv, _class: JClass, fd: jint, extension: JString,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString,
 ) -> jni::sys::jlongArray {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlongArray> {
+        Ok((|| -> jni::sys::jlongArray {
     let extension = match env.get_string(&extension) {
         Ok(value) => value.to_string_lossy().into_owned(),
         Err(error) => {
@@ -2257,4 +2283,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
         return std::ptr::null_mut();
     }
     output.into_raw()
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
