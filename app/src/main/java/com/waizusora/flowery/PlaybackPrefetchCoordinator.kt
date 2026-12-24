@@ -63,7 +63,14 @@ internal class PlaybackPrefetchCoordinator<T : AutoCloseable>(
                     val report = synchronized(lock) {
                         !closed && generation == targetGeneration && requestSerial == request
                     }
-                    if (report) runCatching { onPreparationFailure(error) }
+                    if (report) {
+                        runCatching { onPreparationFailure(error) }.fold(
+                            onSuccess = {},
+                            onFailure = { callbackError ->
+                                Log.w("FloweryPrefetch", "Prefetch failure callback failed", callbackError)
+                            }
+                        )
+                    }
                     return@submit
                 }
                 val accepted = synchronized(lock) {
