@@ -98,12 +98,12 @@ fn is_completed_stop_noop(current: i32, command: i32) -> bool {
 fn valid_phase_transition(current: i32, next: i32) -> bool {
     if current == next { return true; }
     match current {
-        0 => matches!(next, 1 | 6 | 7),
-        1 => matches!(next, 2 | 6 | 7),
+        0 => matches!(next, 1 | 6..=7),
+        1 => matches!(next, 2 | 6..=7),
         2 => matches!(next, 3..=7),
-        3 => matches!(next, 2 | 6 | 7),
-        4 => matches!(next, 5 | 6 | 7),
-        5 | 6 | 7 => false,
+        3 => matches!(next, 2 | 6..=7),
+        4 => matches!(next, 5..=7),
+        5..=7 => false,
         _ => false,
     }
 }
