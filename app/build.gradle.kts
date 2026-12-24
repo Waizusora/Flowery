@@ -1,3 +1,7 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URL
 
@@ -13,15 +17,13 @@ val signingKeyPassword = System.getenv("KEY_PASSWORD")
 
 // Pin the upstream font source to an immutable Google Fonts commit.
 val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
-val generatedInterRes = layout.buildDirectory.dir("generated/inter-res/main")
-val interFile = generatedInterRes.map { it.file("font/inter.ttf") }
+abstract class DownloadInterFont : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
 
-val downloadInter by tasks.registering {
-    val outputFile = interFile
-    outputs.file(outputFile)
-    outputs.upToDateWhen { outputFile.get().asFile.isFile && outputFile.get().asFile.length() > 100_000 }
-    doLast {
-        val destination = outputFile.get().asFile
+    @TaskAction
+    fun download() {
+        val destination = outputDirectory.file("font/inter.ttf").get().asFile
         if (!destination.isFile || destination.length() <= 100_000) {
             destination.parentFile.mkdirs()
             val source = URL("https://raw.githubusercontent.com/google/fonts/$interRevision/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf")
@@ -33,13 +35,15 @@ val downloadInter by tasks.registering {
     }
 }
 
+val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
+    outputDirectory.set(layout.buildDirectory.dir("generated/inter-res/main"))
+}
+
 android {
     namespace = "com.waizusora.flowery"
     compileSdk = 35
     buildToolsVersion = "36.0.0"
     ndkVersion = "27.2.12479018"
-
-    sourceSets.getByName("main").res.srcDir(generatedInterRes)
 
     defaultConfig {
         applicationId = "com.waizusora.flowery"
@@ -82,7 +86,14 @@ android {
     packaging { jniLibs.useLegacyPackaging = false }
 }
 
-tasks.named("preBuild").configure { dependsOn(downloadInter) }
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(
+            downloadInter,
+            DownloadInterFont::outputDirectory
+        )
+    }
+}
 
 dependencies {
     // Keep legacy Kotlin stdlib platform artifacts aligned with the Kotlin compiler.
