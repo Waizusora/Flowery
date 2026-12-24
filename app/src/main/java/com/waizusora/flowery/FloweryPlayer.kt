@@ -128,13 +128,12 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
         activeSegmentEndMs = segmentEndMs ?: -1L
         val generation = playbackGeneration.incrementAndGet()
         worker = thread(name = "FloweryStreamPlayer") {
-            runCatching {
+            try {
                 // Keep decoding below the real-time AAudio callback thread to reduce scheduler contention.
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
-            }.fold(
-                onSuccess = {},
-                onFailure = { Log.w("FloweryPlayer", "Unable to set decoder worker thread priority", it) }
-            )
+            } catch (error: Throwable) {
+                Log.w("FloweryPlayer", "Unable to set decoder worker thread priority", error)
+            }
             var sourceDescriptor: PlaybackSourceDescriptor? = null
             var handle = 0L
             var sessionHandle = 0L
@@ -263,10 +262,11 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     )
                     if (initialUsbStart.isFailure && directUsb.canFallbackToPcmOnStartFailure(initialUsbStart.exceptionOrNull())) {
                         val nativeDsdFailure = initialUsbStart.exceptionOrNull()
-                        runCatching { directUsb.close() }.fold(
-                            onSuccess = {},
-                            onFailure = { Log.w("FloweryUsbNative", "Failed to close DSD transport before PCM fallback", it) }
-                        )
+                        try {
+                            directUsb.close()
+                        } catch (error: Throwable) {
+                            Log.w("FloweryUsbNative", "Failed to close DSD transport before PCM fallback", error)
+                        }
                         val resetPositionMs = NativeAudio.nativeSeekStreamDecoder(handle, actualStartPositionMs)
                         check(resetPositionMs >= 0L) {
                             "Unable to restore the DSD source position before PCM fallback"
@@ -690,10 +690,11 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
             } finally {
                 // Closing the native session stops and joins its AAudio decode/output workers.
                 usbPlaybackSession?.let { usb ->
-                    runCatching { usb.close() }.fold(
-                        onSuccess = {},
-                        onFailure = { Log.w("FloweryUsbNative", "Failed to close USB playback session", it) }
-                    )
+                    try {
+                        usb.close()
+                    } catch (error: Throwable) {
+                        Log.w("FloweryUsbNative", "Failed to close USB playback session", error)
+                    }
                     if (usbPlaybackSession === usb) usbPlaybackSession = null
                 }
                 usbRouteActive = false
@@ -716,10 +717,11 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     // as one unit; close it once after all native workers have stopped.
                     if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
                     if (decoderHandle == handle) decoderHandle = 0L
-                    runCatching { preparedResources.close() }.fold(
-                        onSuccess = {},
-                        onFailure = { Log.w("FloweryPlayer", "Failed to close prepared playback resources", it) }
-                    )
+                    try {
+                        preparedResources.close()
+                    } catch (error: Throwable) {
+                        Log.w("FloweryPlayer", "Failed to close prepared playback resources", error)
+                    }
                 } else {
                     if (sessionHandle != 0L) {
                         if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
@@ -733,10 +735,11 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                 }
                 if (playbackGeneration.get() == generation && !outputRetainedForQueue) {
                     if (aaudioQueueOutputOwner.phase() != AAudioQueueOutputOwner.Phase.CLOSED) {
-                        runCatching { aaudioQueueOutputOwner.close() }.fold(
-                            onSuccess = {},
-                            onFailure = { Log.w("FloweryPlayer", "Failed to close retained AAudio output", it) }
-                        )
+                        try {
+                            aaudioQueueOutputOwner.close()
+                        } catch (error: Throwable) {
+                            Log.w("FloweryPlayer", "Failed to close retained AAudio output", error)
+                        }
                     } else {
                         NativeAudio.nativeStopOutput()
                     }
