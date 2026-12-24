@@ -414,11 +414,14 @@ where
 }
 
 #[cfg(target_os = "android")]
+type PcmProducerWorker = (Arc<PcmQueue>, JoinHandle<()>);
+
+#[cfg(target_os = "android")]
 fn start_pcm_producer(
     decoder_handle: i64,
     config: StreamConfig,
     stop: Arc<AtomicBool>,
-) -> Result<Option<(Arc<PcmQueue>, JoinHandle<()>)>, String> {
+) -> Result<Option<PcmProducerWorker>, String> {
     let decoder = crate::streaming::decoder_ref(decoder_handle)
         .ok_or("Unknown stream decoder handle")?;
     let (source_rate, source_channels, source_bits, source_data_format, is_dsd) = {
