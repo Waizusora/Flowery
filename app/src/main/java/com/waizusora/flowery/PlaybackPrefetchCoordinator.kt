@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import android.util.Log
+
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
