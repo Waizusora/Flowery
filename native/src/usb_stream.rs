@@ -546,7 +546,7 @@ fn start_pcm_producer(
             ).map_err(|error| error.to_string())?;
             return Ok(Some((queue, worker)));
         }
-        if matches!(config.data_format, 4 | 5 | 6) {
+        if matches!(config.data_format, 4..=6) {
             return Err("Native DSD and DoP USB transports require a DSD source".into());
         }
         if config.data_format != 1 {
@@ -1372,7 +1372,7 @@ fn feedback_sample_belongs_to_clock_epoch(
 #[cfg(target_os = "android")]
 fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
     unsafe {
-        let transfer_status = (*slot.transfer).status as i32;
+        let transfer_status = (*slot.transfer).status;
         let descriptors = (*slot.transfer).iso_packet_desc.as_ptr();
         let mut packet_index = 0usize;
         let packets = std::iter::from_fn(|| {
@@ -1972,7 +1972,7 @@ fn run_worker(
                     let descriptor = unsafe { &*(*feedback.transfer).iso_packet_desc.as_ptr() };
                     if let Err(message) = crate::usb_feedback::validate_feedback_completion(
                         transfer_status,
-                        descriptor.status as i32,
+                        descriptor.status,
                         descriptor.actual_length,
                         feedback.buffer.len() as u32,
                     ) {
@@ -3680,7 +3680,7 @@ mod pcm_queue_tests {
         assert_eq!(queue.occupancy().0, PCM_QUEUE_CAPACITY_FRAMES);
         stop.store(true, Ordering::Release);
 
-        assert_eq!(worker.join().unwrap().unwrap(), false);
+        assert!(!worker.join().unwrap().unwrap());
         assert_eq!(queue.occupancy().0, PCM_QUEUE_CAPACITY_FRAMES);
     }
 
