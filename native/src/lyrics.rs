@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JLongArray, JString};
 use jni::sys::{jint, jlong, jstring};
-use jni::JNIEnv;
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::Serialize;
 
 #[derive(Clone, Serialize)]
@@ -107,18 +107,26 @@ fn parse_lrc(content: &str) -> Vec<LyricLine> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLrc(
-    mut env: JNIEnv, _class: JClass, content: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLrc<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, content: JString<'local>,
 ) -> jstring {
-    let content: String = match env.get_string(&content) {
-        Ok(value) => value.into(),
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return std::ptr::null_mut(); }
-    };
-    let encoded = match serde_json::to_string(&parse_lrc(&content)) {
-        Ok(value) => value,
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error.to_string()); return std::ptr::null_mut(); }
-    };
-    match env.new_string(encoded) { Ok(value) => value.into_raw(), Err(_) => std::ptr::null_mut() }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let content: String = match env.get_string(&content) {
+            Ok(value) => value.into(),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let encoded = match serde_json::to_string(&parse_lrc(&content)) {
+            Ok(value) => value,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        Ok(env.new_string(encoded).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 fn parse_plain_lyrics(content: &str) -> Vec<LyricLine> {
@@ -131,18 +139,26 @@ fn parse_plain_lyrics(content: &str) -> Vec<LyricLine> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParsePlainLyrics(
-    mut env: JNIEnv, _class: JClass, content: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParsePlainLyrics<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, content: JString<'local>,
 ) -> jstring {
-    let content: String = match env.get_string(&content) {
-        Ok(value) => value.into(),
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return std::ptr::null_mut(); }
-    };
-    let encoded = match serde_json::to_string(&parse_plain_lyrics(&content)) {
-        Ok(value) => value,
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error.to_string()); return std::ptr::null_mut(); }
-    };
-    match env.new_string(encoded) { Ok(value) => value.into_raw(), Err(_) => std::ptr::null_mut() }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let content: String = match env.get_string(&content) {
+            Ok(value) => value.into(),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let encoded = match serde_json::to_string(&parse_plain_lyrics(&content)) {
+            Ok(value) => value,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        Ok(env.new_string(encoded).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Finds the final lyric timestamp at or before the requested playback position.
@@ -152,34 +168,45 @@ fn current_lyric_index(timestamps: &[i64], position_ms: i64) -> Option<usize> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentLyricIndex(
-    mut env: JNIEnv, _class: JClass, timestamps: JLongArray, position_ms: jni::sys::jlong,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentLyricIndex<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, timestamps: JLongArray<'local>, position_ms: jni::sys::jlong,
 ) -> jint {
-    let length = match env.get_array_length(&timestamps) {
-        Ok(value) => value as usize,
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return -1; }
-    };
-    let mut values = vec![0_i64; length];
-    if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return -1;
-    }
-    current_lyric_index(&values, position_ms).and_then(|index| i32::try_from(index).ok()).unwrap_or(-1)
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
+        let length = match env.get_array_length(&timestamps) {
+            Ok(value) => value as usize,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(-1);
+            }
+        };
+        let mut values = vec![0_i64; length];
+        if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
+            env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+            return Ok(-1);
+        }
+        Ok(current_lyric_index(&values, position_ms).and_then(|index| i32::try_from(index).ok()).unwrap_or(-1))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentLyricWordIndex(
-    mut env: JNIEnv, _class: JClass, timestamps: JLongArray, position_ms: jlong,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentLyricWordIndex<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, timestamps: JLongArray<'local>, position_ms: jni::sys::jlong,
 ) -> jint {
-    let length = match env.get_array_length(&timestamps) {
-        Ok(value) => value as usize,
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return -1; }
-    };
-    let mut values = vec![0_i64; length];
-    if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string()); return -1;
-    }
-    current_lyric_index(&values, position_ms)
-        .and_then(|index| i32::try_from(index).ok()).unwrap_or(-1)
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
+        let length = match env.get_array_length(&timestamps) {
+            Ok(value) => value as usize,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(-1);
+            }
+        };
+        let mut values = vec![0_i64; length];
+        if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
+            env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+            return Ok(-1);
+        }
+        Ok(current_lyric_index(&values, position_ms).and_then(|index| i32::try_from(index).ok()).unwrap_or(-1))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
