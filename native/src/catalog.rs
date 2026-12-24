@@ -181,7 +181,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibrary
         let input: String = match env.get_string(&input) {
             Ok(value) => value.into(),
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
@@ -192,7 +192,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibrary
         match result {
             Ok(value) => Ok(env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())),
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error)?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error)?;
                 Ok(std::ptr::null_mut())
             }
         }

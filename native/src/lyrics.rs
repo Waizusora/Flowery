@@ -114,14 +114,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLrc<'lo
         let content: String = match env.get_string(&content) {
             Ok(value) => value.into(),
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
         let encoded = match serde_json::to_string(&parse_lrc(&content)) {
             Ok(value) => value,
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
@@ -146,14 +146,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParsePlainLy
         let content: String = match env.get_string(&content) {
             Ok(value) => value.into(),
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
         let encoded = match serde_json::to_string(&parse_plain_lyrics(&content)) {
             Ok(value) => value,
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
@@ -175,13 +175,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentL
         let length = match env.get_array_length(&timestamps) {
             Ok(value) => value as usize,
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(-1);
             }
         };
         let mut values = vec![0_i64; length];
         if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
-            env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+            crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
             return Ok(-1);
         }
         Ok(current_lyric_index(&values, position_ms).and_then(|index| i32::try_from(index).ok()).unwrap_or(-1))
@@ -196,13 +196,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentL
         let length = match env.get_array_length(&timestamps) {
             Ok(value) => value as usize,
             Err(error) => {
-                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(-1);
             }
         };
         let mut values = vec![0_i64; length];
         if let Err(error) = env.get_long_array_region(&timestamps, 0, &mut values) {
-            env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+            crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
             return Ok(-1);
         }
         Ok(current_lyric_index(&values, position_ms).and_then(|index| i32::try_from(index).ok()).unwrap_or(-1))

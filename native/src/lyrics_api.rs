@@ -29,7 +29,7 @@ fn lrclib_request(url: &str) -> Result<String, String> {
 }
 
 fn throw_error(env: &mut Env<'_>, message: String) -> jstring {
-    let _ = env.throw_new("java/lang/IllegalStateException", message);
+    let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", message);
     std::ptr::null_mut()
 }
 
@@ -41,7 +41,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics
         match env.get_string(&query) {
             Ok(value) => Ok(value.into()),
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 Ok(String::new())
             }
         }
@@ -158,21 +158,21 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsF
         let content: String = match env.get_string(&content) {
             Ok(value) => value.into(),
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };
         let lines = match parse_lyrics_file(&content) {
             Ok(value) => value,
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", format!("Invalid LRCLIB Lyricsfile YAML: {error}"))?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", format!("Invalid LRCLIB Lyricsfile YAML: {error}"))?;
                 return Ok(std::ptr::null_mut());
             }
         };
         let encoded = match serde_json::to_string(&lines) {
             Ok(value) => value,
             Err(error) => {
-                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
             }
         };

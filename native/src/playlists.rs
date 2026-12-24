@@ -243,7 +243,7 @@ fn return_json(env: &mut Env<'_>, encoded: Result<String, String>) -> jstring {
     match encoded {
         Ok(value) => env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             std::ptr::null_mut()
         }
     }

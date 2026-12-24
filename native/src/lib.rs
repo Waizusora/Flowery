@@ -1,3 +1,4 @@
+mod jni_helpers;
 mod streaming;
 mod lyrics;
 mod lyrics_api;
