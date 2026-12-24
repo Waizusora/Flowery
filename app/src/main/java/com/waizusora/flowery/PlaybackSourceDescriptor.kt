@@ -32,7 +32,11 @@ internal class PlaybackSourceDescriptor private constructor(
             return try {
                 PlaybackSourceDescriptor(descriptor, resolveExtension(uri))
             } catch (error: Throwable) {
-                runCatching { descriptor.close() }
+                try {
+                    descriptor.close()
+                } catch (_: Throwable) {
+                    // Preserve the original construction failure if descriptor cleanup also fails.
+                }
                 throw error
             }
         }
