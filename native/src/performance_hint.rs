@@ -49,7 +49,7 @@ fn api() -> Option<&'static Api> {
     API.get_or_init(|| {
         let library = unsafe {
             libc::dlopen(
-                b"libandroid.so\0".as_ptr().cast::<c_char>(),
+                c"libandroid.so".as_ptr().cast::<c_char>(),
                 libc::RTLD_NOW,
             )
         };
@@ -58,19 +58,19 @@ fn api() -> Option<&'static Api> {
         }
         let get_manager = load_symbol::<GetManager>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_getManager\0").ok()?,
+            c"APerformanceHint_getManager",
         )?;
         let create_session = load_symbol::<CreateSession>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_createSession\0").ok()?,
+            c"APerformanceHint_createSession",
         )?;
         let report_duration = load_symbol::<ReportDuration>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_reportActualWorkDuration\0").ok()?,
+            c"APerformanceHint_reportActualWorkDuration",
         )?;
         let close_session = load_symbol::<CloseSession>(
             library,
-            CStr::from_bytes_with_nul(b"APerformanceHint_closeSession\0").ok()?,
+            c"APerformanceHint_closeSession",
         )?;
         Some(Api {
             _library: library as usize,
