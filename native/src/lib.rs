@@ -305,7 +305,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             );
             return -1;
         }
-        let Some(open_session) = crate::usb_libusb::session_ref(session as i64) else {
+        let Some(open_session) = crate::usb_libusb::session_ref(session) else {
             let _ = env.throw_new("java/lang/IllegalArgumentException", "Unknown USB session for DoP transfer");
             return -1;
         };
