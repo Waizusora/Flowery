@@ -955,7 +955,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
         || !(1..=u16::MAX as jint).contains(&product_id)
         || !matches!(dsd_rate, 2_822_400 | 5_644_800)
         || !(1..=8).contains(&channels)
-        || dop_authorized == 0
+        || !dop_authorized
     {
         serde_json::json!({
             "ok": false,
