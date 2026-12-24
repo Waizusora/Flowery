@@ -46,6 +46,7 @@ fn negotiated_endpoint(format: &UsbAudioFormat) -> Result<(u8, usize), String> {
 
 /// Validate the standard UAC3 Native DSD tuple after Clock Source GET_RANGE
 /// and SET_CUR/GET_CUR have confirmed the negotiated clock rate.
+#[cfg(test)]
 pub(super) fn resolve_uac3_native_dsd(
     format: &UsbAudioFormat,
     dsd_rate: u32,
