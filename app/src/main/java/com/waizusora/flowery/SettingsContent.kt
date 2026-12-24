@@ -135,7 +135,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
         refreshAudioState()
         onDispose {
             manager.unregisterAudioDeviceCallback(callback)
-            runCatching { context.unregisterReceiver(usbReceiver) }
+            runCatching { context.unregisterReceiver(usbReceiver) }.fold(onSuccess = {}, onFailure = {})
         }
     }
     var encodingExpanded by remember(page) { mutableStateOf(false) }
