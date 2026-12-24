@@ -240,7 +240,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueToggleShuffle(
     _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jboolean {
-    let Some(state) = queue_state(handle) else { return 0; };
+    let Some(state) = queue_state(handle) else { return false; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
     state.shuffle_enabled = !state.shuffle_enabled;
     state.planned_next = None;
