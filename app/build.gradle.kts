@@ -1,7 +1,4 @@
-import org.gradle.api.DefaultTask
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.TaskAction
+import com.waizusora.flowery.build.DownloadInterFont
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URL
 
@@ -14,26 +11,6 @@ val signingStorePath = System.getenv("FLOWERY_KEYSTORE_PATH")
 val signingStorePassword = System.getenv("KEYSTORE_PASSWORD")
 val signingKeyAlias = System.getenv("KEY_ALIAS")
 val signingKeyPassword = System.getenv("KEY_PASSWORD")
-
-// Pin the upstream font source to an immutable Google Fonts commit.
-val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
-abstract class DownloadInterFont : DefaultTask() {
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun download() {
-        val destination = outputDirectory.file("font/inter.ttf").get().asFile
-        if (!destination.isFile || destination.length() <= 100_000) {
-            destination.parentFile.mkdirs()
-            val source = URL("https://raw.githubusercontent.com/google/fonts/$interRevision/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf")
-            val temporary = destination.resolveSibling(destination.name + ".download")
-            source.openStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-            require(temporary.length() > 100_000) { "Downloaded Inter font is unexpectedly small." }
-            check(temporary.renameTo(destination)) { "Unable to install the Inter font resource." }
-        }
-    }
-}
 
 val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
     outputDirectory.set(layout.buildDirectory.dir("generated/inter-res/main"))
