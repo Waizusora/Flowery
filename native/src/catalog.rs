@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::JNIEnv;
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use crate::library::{is_supported_audio_extension, normalize_playlist_path, normalized_stem};
@@ -174,27 +174,29 @@ fn build(snapshot: Snapshot) -> Catalog {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibraryCatalog(
-    mut env: JNIEnv, _class: JClass, input: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibraryCatalog<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
-    let input: String = match env.get_string(&input) {
-        Ok(value) => value.into(),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            return std::ptr::null_mut();
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let input: String = match env.get_string(&input) {
+            Ok(value) => value.into(),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let result = match serde_json::from_str::<Snapshot>(&input) {
+            Ok(snapshot) => serde_json::to_string(&build(snapshot)).map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        match result {
+            Ok(value) => Ok(env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalArgumentException", error)?;
+                Ok(std::ptr::null_mut())
+            }
         }
-    };
-    let result = match serde_json::from_str::<Snapshot>(&input) {
-        Ok(snapshot) => serde_json::to_string(&build(snapshot)).map_err(|error| error.to_string()),
-        Err(error) => Err(error.to_string()),
-    };
-    match result {
-        Ok(value) => env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            std::ptr::null_mut()
-        }
-    }
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
