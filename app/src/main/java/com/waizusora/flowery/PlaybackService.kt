@@ -1142,7 +1142,12 @@ class PlaybackService : Service() {
 
     private fun publishState(message: String) {
         val effectiveMessage = if (message.startsWith("Playing") && callInterruptionPolicy.isInterrupted) {
-            io.execute { runCatching { player.pause() } }
+            io.execute {
+                runCatching { player.pause() }.fold(
+                    onSuccess = {},
+                    onFailure = { Log.w("FloweryDiagnostics", "Unable to pause playback during call interruption", it) }
+                )
+            }
             "Paused · phone or app call · press Play after call"
         } else message
         playbackState = when {
