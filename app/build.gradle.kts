@@ -17,7 +17,7 @@ val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
 
 android {
     namespace = "com.waizusora.flowery"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "36.0.0"
     ndkVersion = "30.0.16248370"
 
