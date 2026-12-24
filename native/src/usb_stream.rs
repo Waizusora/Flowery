@@ -2385,25 +2385,50 @@ fn spawn_worker(
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn start(
-    session_handle: i64,
-    decoder_handle: i64,
-    endpoint: u8,
-    raw_max_packet_size: u16,
-    interval: u8,
-    sample_rate: u32,
-    channels: u8,
-    valid_bits: u8,
-    subslot_bytes: u8,
-    data_format: u8,
-    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
-    feedback_endpoint: u8,
-    feedback_max_packet_size: u16,
-    feedback_interval: u8,
-    feedback_interval_mode: u8,
-    initial_position_ms: u64,
-) -> Result<(), String> {
+pub(super) struct StreamFormatRequest {
+    pub(super) endpoint: u8,
+    pub(super) raw_max_packet_size: u16,
+    pub(super) interval: u8,
+    pub(super) sample_rate: u32,
+    pub(super) channels: u8,
+    pub(super) valid_bits: u8,
+    pub(super) subslot_bytes: u8,
+    pub(super) data_format: u8,
+    pub(super) uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
+}
+
+#[cfg(target_os = "android")]
+pub(super) struct FeedbackEndpointRequest {
+    pub(super) endpoint: u8,
+    pub(super) max_packet_size: u16,
+    pub(super) interval: u8,
+    pub(super) interval_mode: u8,
+}
+
+#[cfg(target_os = "android")]
+pub(super) struct StreamStartRequest {
+    pub(super) session_handle: i64,
+    pub(super) decoder_handle: i64,
+    pub(super) format: StreamFormatRequest,
+    pub(super) feedback: FeedbackEndpointRequest,
+    pub(super) initial_position_ms: u64,
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn start(request: StreamStartRequest) -> Result<(), String> {
     use crate::usb_isochronous::{max_isochronous_payload, UsbBusSpeed};
+
+    let StreamStartRequest {
+        session_handle, decoder_handle, format, feedback, initial_position_ms,
+    } = request;
+    let StreamFormatRequest {
+        endpoint, raw_max_packet_size, interval, sample_rate, channels, valid_bits,
+        subslot_bytes, data_format, uac2_profile,
+    } = format;
+    let FeedbackEndpointRequest {
+        endpoint: feedback_endpoint, max_packet_size: feedback_max_packet_size,
+        interval: feedback_interval, interval_mode: feedback_interval_mode,
+    } = feedback;
 
     if endpoint & 0x80 != 0 || endpoint & 0x0f == 0 {
         return Err("USB playback endpoint must be a non-zero OUT endpoint".into());
