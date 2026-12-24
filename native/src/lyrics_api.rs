@@ -151,25 +151,33 @@ fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsFile(
-    mut env: JNIEnv, _class: JClass, content: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsFile<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, content: JString<'local>,
 ) -> jstring {
-    let content: String = match env.get_string(&content) {
-        Ok(value) => value.into(),
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
-    let lines = match parse_lyrics_file(&content) {
-        Ok(value) => value,
-        Err(error) => return throw_error(&mut env, format!("Invalid LRCLIB Lyricsfile YAML: {error}")),
-    };
-    let encoded = match serde_json::to_string(&lines) {
-        Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
-    match env.new_string(encoded) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let content: String = match env.get_string(&content) {
+            Ok(value) => value.into(),
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let lines = match parse_lyrics_file(&content) {
+            Ok(value) => value,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", format!("Invalid LRCLIB Lyricsfile YAML: {error}"))?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let encoded = match serde_json::to_string(&lines) {
+            Ok(value) => value,
+            Err(error) => {
+                env.throw_new("java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        Ok(env.new_string(encoded).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
