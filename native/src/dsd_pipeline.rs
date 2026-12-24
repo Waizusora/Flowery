@@ -89,7 +89,7 @@ impl<R: Read> DsdPlaybackPipeline<R> {
         let (dop_encoder, pcm_converter) = match mode {
             DsdOutputMode::NativeDsd => (None, None),
             DsdOutputMode::Dop => {
-                if sample_rate % 16 != 0 {
+                if !sample_rate.is_multiple_of(16) {
                     return Err("DSD sample rate cannot form an integral DoP carrier rate".into());
                 }
                 (Some(DopEncoder::new(channels)?), None)
@@ -171,7 +171,7 @@ impl<R: Read> DsdPlaybackPipeline<R> {
     }
 
     fn route_decoded(&mut self, bytes: &[u8]) -> Result<(), String> {
-        if bytes.len() % self.channels != 0 {
+        if !bytes.len().is_multiple_of(self.channels) {
             return Err("Decoded DSD chunk is not aligned to complete channel frames".into());
         }
         match self.mode {
