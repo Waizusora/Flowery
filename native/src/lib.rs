@@ -418,14 +418,28 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         None
     };
 
-    match crate::usb_stream::start(
-        session, decoder, endpoint as u8, raw_max_packet_size as u16,
-        interval as u8, sample_rate as u32,
-        channels as u8, valid_bits as u8, subslot_bytes as u8, data_format as u8,
-        uac2_profile,
-        feedback_endpoint as u8, feedback_max_packet_size as u16,
-        feedback_interval as u8, feedback_interval_mode as u8, initial_position_ms as u64,
-    ) {
+    match crate::usb_stream::start(crate::usb_stream::StreamStartRequest {
+        session_handle: session,
+        decoder_handle: decoder,
+        format: crate::usb_stream::StreamFormatRequest {
+            endpoint: endpoint as u8,
+            raw_max_packet_size: raw_max_packet_size as u16,
+            interval: interval as u8,
+            sample_rate: sample_rate as u32,
+            channels: channels as u8,
+            valid_bits: valid_bits as u8,
+            subslot_bytes: subslot_bytes as u8,
+            data_format: data_format as u8,
+            uac2_profile,
+        },
+        feedback: crate::usb_stream::FeedbackEndpointRequest {
+            endpoint: feedback_endpoint as u8,
+            max_packet_size: feedback_max_packet_size as u16,
+            interval: feedback_interval as u8,
+            interval_mode: feedback_interval_mode as u8,
+        },
+        initial_position_ms: initial_position_ms as u64,
+    }) {
         Ok(()) => 0,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalStateException", error);
