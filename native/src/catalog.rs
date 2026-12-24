@@ -32,7 +32,7 @@ fn key(path: &str) -> Option<String> {
     for part in normalized.split('/') {
         match part.trim() {
             "" | "." => {},
-            ".." => { if parts.pop().is_none() { return None; } },
+            ".." => { parts.pop()?; },
             value => parts.push(value),
         }
     }
