@@ -1436,7 +1436,7 @@ mod tests {
             data_callback(ptr::null_mut(), (&mut output as *mut Output).cast(),
                 audio.as_mut_ptr().cast(), 3)
         };
-        let samples: Vec<f32> = audio.chunks_exact(4)
+        let samples: Vec<f32> = audio.as_chunks::<4>().0.iter()
             .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
             .collect();
         assert_eq!(result, 0);
