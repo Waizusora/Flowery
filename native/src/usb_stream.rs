@@ -2693,27 +2693,55 @@ fn feedback_stale_for_status(feedback_configured: bool, tracker_stale: bool) -> 
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn status(
-    session: i64,
-) -> (i32, String, u64, bool, Option<f64>, Option<f64>, Option<u64>, u64, u64, bool, bool) {
+pub(super) struct UsbStreamStatus {
+    pub(super) status: i32,
+    pub(super) error: String,
+    pub(super) position_frames: u64,
+    pub(super) paused: bool,
+    pub(super) feedback_rate_hz: Option<f64>,
+    pub(super) feedback_last_rate_hz: Option<f64>,
+    pub(super) feedback_age_ms: Option<u64>,
+    pub(super) feedback_sample_count: u64,
+    pub(super) feedback_rejected_samples: u64,
+    pub(super) feedback_stale: bool,
+    pub(super) feedback_configured: bool,
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn status(session: i64) -> UsbStreamStatus {
     let map = workers().lock().unwrap_or_else(|e| e.into_inner());
     match map.get(&session) {
         Some(worker) => {
             let (rate, last_rate, age_ms, samples, rejected, tracker_stale) =
                 worker.feedback_telemetry.snapshot();
             let feedback_configured = worker.config.feedback_endpoint.is_some();
-            (
-                worker.status.load(Ordering::Acquire),
-                worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                worker.played_frames.load(Ordering::Acquire),
-                worker.pause_drained.load(Ordering::Acquire),
-                rate, last_rate, age_ms, samples, rejected,
-                feedback_stale_for_status(feedback_configured, tracker_stale),
+            UsbStreamStatus {
+                status: worker.status.load(Ordering::Acquire),
+                error: worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                position_frames: worker.played_frames.load(Ordering::Acquire),
+                paused: worker.pause_drained.load(Ordering::Acquire),
+                feedback_rate_hz: rate,
+                feedback_last_rate_hz: last_rate,
+                feedback_age_ms: age_ms,
+                feedback_sample_count: samples,
+                feedback_rejected_samples: rejected,
+                feedback_stale: feedback_stale_for_status(feedback_configured, tracker_stale),
                 feedback_configured,
-            )
+            }
         }
-        None => (-1, "USB stream worker is not running".into(), 0, false,
-            None, None, None, 0, 0, true, false),
+        None => UsbStreamStatus {
+            status: -1,
+            error: "USB stream worker is not running".into(),
+            position_frames: 0,
+            paused: false,
+            feedback_rate_hz: None,
+            feedback_last_rate_hz: None,
+            feedback_age_ms: None,
+            feedback_sample_count: 0,
+            feedback_rejected_samples: 0,
+            feedback_stale: true,
+            feedback_configured: false,
+        },
     }
 }
 
