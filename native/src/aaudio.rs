@@ -74,20 +74,22 @@ fn output_track_position_frames(played: u64, track_start: u64) -> u64 {
     played.saturating_sub(track_start)
 }
 
+#[derive(Clone, Copy)]
+struct PcmStreamSignature {
+    rate: i32,
+    channels: i32,
+    format: i32,
+    sharing_mode: i32,
+}
+
 fn opened_stream_pcm_matches(
-    actual_rate: i32,
-    actual_channels: i32,
-    actual_format: i32,
-    actual_sharing_mode: i32,
-    requested_rate: i32,
-    requested_channels: i32,
-    requested_format: i32,
-    requested_sharing_mode: i32,
+    actual: PcmStreamSignature,
+    requested: PcmStreamSignature,
 ) -> bool {
-    actual_sharing_mode == requested_sharing_mode
-        && actual_format == requested_format
-        && actual_channels == requested_channels
-        && (requested_rate <= 0 || actual_rate == requested_rate)
+    actual.sharing_mode == requested.sharing_mode
+        && actual.format == requested.format
+        && actual.channels == requested.channels
+        && (requested.rate <= 0 || actual.rate == requested.rate)
 }
 
 fn output_identity_matches(
@@ -250,8 +252,18 @@ impl Engine {
         let actual_channels = AAudioStream_getChannelCount(self.stream);
         let actual_rate = AAudioStream_getSampleRate(self.stream);
         if !opened_stream_pcm_matches(
-            actual_rate, actual_channels, actual_format, actual_sharing,
-            rate, out.channels as i32, out.format, sharing,
+            PcmStreamSignature {
+                rate: actual_rate,
+                channels: actual_channels,
+                format: actual_format,
+                sharing_mode: actual_sharing,
+            },
+            PcmStreamSignature {
+                rate,
+                channels: out.channels as i32,
+                format: out.format,
+                sharing_mode: sharing,
+            },
         ) {
             let _=AAudioStream_close(self.stream); self.stream=ptr::null_mut(); return INVALID_FORMAT;
         }
@@ -902,38 +914,39 @@ mod tests {
 
     #[test]
     fn opened_stream_requires_exact_negotiated_pcm_and_sharing_signature() {
-        let requested = (48_000, 2, FMT_I24, SHARING_EXCLUSIVE);
-        assert!(opened_stream_pcm_matches(
-            requested.0, requested.1, requested.2, requested.3,
-            requested.0, requested.1, requested.2, requested.3,
-        ));
-        assert!(!opened_stream_pcm_matches(
-            44_100, requested.1, requested.2, requested.3,
-            requested.0, requested.1, requested.2, requested.3,
-        ), "a different negotiated sample rate must fail closed");
-        assert!(!opened_stream_pcm_matches(
-            requested.0, 1, requested.2, requested.3,
-            requested.0, requested.1, requested.2, requested.3,
-        ), "a different channel count must fail closed");
-        assert!(!opened_stream_pcm_matches(
-            requested.0, requested.1, FMT_I16, requested.3,
-            requested.0, requested.1, requested.2, requested.3,
-        ), "a different PCM format must fail closed");
-        assert!(!opened_stream_pcm_matches(
-            requested.0, requested.1, requested.2, SHARING_SHARED,
-            requested.0, requested.1, requested.2, requested.3,
-        ), "a shared stream must not satisfy an exclusive request");
+        let requested = PcmStreamSignature {
+            rate: 48_000,
+            channels: 2,
+            format: FMT_I24,
+            sharing_mode: SHARING_EXCLUSIVE,
+        };
+        let matches = |actual| opened_stream_pcm_matches(actual, requested);
+        assert!(matches(requested));
+        assert!(!matches(PcmStreamSignature { rate: 44_100, ..requested }),
+            "a different negotiated sample rate must fail closed");
+        assert!(!matches(PcmStreamSignature { channels: 1, ..requested }),
+            "a different channel count must fail closed");
+        assert!(!matches(PcmStreamSignature { format: FMT_I16, ..requested }),
+            "a different PCM format must fail closed");
+        assert!(!matches(PcmStreamSignature { sharing_mode: SHARING_SHARED, ..requested }),
+            "a shared stream must not satisfy an exclusive request");
     }
 
     #[test]
     fn opened_stream_rate_wildcard_does_not_relax_other_pcm_requirements() {
+        let requested = PcmStreamSignature {
+            rate: 0,
+            channels: 2,
+            format: FMT_I16,
+            sharing_mode: SHARING_SHARED,
+        };
         assert!(opened_stream_pcm_matches(
-            96_000, 2, FMT_I16, SHARING_SHARED,
-            0, 2, FMT_I16, SHARING_SHARED,
+            PcmStreamSignature { rate: 96_000, ..requested },
+            requested,
         ));
         assert!(!opened_stream_pcm_matches(
-            96_000, 1, FMT_I16, SHARING_SHARED,
-            0, 2, FMT_I16, SHARING_SHARED,
+            PcmStreamSignature { rate: 96_000, channels: 1, ..requested },
+            requested,
         ));
     }
 
