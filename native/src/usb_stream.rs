@@ -3337,7 +3337,7 @@ mod pcm_queue_tests {
             let bytes = queue.take_frames(requested_frames, false).unwrap();
             assert_eq!(bytes.len(), requested_frames * 4);
             for frame in bytes.as_chunks::<4>().0.iter() {
-                let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                let marker = u32::from_le_bytes(*frame);
                 assert_eq!(marker, next_marker, "PCM order changed with callbacks pending");
                 next_marker += 1;
             }
@@ -3395,7 +3395,7 @@ mod pcm_queue_tests {
             if index < 15 {
                 assert_eq!(u32::from_le_bytes(frame.try_into().unwrap()), 145 + index as u32);
             } else {
-                assert_eq!(frame, [0x7b; 4]);
+                assert_eq!(*frame, [0x7b; 4]);
             }
         }
 
