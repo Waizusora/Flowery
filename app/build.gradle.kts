@@ -3,7 +3,6 @@ import java.net.URL
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -37,6 +36,7 @@ val downloadInter by tasks.registering {
 android {
     namespace = "com.waizusora.flowery"
     compileSdk = 35
+    buildToolsVersion = "36.0.0"
     ndkVersion = "27.2.12479018"
 
     sourceSets.getByName("main").res.srcDir(generatedInterRes)
@@ -85,11 +85,11 @@ android {
 tasks.named("preBuild").configure { dependsOn(downloadInter) }
 
 dependencies {
-    // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.4.21 compiler.
-    // Older transitive metadata (for example coroutines 1.7.x) may request 1.8.20.
+    // Keep legacy Kotlin stdlib platform artifacts aligned with the Kotlin compiler.
+    // Older transitive metadata may request an earlier stdlib version.
     constraints {
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.4.21")
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.5.0")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0")
     }
 
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
