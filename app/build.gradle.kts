@@ -66,7 +66,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(
             downloadInter,
-            DownloadInterFont::outputDirectory
+            DownloadInterFont::getOutputDirectory
         )
     }
 }
