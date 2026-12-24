@@ -1,6 +1,7 @@
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint, jlong, jlongArray, JNI_TRUE};
 use jni::JNIEnv;
+use jni::EnvUnowned;
 use std::cell::UnsafeCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -697,7 +698,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputSchedulerStatus(
-    _env: JNIEnv, _class: JClass, session_handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, session_handle: jlong,
 ) -> jint {
     output_scheduler_status_for_session(session_handle)
 }
@@ -734,7 +735,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputSch
 /// after an individual decoder session is closed.
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetOutputPersistence(
-    _env: JNIEnv, _class: JClass, enabled: jboolean,
+    _env: EnvUnowned<'_>, _class: JClass, enabled: jboolean,
 ) {
     OUTPUT_PERSISTENT.store(enabled == JNI_TRUE, Ordering::Release);
 }
