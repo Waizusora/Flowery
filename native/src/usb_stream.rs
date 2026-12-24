@@ -3393,7 +3393,7 @@ mod pcm_queue_tests {
         assert_eq!(resumed.len(), requested_frames * 4);
         for (index, frame) in resumed.as_chunks::<4>().0.iter().enumerate() {
             if index < 15 {
-                assert_eq!(u32::from_le_bytes(frame.try_into().unwrap()), 145 + index as u32);
+                assert_eq!(u32::from_le_bytes(*frame), 145 + index as u32);
             } else {
                 assert_eq!(*frame, [0x7b; 4]);
             }
@@ -3475,7 +3475,7 @@ mod pcm_queue_tests {
                     .expect("watermark must contain at least two complete transfers");
                 assert_eq!(pcm.len(), requested_frames * 4);
                 for frame in pcm.as_chunks::<4>().0.iter() {
-                    let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                    let marker = u32::from_le_bytes(*frame);
                     assert!(marker >= last_frame_marker,
                         "PCM FIFO marker regressed at cycle {cycle}");
                     last_frame_marker = marker;
