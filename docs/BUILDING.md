@@ -134,3 +134,34 @@ This is expected unless a keystore path and all signing credentials are configur
 ## NDK 30 validation record
 
 NDK `30.0.16248370` passed Flowery CI run [#4090](https://github.com/Waizusora/Flowery/actions/runs/51527328441) on branch `try` (commit `806bf58056a191347c196960bfd077f0f91ee588`). The run passed native unit tests, Android libusb builds and ELF ABI checks for `arm64-v8a` and `x86_64`, Android-target Rust Clippy, native Android test-target compilation, native library builds, Android JVM tests, APK assembly, lint, and SQLite emulator instrumentation tests. CI success is build/test evidence only; it does not qualify physical USB DAC playback or establish audio-quality/latency improvements.
+
+
+## Kotlin warning cleanup validation
+
+The Kotlin compiler diagnostic `RETURN_VALUE_NOT_USED` was removed from the
+resource-cleanup paths in `PlaybackSourceDescriptor.kt`,
+`PreparedPlaybackResources.kt`, `PreparedPlaybackSlot.kt`,
+`UsbDacHardwareVolume.kt`, and `UsbNativePlaybackSession.kt`. Best-effort
+cleanup remains explicit: failures during teardown do not replace an original
+preparation failure or prevent subsequent owned resources from being released.
+
+Validation: branch `try`, commit
+`2e41d915565a25786f01140b2d54556512148a63`, CI run
+[#51645589074](https://github.com/Waizusora/Flowery/actions/runs/51645589074)
+completed successfully. The workflow passed native unit tests, lyric fixture
+checks, JNI contract verification, Android libusb/ABI checks, Android-target
+Rust Clippy, native Android compilation, Android JVM tests, debug/release APK
+assembly, lint, and SQLite emulator instrumentation tests. The Kotlin compiler
+warning collector reported zero `RETURN_VALUE_NOT_USED` diagnostics in this
+run.
+
+### Tooling warnings distinguished from source warnings
+
+The same CI run still emitted Android SDK metadata parser messages stating that
+the installed parser understands SDK XML only through version 3 while it
+encountered version 4, including unrecognized `beta-api-level` and
+`beta-number` package metadata. These originate from SDK tooling/package
+metadata compatibility, not Kotlin source diagnostics. The JVM also emitted
+class-data-sharing and native memory-unmap messages; these are runtime/tooling
+messages, not Kotlin compiler warnings. Rust DSD `dead_code`/unused-method
+warnings remain intentionally deferred for a separate reachability audit.
