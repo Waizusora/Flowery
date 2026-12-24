@@ -47,8 +47,8 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/36.0.0 ndk/27.2.12479018
-          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/36.0.0 ndk/30.0.16248370
+          NDK_ROOT="$SDK_ROOT/ndk/30.0.16248370"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
@@ -161,7 +161,7 @@ jobs:
           for metadata in \
             "$ANDROID_HOME/platforms/android-35/package.xml" \
             "$ANDROID_HOME/build-tools/36.0.0/package.xml" \
-            "$ANDROID_HOME/ndk/27.2.12479018/package.xml"; do
+            "$ANDROID_HOME/ndk/30.0.16248370/package.xml"; do
             if [[ -f "$metadata" ]]; then
               echo "--- $metadata"
               sed -n '1,8p' "$metadata"
