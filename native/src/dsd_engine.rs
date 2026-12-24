@@ -103,7 +103,7 @@ impl DsdPcmConverter {
         input: &[u8],
         output: &mut Vec<i32>,
     ) -> Result<(), String> {
-        if self.channels == 0 || input.len() % self.channels != 0 {
+        if self.channels == 0 || !input.len().is_multiple_of(self.channels) {
             return Err("DSD input does not contain complete interleaved channel frames".into());
         }
         self.float_scratch.clear();
