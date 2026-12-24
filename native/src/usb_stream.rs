@@ -1814,21 +1814,22 @@ fn run_worker(
                     recovery_prebuffer_frames
                 ));
             }
-        } else if recovery_transition_allowed && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
-            active_before_refill,
-            completed_transfers,
-            eof,
-            paused_now,
-        ) {
-            if underrun_recovery.begin_rebuffering() {
-                ring_dry_events = ring_dry_events.saturating_add(1);
-                log_usb_diagnostic(&format!(
-                    "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={} recoveryWatermarkFrames={}",
-                    ring_dry_events, completed_transfers,
-                    last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0),
-                    recovery_prebuffer_frames
-                ));
-            }
+        } else if recovery_transition_allowed
+            && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+                active_before_refill,
+                completed_transfers,
+                eof,
+                paused_now,
+            )
+            && underrun_recovery.begin_rebuffering()
+        {
+            ring_dry_events = ring_dry_events.saturating_add(1);
+            log_usb_diagnostic(&format!(
+                "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={} recoveryWatermarkFrames={}",
+                ring_dry_events, completed_transfers,
+                last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0),
+                recovery_prebuffer_frames
+            ));
         }
         let (queued_for_recovery, producer_eof_for_recovery, _) = pcm_queue.occupancy();
         if producer_eof_for_recovery {
