@@ -1415,7 +1415,7 @@ impl Drop for WorkerStartupSignal {
 }
 
 #[cfg(target_os = "android")]
-fn run_worker(
+struct WorkerContext {
     session: Arc<crate::usb_libusb::UsbSession>,
     decoder_handle: i64,
     config: StreamConfig,
@@ -1429,7 +1429,15 @@ fn run_worker(
     error: Arc<Mutex<String>>,
     feedback_telemetry: Arc<FeedbackTelemetry>,
     startup_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
-) {
+}
+
+#[cfg(target_os = "android")]
+fn run_worker(context: WorkerContext) {
+    let WorkerContext {
+        session, decoder_handle, config, stop, status, played_frames, paused,
+        pause_drained, pause_request_generation, pause_ack_generation, error,
+        feedback_telemetry, startup_tx,
+    } = context;
     let mut startup_signal = WorkerStartupSignal(Some(startup_tx));
     // Initialize the monotonic callback clock before any transfer can complete.
     let _ = CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now);
@@ -2335,12 +2343,15 @@ fn spawn_worker(
         .name("flowery-usb-iso-out".into())
         .spawn(move || {
             raise_current_thread_priority("flowery-usb-iso-out", USB_WORKER_THREAD_NICE);
-            run_worker(
-                session, decoder_handle, config, thread_stop, thread_status,
-                thread_played_frames, thread_paused, thread_pause_drained,
-                thread_pause_request_generation, thread_pause_ack_generation, thread_error,
-                thread_feedback_telemetry, startup_tx,
-            )
+            run_worker(WorkerContext {
+                session, decoder_handle, config, stop: thread_stop, status: thread_status,
+                played_frames: thread_played_frames, paused: thread_paused,
+                pause_drained: thread_pause_drained,
+                pause_request_generation: thread_pause_request_generation,
+                pause_ack_generation: thread_pause_ack_generation,
+                error: thread_error, feedback_telemetry: thread_feedback_telemetry,
+                startup_tx,
+            })
         })
         .map_err(|e| e.to_string())?;
     match startup_rx.recv_timeout(Duration::from_secs(5)) {
