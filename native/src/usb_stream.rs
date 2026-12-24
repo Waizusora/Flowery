@@ -1729,9 +1729,8 @@ fn run_worker(
                 log_usb_diagnostic("USB_FEEDBACK_REACQUIRE phase=quiescing reason=clock_stale");
             }
         }
-        if stop.load(Ordering::Acquire) || status.load(Ordering::Acquire) < 0 {
-            if !cancelling {
-                cancelling = true;
+        if (stop.load(Ordering::Acquire) || status.load(Ordering::Acquire) < 0) && !cancelling {
+            cancelling = true;
                 producer_stop.store(true, Ordering::Release);
                 drain_started_at = Some(Instant::now());
                 for (index, slot) in slots.iter().enumerate() {
