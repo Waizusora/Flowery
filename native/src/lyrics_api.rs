@@ -7,20 +7,25 @@ use std::time::Duration;
 const LRCLIB_AGENT: &str = "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)";
 
 fn lrclib_request(url: &str) -> Result<String, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(12))
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_recv_body(Some(Duration::from_secs(12)))
+        .http_status_as_error(false)
         .build();
-    let response = match agent.get(url).set("User-Agent", LRCLIB_AGENT).call() {
-        Ok(response) => response,
-        Err(ureq::Error::Status(code, response)) => {
-            let retry_after = response.header("Retry-After").unwrap_or("not provided").to_owned();
-            let body = response.into_string().unwrap_or_default();
-            return Err(format!("LRCLIB returned HTTP {code} (Retry-After: {retry_after}): {body}"));
-        }
-        Err(error) => return Err(format!("LRCLIB request failed: {error}")),
-    };
-    response.into_string().map_err(|error| format!("Unable to read LRCLIB response: {error}"))
+    let agent: ureq::Agent = config.into();
+    let mut response = agent.get(url).header("User-Agent", LRCLIB_AGENT).call()
+        .map_err(|error| format!("LRCLIB request failed: {error}"))?;
+    let status = response.status().as_u16();
+    let retry_after = response.headers().get("Retry-After")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("not provided")
+        .to_owned();
+    let body = response.body_mut().read_to_string()
+        .map_err(|error| format!("Unable to read LRCLIB response: {error}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("LRCLIB returned HTTP {status} (Retry-After: {retry_after}): {body}"));
+    }
+    Ok(body)
 }
 
 fn throw_error(env: &mut JNIEnv, message: String) -> jstring {
