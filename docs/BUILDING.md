@@ -8,7 +8,7 @@ Install the following tools:
 - Gradle 9.9.4
 - Android Gradle Plugin 9.5.2
 - Kotlin Compose Compiler Plugin 2.5.0
-- Android SDK Platform 36
+- Android SDK Platform 37.2
 - Android Build Tools 36.0.0
 - Android NDK 30.0.16248370
 - CMake 3.22.1
@@ -22,7 +22,7 @@ Install the following tools:
 
 Flowery builds native Android libraries only for 64-bit ARM and 64-bit x86 devices. The 32-bit ARM ABI (`armeabi-v7a`) is not supported.
 
-The Android Gradle configuration sets minSdk 26, targetSdk 35, and Java/Kotlin target 17. AGP 9 supplies built-in Kotlin support; the Compose compiler is configured with the Kotlin Compose Compiler Plugin.
+The Android Gradle configuration compiles against Android API 37.2 (`compileSdk = 37`, minor API level 2) to satisfy the current Compose/AndroidX AAR metadata requirements. It keeps `minSdk 26`, `targetSdk 35`, and Java/Kotlin target 17; raising `compileSdk` does not opt the app into newer target-SDK runtime behavior. AGP 9 supplies built-in Kotlin support; the Compose compiler is configured with the Kotlin Compose Compiler Plugin.
 
 ## Test Rust and build Android native libraries
 
@@ -91,7 +91,7 @@ The workflow at `.github/workflows/build.yml` runs for:
 - Tags matching `v*`.
 - Manual workflow dispatch.
 
-The build job configures JDK 17 and Gradle 9.9.4, installs Android SDK Platform 35, Build Tools 36.0.0, and NDK 30.0.16248370, then installs Rust stable with the `aarch64-linux-android` and `x86_64-linux-android` targets. It generates the native Cargo lockfile, runs native Rust unit tests and lyric-fixture checks, verifies the Kotlin/native JNI contract, builds the shared libusb 1.0.30 libraries, runs Android-target Clippy and native test-target compilation for both ABIs, runs Android JVM tests and lint, assembles debug and release APKs, and runs connected Android instrumentation tests on an API 35 x86_64 emulator. It validates and uploads the `flowery-audio-benchmark` and `flowery-sqlite-benchmark` CSV artifacts. These CI checks do not replace physical USB DAC validation.
+The build job configures JDK 17 and Gradle 9.9.4, installs Android SDK Platform 37.2, Build Tools 36.0.0, and NDK 30.0.16248370, then installs Rust stable with the `aarch64-linux-android` and `x86_64-linux-android` targets. It generates the native Cargo lockfile, runs native Rust unit tests and lyric-fixture checks, verifies the Kotlin/native JNI contract, builds the shared libusb 1.0.30 libraries, runs Android-target Clippy and native test-target compilation for both ABIs, runs Android JVM tests and lint, assembles debug and release APKs, and runs connected Android instrumentation tests on an API 35 x86_64 emulator. It validates and uploads the `flowery-audio-benchmark` and `flowery-sqlite-benchmark` CSV artifacts. The JNI 0.22.5 migration and Android API 37.2 build configuration passed CI run [#51658233284](https://github.com/Waizusora/Flowery/actions/runs/51658233284), including native unit tests, Android Clippy, native builds, JVM tests, APK assembly, lint, and SQLite emulator instrumentation. These CI checks do not replace physical USB DAC validation.
 
 The workflow uploads APKs as the `flowery-apks` artifact. A tag matching `v*` also publishes the release APK through GitHub Releases.
 
