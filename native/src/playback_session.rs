@@ -2,8 +2,7 @@ use crate::streaming::{decoder_ref, StreamDecoder};
 use crate::playback_policy::select_playback_route;
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint, jlong, jlongArray, JNI_FALSE, JNI_TRUE};
-use jni::JNIEnv;
-use jni::EnvUnowned;
+use jni::{Env, EnvUnowned};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -145,8 +144,10 @@ pub(super) fn transition_session_phase(session: &SessionState, next: i32) -> boo
 /// Creates a native playback session and selects its output route from decoder metadata.
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlaybackSession(
-    mut env: JNIEnv, _class: JClass, decoder_handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, decoder_handle: jlong,
 ) -> jlongArray {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jlongArray> {
+        Ok((|| -> jlongArray {
     let Some(decoder) = decoder_ref(decoder_handle) else {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid stream decoder handle");
         return std::ptr::null_mut();
@@ -196,14 +197,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         return std::ptr::null_mut();
     }
     output.into_raw()
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 /// Applies a playback lifecycle command under the session gate. Commands 0..=7
 /// are lifecycle phases; command 8 advances the seek epoch without changing phase.
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionCommand(
-    mut env: JNIEnv, _class: JClass, handle: jlong, command: jint,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, command: jint,
 ) -> jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     let Some(session) = session_ref(handle) else {
         let _ = env.throw_new("java/lang/IllegalStateException", "Playback session is no longer valid");
         return -1;
@@ -270,13 +276,18 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSess
         crate::aaudio::stop_output_for_session(handle);
     }
     0
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRequestPlaybackSessionSeek(
-    mut env: JNIEnv, _class: JClass, handle: jlong, position_ms: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, position_ms: jlong,
     max_frames: jint, segment_start_ms: jlong, segment_end_ms: jlong,
 ) -> jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     if position_ms < 0 || max_frames <= 0 || segment_start_ms < 0 ||
         segment_end_ms < -1 || (segment_end_ms >= 0 && segment_end_ms < segment_start_ms) {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid AAudio seek request");
@@ -332,6 +343,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRequestPlayb
         }
     }
     epoch as jlong
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
@@ -361,12 +375,17 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackSessionSeekError(
-    env: JNIEnv, _class: JClass, handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jni::sys::jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jstring> {
+        Ok((|| -> jni::sys::jstring {
     let detail = session_ref(handle)
         .map(|session| session.seek_error.lock().unwrap_or_else(|error| error.into_inner()).clone())
         .unwrap_or_else(|| "Playback session is no longer valid".to_string());
     env.new_string(detail).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
