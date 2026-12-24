@@ -765,7 +765,11 @@ internal class UsbNativePlaybackSession private constructor(
                 )
                 return callbackReceived && granted && hasPermission
             } finally {
-                runCatching { context.unregisterReceiver(receiver) }
+                try {
+                    context.unregisterReceiver(receiver)
+                } catch (_: Throwable) {
+                    // Permission receiver cleanup is best-effort after the result is determined.
+                }
             }
         }
 
