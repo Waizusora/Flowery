@@ -1248,7 +1248,9 @@ mod tests {
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
         assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
-        assert!(!parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+        // The feedback endpoint itself is malformed (nonzero synchronization type),
+        // so the parser reports it as ignored in addition to rejecting the association.
     }
 
     #[test]
