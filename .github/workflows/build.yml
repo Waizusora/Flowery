@@ -47,7 +47,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-36 build-tools/36.0.0 ndk/30.0.16248370
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-37.2 build-tools/36.0.0 ndk/30.0.16248370
           NDK_ROOT="$SDK_ROOT/ndk/30.0.16248370"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
@@ -159,7 +159,7 @@ jobs:
           set -euo pipefail
           find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \; || true
           for metadata in \
-            "$ANDROID_HOME/platforms/android-36/package.xml" \
+            "$ANDROID_HOME/platforms/android-37.2/package.xml" \
             "$ANDROID_HOME/build-tools/36.0.0/package.xml" \
             "$ANDROID_HOME/ndk/30.0.16248370/package.xml"; do
             if [[ -f "$metadata" ]]; then
