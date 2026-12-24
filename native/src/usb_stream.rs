@@ -449,7 +449,7 @@ fn start_pcm_producer(
         little_endian: true,
     };
     if is_dsd {
-        if matches!(config.data_format, 4 | 5 | 6) {
+        if matches!(config.data_format, 4..=6) {
             {
                 let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
                     return Ok(None);
@@ -775,7 +775,7 @@ fn transfer_status_failed(status: i32) -> bool {
 #[cfg(target_os = "android")]
 fn transfer_packet_metrics(slot: &TransferSlot) -> (u64, u64, u32, i32) {
     unsafe {
-        let transfer_status = (*slot.transfer).status as i32;
+        let transfer_status = (*slot.transfer).status;
         let descriptors = (*slot.transfer).iso_packet_desc.as_ptr();
         let mut expected_bytes = 0u64;
         let mut actual_bytes = 0u64;
@@ -1382,7 +1382,7 @@ fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
             let descriptor = &*descriptors.add(packet_index);
             packet_index += 1;
             Some(crate::usb_isochronous::IsochronousPacketCompletion {
-                status: descriptor.status as i32,
+                status: descriptor.status,
                 actual_length: descriptor.actual_length,
                 expected_length: descriptor.length,
             })
@@ -1971,7 +1971,7 @@ fn run_worker(
                     let transfer_status = unsafe { (*feedback.transfer).status };
                     let descriptor = unsafe { &*(*feedback.transfer).iso_packet_desc.as_ptr() };
                     if let Err(message) = crate::usb_feedback::validate_feedback_completion(
-                        transfer_status as i32,
+                        transfer_status,
                         descriptor.status as i32,
                         descriptor.actual_length,
                         feedback.buffer.len() as u32,
@@ -3702,10 +3702,7 @@ mod pcm_queue_tests {
             |worker| {
                 // Model Builder::spawn returning an OS thread-creation error.
                 drop(worker);
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "simulated thread creation failure",
-                ))
+                Err(std::io::Error::other("simulated thread creation failure"))
             },
             move || drop(capture),
         );
