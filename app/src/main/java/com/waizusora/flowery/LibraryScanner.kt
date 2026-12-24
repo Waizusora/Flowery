@@ -110,7 +110,7 @@ internal class LibraryScanner(private val context: Context) {
                         durationMs = previous?.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
-                } else if (unchanged && previous != null) {
+                } else if (unchanged) {
                     previous.copy(
                         folder = candidate.folder,
                         mimeType = candidate.mimeType,
@@ -216,7 +216,7 @@ internal class LibraryScanner(private val context: Context) {
         } catch (_: Exception) {
             DisplayMetadata(fallbackTitle, "", "", "", "", null)
         } finally {
-            runCatching { retriever.release() }
+            runCatching { retriever.release() }.fold(onSuccess = {}, onFailure = {})
         }
     }
 
