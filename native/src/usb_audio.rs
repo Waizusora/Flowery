@@ -1234,6 +1234,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn rejects_feedback_endpoint_with_nonzero_synchronization_type() {
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
