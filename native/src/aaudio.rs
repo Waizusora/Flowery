@@ -508,7 +508,7 @@ fn output_scheduler_tick(low_watermark: u64, phase: i32, start_requested: &mut b
     if bytes_per_frame == 0 { return Err(INVALID_FORMAT); }
     let queued_frames = e.producer.as_ref().ok_or(INVALID_STATE)?.slots()
         .checked_div(bytes_per_frame).ok_or(INVALID_FORMAT)?;
-    let buffered = (output.capacity as u64).saturating_sub(queued_frames as u64);
+    let buffered = (output.capacity).saturating_sub(queued_frames as u64);
     let eof = output.eof.load(Ordering::Acquire);
     let track_eof = output.track_eof.load(Ordering::Acquire);
     let active = output.active.load(Ordering::Acquire);
@@ -664,7 +664,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
         Ok(thread) => {
             let session_gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
             if session.cancelled.load(Ordering::Acquire) ||
-                matches!(session.phase.load(Ordering::Acquire) as i32, 5 | 6 | 7) {
+                matches!(session.phase.load(Ordering::Acquire) as i32, 5..=7) {
                 drop(session_gate);
                 stop.store(true, Ordering::Release);
                 let _ = thread.join();
@@ -1063,8 +1063,8 @@ mod tests {
         consumer.pop_entire_slice(&mut received).unwrap();
         assert_eq!(received, next);
         assert_eq!(output.played.load(Ordering::Acquire), 0);
-        assert_eq!(output.eof.load(Ordering::Acquire), false);
-        assert_eq!(output.active.load(Ordering::Acquire), true);
+        assert!(!output.eof.load(Ordering::Acquire));
+        assert!(output.active.load(Ordering::Acquire));
         assert_eq!(output.error.load(Ordering::Acquire), 0);
     }
 
