@@ -1,7 +1,6 @@
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint};
 use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
-use jni::EnvUnowned;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const ACTION_NEXT: jint = 0;
