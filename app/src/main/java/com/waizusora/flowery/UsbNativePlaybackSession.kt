@@ -999,7 +999,7 @@ internal class UsbNativePlaybackSession private constructor(
                                 )
                                 Log.i(
                                     "FloweryUsbNative",
-                                    "USB_DSD_PCM_PLAN sourceDsdRateHz=${dsdSourceInfo?.getOrNull(0) ?: -1} " +
+                                    "USB_DSD_PCM_PLAN sourceDsdRateHz=${dsdSourceInfo.getOrNull(0)} " +
                                         "plannedOutputRateHz=$outputRate actualDecimatorRateHz=$decimatorRate " +
                                         "pcmResampler=${if (requiresPcmResampling) "$decimatorRate->$outputRate" else "none"}"
                                 )
@@ -1131,7 +1131,7 @@ internal class UsbNativePlaybackSession private constructor(
                                     nativePlan
                                 } else {
                                     val automaticDopPlan = if (isAutoDopEligible(dsdRate, allowDop)) {
-                                        runCatching { dopPlan(dsdRate!!) }.getOrNull()
+                                        runCatching { dopPlan(dsdRate) }.getOrNull()
                                     } else null
                                     if (automaticDopPlan?.optBoolean("ok") == true) {
                                         selectedDsdMode = DsdUsbTransportMode.Dop
@@ -1141,7 +1141,7 @@ internal class UsbNativePlaybackSession private constructor(
                                         selectedDsdMode = DsdUsbTransportMode.Pcm
                                         Log.i(
                                             "FloweryUsbNative",
-                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=${dsdRate ?: -1} " +
+                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=${dsdRate} " +
                                                 "dopEligible=${isAutoDopEligible(dsdRate, allowDop)} " +
                                                 "dopAvailable=${automaticDopPlan?.optBoolean("ok") == true}"
                                         )
