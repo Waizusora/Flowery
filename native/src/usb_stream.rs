@@ -3012,7 +3012,7 @@ mod pcm_queue_tests {
 
         fn submit_simulated_transfer(
             queue: &PcmQueue,
-            feedback: &mut FeedbackReacquisitionState,
+            feedback: &FeedbackReacquisitionState,
             tracker: &FeedbackRateTracker,
             scheduler: &mut PacketFrameScheduler,
             recovery: &PcmUnderrunRecovery,
@@ -3152,7 +3152,7 @@ mod pcm_queue_tests {
             &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
         );
         let tail = submit_simulated_transfer(
-            &queue, &mut feedback, &tracker, &mut scheduler, &mut underrun, &mut active,
+            &queue, &feedback, &tracker, &mut scheduler, &mut underrun, &mut active,
         ).unwrap();
         assert!(tail.iter().all(|byte| *byte == 0x5a));
         complete_simulated_transfer(
