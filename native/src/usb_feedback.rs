@@ -87,17 +87,14 @@ pub fn conservative_packet_frame_bound(nominal_rate_hz: u32, interval_us: u64) -
 /// Worker-owned lifecycle for recovering an expired explicit-feedback clock.
 /// No audio may be submitted while the old ring drains or while a new sample
 /// is being acquired.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FeedbackReacquisitionState {
+    #[default]
     Running,
     Quiescing,
     AwaitingFreshFeedback,
     Repriming,
     Failed,
-}
-
-impl Default for FeedbackReacquisitionState {
-    fn default() -> Self { Self::Running }
 }
 
 impl FeedbackReacquisitionState {
@@ -651,9 +648,9 @@ mod tests {
         assert!(!tracker.is_locked(3));
         assert_eq!(tracker.update_checked(48_000.0, 0.02).unwrap(), Some(48_000.0));
         assert!(!tracker.is_locked(3));
-        assert_eq!(tracker.update_checked(48_001.0, 0.02).unwrap().is_some(), true);
+        assert!(tracker.update_checked(48_001.0, 0.02).unwrap().is_some());
         assert!(!tracker.is_locked(3));
-        assert_eq!(tracker.update_checked(47_999.0, 0.02).unwrap().is_some(), true);
+        assert!(tracker.update_checked(47_999.0, 0.02).unwrap().is_some());
         assert!(tracker.is_locked(3));
         assert_eq!(tracker.consecutive_stable_samples(), 3);
     }
