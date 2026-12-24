@@ -70,7 +70,7 @@ pub(crate) fn has_other_active_aaudio_session(handle: jlong) -> bool {
             *other_handle != handle
                 && session.route == 0
                 && !session.cancelled.load(Ordering::Acquire)
-                && !matches!(session.phase.load(Ordering::Acquire) as i32, 5 | 6 | 7)
+                && !matches!(session.phase.load(Ordering::Acquire) as i32, 5..=7)
         })
 }
 
@@ -100,7 +100,7 @@ fn valid_phase_transition(current: i32, next: i32) -> bool {
     match current {
         0 => matches!(next, 1 | 6 | 7),
         1 => matches!(next, 2 | 6 | 7),
-        2 => matches!(next, 3 | 4 | 5 | 6 | 7),
+        2 => matches!(next, 3..=7),
         3 => matches!(next, 2 | 6 | 7),
         4 => matches!(next, 5 | 6 | 7),
         5 | 6 | 7 => false,
