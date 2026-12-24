@@ -1770,7 +1770,7 @@ mod tests {
         assert_eq!(dop.len(), 64 * 2 * 3);
         assert_eq!(dop[2], 0x05);
         assert_eq!(dop[8], 0xfa);
-        assert!(dop.chunks_exact(3).all(|word| matches!(word[2], 0x05 | 0xfa)));
+        assert!(dop.as_chunks::<3>().0.iter().all(|word| matches!(word[2], 0x05 | 0xfa)));
 
         let pcm_format = crate::pcm_format::PcmFormat {
             sample_rate: 88_200,
