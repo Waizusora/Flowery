@@ -297,10 +297,10 @@ impl NativeDsdUac2Serializer {
                     crate::dsd_uac2_profiles::Uac2DsdPacking::ByteInterleaved => unreachable!(),
                     crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Be => {}
                     crate::dsd_uac2_profiles::Uac2DsdPacking::Word16Le => {
-                        for word in channel_bytes.chunks_exact_mut(2) { word.reverse(); }
+                        for word in channel_bytes.as_chunks_mut::<2>().0 { word.reverse(); }
                     }
                     crate::dsd_uac2_profiles::Uac2DsdPacking::Word32Le => {
-                        for word in channel_bytes.chunks_exact_mut(4) { word.reverse(); }
+                        for word in channel_bytes.as_chunks_mut::<4>().0 { word.reverse(); }
                     }
                 }
                 if self.bit_order == crate::dsd_uac2_profiles::Uac2DsdBitOrder::LeastSignificantBitFirst {
