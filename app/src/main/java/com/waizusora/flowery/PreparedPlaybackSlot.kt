@@ -73,6 +73,10 @@ internal class PreparedPlaybackSlot<T : AutoCloseable> {
     }
 
     private fun closeQuietly(value: T) {
-        runCatching { value.close() }
+        try {
+            value.close()
+        } catch (_: Throwable) {
+            // Closing a stale prepared value must not interrupt slot invalidation.
+        }
     }
 }
