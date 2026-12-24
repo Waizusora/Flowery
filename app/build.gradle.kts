@@ -1,6 +1,5 @@
 import com.waizusora.flowery.build.DownloadInterFont
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.net.URL
 
 plugins {
     id("com.android.application")
