@@ -35,7 +35,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.14.8"
+          gradle-version: "9.9.4"
 
       - name: Set up Android SDK
         shell: bash
@@ -47,7 +47,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/35.0.0 ndk/27.2.12479018
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/36.0.0 ndk/27.2.12479018
           NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
@@ -76,7 +76,6 @@ jobs:
 
       - name: Verify Kotlin and native JNI declarations
         run: python3 scripts/check_jni_contract.py
-
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -111,17 +110,9 @@ jobs:
           NDK_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in aarch64-linux-android x86_64-linux-android; do
             case "$target" in
-              aarch64-linux-android)
-                abi=arm64-v8a
-                ;;
-              x86_64-linux-android)
-                abi=x86_64
-                ;;
+              aarch64-linux-android) abi=arm64-v8a ;;
+              x86_64-linux-android) abi=x86_64 ;;
             esac
-            # cc-rs (used by ring) needs an explicit NDK compiler for each
-            # target; the NDK's API-suffixed clang wrappers target Android 26.
-            # Each target is checked separately, so cc-rs can use its generic
-            # CC/AR variables without target-specific environment names.
             export CC="${NDK_BIN}/${target}26-clang"
             export AR="${NDK_BIN}/llvm-ar"
             test -x "$CC"
@@ -148,7 +139,7 @@ jobs:
           set -euo pipefail
           for abi in arm64-v8a x86_64; do
             export PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/native/prebuilt/libusb/${abi}/lib/pkgconfig"
-            cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --release
+            cargo ndk --platform 26 -t "$abi" -o app/src/main/jniLibs build --release
           done
 
       - name: Configure release signing
@@ -169,7 +160,7 @@ jobs:
           find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \; || true
           for metadata in \
             "$ANDROID_HOME/platforms/android-35/package.xml" \
-            "$ANDROID_HOME/build-tools/35.0.0/package.xml" \
+            "$ANDROID_HOME/build-tools/36.0.0/package.xml" \
             "$ANDROID_HOME/ndk/27.2.12479018/package.xml"; do
             if [[ -f "$metadata" ]]; then
               echo "--- $metadata"
