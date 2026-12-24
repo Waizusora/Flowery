@@ -288,9 +288,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
     if state.queue_size == 0 || state.current_index < 0 || state.current_index >= state.queue_size {
         return -1;
     }
-    let next = if action == ACTION_NEXT {
-        peek_next(&mut state)
-    } else if action == ACTION_COMPLETION && state.repeat_mode != REPEAT_ONE {
+    let next = if action == ACTION_NEXT || (action == ACTION_COMPLETION && state.repeat_mode != REPEAT_ONE) {
         peek_next(&mut state)
     } else {
         transition(state.current_index, state.queue_size, state.shuffle_enabled, state.repeat_mode, action)
