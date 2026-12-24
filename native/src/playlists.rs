@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::JNIEnv;
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -235,11 +235,11 @@ fn encode<T: Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string(value).map_err(|error| error.to_string())
 }
 
-fn input_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
+fn input_text(env: &mut Env<'_>, value: &JString<'_>) -> Result<String, String> {
     env.get_string(value).map(|text| text.into()).map_err(|error| error.to_string())
 }
 
-fn return_json(env: &mut JNIEnv, encoded: Result<String, String>) -> jstring {
+fn return_json(env: &mut Env<'_>, encoded: Result<String, String>) -> jstring {
     match encoded {
         Ok(value) => env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
         Err(error) => {
@@ -250,36 +250,42 @@ fn return_json(env: &mut JNIEnv, encoded: Result<String, String>) -> jstring {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseCue(
-    mut env: JNIEnv, _class: JClass, input: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseCue<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
-    let text = match input_text(&mut env, &input) {
-        Ok(value) => value,
-        Err(error) => return return_json(&mut env, Err(error)),
-    };
-    return_json(&mut env, encode(&parse_cue(&text)))
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let text = match input_text(env, &input) {
+            Ok(value) => value,
+            Err(error) => return Ok(return_json(env, Err(error))),
+        };
+        Ok(return_json(env, encode(&parse_cue(&text))))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseM3u(
-    mut env: JNIEnv, _class: JClass, input: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseM3u<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
-    let text = match input_text(&mut env, &input) {
-        Ok(value) => value,
-        Err(error) => return return_json(&mut env, Err(error)),
-    };
-    return_json(&mut env, encode(&parse_m3u(&text)))
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let text = match input_text(env, &input) {
+            Ok(value) => value,
+            Err(error) => return Ok(return_json(env, Err(error))),
+        };
+        Ok(return_json(env, encode(&parse_m3u(&text))))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParsePls(
-    mut env: JNIEnv, _class: JClass, input: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParsePls<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
-    let text = match input_text(&mut env, &input) {
-        Ok(value) => value,
-        Err(error) => return return_json(&mut env, Err(error)),
-    };
-    return_json(&mut env, encode(&parse_pls(&text)))
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let text = match input_text(env, &input) {
+            Ok(value) => value,
+            Err(error) => return Ok(return_json(env, Err(error))),
+        };
+        Ok(return_json(env, encode(&parse_pls(&text))))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
