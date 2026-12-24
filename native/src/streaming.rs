@@ -572,7 +572,7 @@ impl StreamDecoder {
         }
         let plan = match data_format {
             4 => {
-                if valid_bits != 64 || subslot_bytes != 8 || self.dsd_rate % 64 != 0
+                if valid_bits != 64 || subslot_bytes != 8 || !self.dsd_rate.is_multiple_of(64)
                     || output_rate != self.dsd_rate / 64
                 {
                     return Err("Native DSD requires the negotiated UAC3 64-bit slot and DSD/64 clock".into());
@@ -590,7 +590,7 @@ impl StreamDecoder {
             }
             5 => {
                 if valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
-                    || self.dsd_rate % 16 != 0
+                    || !self.dsd_rate.is_multiple_of(16)
                     || output_rate != self.dsd_rate / 16
                 {
                     return Err("DoP requires an authorized 24-bit PCM subslot and DSD/16 carrier clock".into());
@@ -633,7 +633,7 @@ impl StreamDecoder {
             return Err("UAC2 metadata profile does not match the active DSD source or USB transport tuple".into());
         }
         let divisor = u32::from(profile.clock_divisor);
-        if divisor == 0 || self.dsd_rate == 0 || self.dsd_rate % divisor != 0
+        if divisor == 0 || self.dsd_rate == 0 || !self.dsd_rate.is_multiple_of(divisor)
             || output_rate != self.dsd_rate / divisor
         {
             return Err("UAC2 profile clock divisor does not match the DSD source and negotiated transport rate".into());
@@ -972,10 +972,10 @@ impl StreamDecoder {
             bytes.reserve(required);
         }
         if is_float_pcm {
-            crate::pcm_format::encode_usb_float_pcm(&samples, format, bytes)
+            crate::pcm_format::encode_usb_float_pcm(samples, format, bytes)
                 .map_err(str::to_string)?;
         } else {
-            crate::pcm_format::encode_usb_pcm(&samples, format, bytes)
+            crate::pcm_format::encode_usb_pcm(samples, format, bytes)
                 .map_err(str::to_string)?;
         }
         Ok(true)
