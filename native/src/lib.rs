@@ -48,14 +48,15 @@ use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
-use jni::JNIEnv;
-use jni::EnvUnowned;
+use jni::{Env, EnvUnowned};
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
-    mut env: JNIEnv, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
     actual_vendor_id: jint, actual_product_id: jint,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let json = match env.get_string(&metadata_json) {
         Ok(value) => value.to_string_lossy().into_owned(),
         Err(error) => {
@@ -80,12 +81,17 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
         Err(error) => serde_json::json!({"ok": false, "error": error}),
     }};
     write_text_to_java(&mut env, &result.to_string())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudioSession(
-    mut env: JNIEnv, _class: JClass, fd: jint, interface_number: jint, alternate_setting: jint,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, interface_number: jint, alternate_setting: jint,
 ) -> jni::sys::jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlong> {
+        Ok((|| -> jni::sys::jlong {
     if !(0..=255).contains(&interface_number) || !(0..=255).contains(&alternate_setting) {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "USB interface and alternate setting must fit in one byte");
         return 0;
@@ -97,6 +103,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudio
             0
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
@@ -110,8 +119,10 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbBusSpe
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseUsbAudioSession(
-    mut env: JNIEnv, _class: JClass, handle: jni::sys::jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jni::sys::jlong,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     match crate::usb_libusb::close_session(handle) {
         Ok(()) => 0,
         Err(error) => {
@@ -119,13 +130,16 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseUsbAudi
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsochronousPlayback(
-    mut env: JNIEnv, _class: JClass,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass,
     session: jni::sys::jlong, decoder: jni::sys::jlong,
     endpoint: jint, raw_max_packet_size: jint, interval: jint,
     sample_rate: jint, channels: jint, valid_bits: jint, subslot_bytes: jint,
@@ -134,6 +148,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     metadata_json: JString, descriptor_snapshot: JByteArray,
     actual_vendor_id: jint, actual_product_id: jint,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     if session <= 0 || decoder <= 0 || !(0..=255).contains(&endpoint)
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
         || !(1..=16).contains(&interval)
@@ -448,15 +464,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekUsbPlayback(
-    mut env: JNIEnv, _class: JClass,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass,
     session: jni::sys::jlong, decoder: jni::sys::jlong,
     position_ms: jni::sys::jlong,
 ) -> jni::sys::jlong {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlong> {
+        Ok((|| -> jni::sys::jlong {
     if session <= 0 || decoder <= 0 || position_ms < 0 {
         let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid USB seek parameters");
         return -1;
@@ -468,35 +489,50 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekUsbPlayb
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePauseUsbPlayback(
-    mut env: JNIEnv, _class: JClass, session: jni::sys::jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     match crate::usb_stream::set_paused(session, true) {
         Ok(()) => 0,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error); -1 }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeResumeUsbPlayback(
-    mut env: JNIEnv, _class: JClass, session: jni::sys::jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     match crate::usb_stream::set_paused(session, false) {
         Ok(()) => 0,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error); -1 }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopUsbPlayback(
-    mut env: JNIEnv, _class: JClass, session: jni::sys::jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     match crate::usb_stream::stop_session(session) {
         Ok(()) => 0,
         Err(error) => {
@@ -504,13 +540,18 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopUsbPlayb
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlaybackStatus(
-    mut env: JNIEnv, _class: JClass, session: jni::sys::jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let stream_status = crate::usb_stream::status(session);
     let payload = serde_json::json!({
         "status": stream_status.status,
@@ -526,14 +567,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
         "feedbackStale": stream_status.feedback_stale
     }).to_string();
     write_text_to_java(&mut env, &payload)
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseUsbAudioDescriptors(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -549,12 +595,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseUsbAudi
             std::ptr::null_mut()
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudioPlayback(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
     sample_rate: jint,
@@ -562,6 +611,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
     bit_resolution: jint,
     data_format: jint,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -625,14 +676,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
             std::ptr::null_mut()
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSourceInfo(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     handle: jni::sys::jlong,
 ) -> jni::sys::jlongArray {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlongArray> {
+        Ok((|| -> jni::sys::jlongArray {
     let Some(decoder) = crate::streaming::decoder_ref(handle) else {
         return std::ptr::null_mut();
     };
@@ -661,6 +717,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
             std::ptr::null_mut()
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
@@ -694,7 +753,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdPcmOut
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativeDsd(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
     vendor_id: jint,
@@ -702,6 +761,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
     dsd_rate: jint,
     channels: jint,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -865,11 +926,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
         }
     };
     write_text_to_java(&mut env, &result.to_string())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
     vendor_id: jint,
@@ -878,6 +942,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
     channels: jint,
     dop_authorized: jni::sys::jboolean,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -1001,11 +1067,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
         }
     };
     write_text_to_java(&mut env, &result.to_string())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibility(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
     sample_rate: jint,
@@ -1013,6 +1082,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     valid_bits: jint,
     source_data_format: jint,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -1042,12 +1113,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
         }
     };
     write_text_to_java(&mut env, &result.to_string())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutputCompatibilityAtRate(
-    mut env: JNIEnv,
+    mut unowned_env: EnvUnowned<'_>,
     _class: JClass,
     descriptors: JByteArray,
     sample_rate: jint,
@@ -1056,6 +1130,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     source_data_format: jint,
     forced_output_rate: jint,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let bytes = match jbytes(&mut env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
@@ -1086,6 +1162,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
         }
     };
     write_text_to_java(&mut env, &result.to_string())
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 use lofty::config::WriteOptions;
@@ -1106,18 +1185,18 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
     PathBuf::from(temp_dir).join(format!("flowery-tag-{}-{}.{}", std::process::id(), id, safe_extension))
 }
 
-fn jbytes(env: &mut JNIEnv, input: &JByteArray) -> Result<Vec<u8>, String> {
+fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
     let len = env.get_array_length(input).map_err(|e| e.to_string())? as usize;
     let mut signed = vec![0_i8; len];
     env.get_byte_array_region(input, 0, &mut signed).map_err(|e| e.to_string())?;
     Ok(signed.into_iter().map(|v| v as u8).collect())
 }
 
-fn java_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
+fn java_text(env: &mut Env<'_>, value: &JString) -> Result<String, String> {
     env.get_string(value).map(|s| s.to_string_lossy().into_owned()).map_err(|e| e.to_string())
 }
 
-fn write_text_to_java(env: &mut JNIEnv, value: &str) -> jstring {
+fn write_text_to_java(env: &mut Env<'_>, value: &str) -> jstring {
     match env.new_string(value) {
         Ok(output) => output.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -1253,8 +1332,10 @@ fn embedded_lyrics(path: &std::path::Path) -> Result<String, String> {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbeddedLyricsFromFd(
-    mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let ext = match java_text(&mut env, &extension) {
         Ok(value) => value,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
@@ -1273,12 +1354,17 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbedded
         Ok(value) => write_text_to_java(&mut env, &value),
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFromFd(
-    mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let ext = match java_text(&mut env, &extension) {
         Ok(value) => value,
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
@@ -1297,15 +1383,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFrom
         Ok(value) => write_text_to_java(&mut env, &value),
         Err(error) => { let _ = env.throw_new("java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFromFd(
-    mut env: JNIEnv, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
     title: JString, artist: JString, album: JString, album_artist: JString, genre: JString,
     year: JString, track: JString, disc: JString, comment: JString, composer: JString, lyrics: JString,
     artwork: JByteArray,
 ) -> jstring {
+    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+        Ok((|| -> jstring {
     let inputs = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre,
         &year, &track, &disc, &comment, &composer, &lyrics];
     let mut values = Vec::with_capacity(inputs.len());
@@ -1337,6 +1428,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             std::ptr::null_mut()
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
