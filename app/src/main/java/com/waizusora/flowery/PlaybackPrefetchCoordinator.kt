@@ -66,12 +66,11 @@ internal class PlaybackPrefetchCoordinator<T : AutoCloseable>(
                         !closed && generation == targetGeneration && requestSerial == request
                     }
                     if (report) {
-                        runCatching { onPreparationFailure(error) }.fold(
-                            onSuccess = {},
-                            onFailure = { callbackError ->
-                                Log.w("FloweryPrefetch", "Prefetch failure callback failed", callbackError)
-                            }
-                        )
+                        try {
+                            onPreparationFailure(error)
+                        } catch (callbackError: Throwable) {
+                            Log.w("FloweryPrefetch", "Prefetch failure callback failed", callbackError)
+                        }
                     }
                     return@submit
                 }
@@ -79,7 +78,11 @@ internal class PlaybackPrefetchCoordinator<T : AutoCloseable>(
                     if (!closed && generation == targetGeneration && requestSerial == request) {
                         slot.publish(targetGeneration, key, prepared)
                     } else {
-                        runCatching { prepared.close() }
+                        try {
+                            prepared.close()
+                        } catch (_: Throwable) {
+                            // Superseded resources are best-effort cleanup; preserve the rejected result.
+                        }
                         false
                     }
                 }
