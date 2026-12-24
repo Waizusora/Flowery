@@ -223,6 +223,7 @@ impl DopEncoder {
 
 /// Converts the 24-bit DoP word to the left-aligned representation expected by
 /// a 32-bit PCM subslot. A 24-bit subslot must instead serialize the low 3 bytes.
+#[cfg(test)]
 pub(super) fn dop_word_to_pcm32(word: u32) -> u32 {
     (word & 0x00ff_ffff) << 8
 }
