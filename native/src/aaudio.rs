@@ -905,7 +905,7 @@ fn stop_output_completely() {
     if let Some(o)=e.output.as_ref(){o.active.store(false,Ordering::Release);}
     unsafe { e.stop(); }
 }
-#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopOutput(_:JNIEnv,_:JClass){
+#[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopOutput(_:EnvUnowned<'_>,_:JClass){
     stop_output_completely();
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLastOutputOpenDiagnostics(mut unowned_env: EnvUnowned<'_>,_:JClass)->jlongArray{
