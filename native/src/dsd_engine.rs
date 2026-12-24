@@ -188,7 +188,7 @@ impl DopEncoder {
         input: &[u8],
         output: &mut Vec<u32>,
     ) -> Result<(), String> {
-        if self.channels == 0 || input.len() % self.channels != 0 {
+        if self.channels == 0 || !input.len().is_multiple_of(self.channels) {
             return Err("DoP input does not contain complete interleaved channel frames".into());
         }
         self.pending.extend_from_slice(input);
