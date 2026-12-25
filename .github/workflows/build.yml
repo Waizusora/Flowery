@@ -185,21 +185,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install emulator packages with Android SDK 22.0
+      - name: Install emulator packages with Android CLI
         shell: bash
         run: |
           set -euo pipefail
           SDK_TOOLS="$ANDROID_HOME/cmdline-tools/22.0/bin"
-          test -x "$SDK_TOOLS/sdkmanager"
           test -x "$SDK_TOOLS/avdmanager"
-          "$SDK_TOOLS/sdkmanager" --install \
-            "platforms;android-35" \
-            "emulator" \
-            "system-images;android-35;google_apis;x86_64"
+          android --sdk="$ANDROID_HOME" sdk install \
+            platforms/android-35 \
+            emulator \
+            system-images/android-35/google_apis/x86_64
           rm -rf "$ANDROID_HOME/cmdline-tools/latest"
           ln -s "22.0" "$ANDROID_HOME/cmdline-tools/latest"
           echo "$SDK_TOOLS" >> "$GITHUB_PATH"
-          "$SDK_TOOLS/sdkmanager" --version
 
           SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
           test -s "$SYSTEM_IMAGE/system.img"
@@ -210,9 +208,20 @@ jobs:
           else
             echo "System-image devices.xml is absent; this optional device-profile file is not required."
           fi
+
+          # QEMU and the emulator ship private shared libraries outside the
+          # runner's system library paths. Add every bundled library directory
+          # before checking QEMU or launching the emulator in the next step.
+          EMULATOR_LIBRARY_PATH="$(find "$ANDROID_HOME/emulator" -type f \\
+            \\( -name '*.so' -o -name '*.so.*' \\) -printf '%h\\n' | sort -u | paste -sd: -)"
+          test -n "$EMULATOR_LIBRARY_PATH"
+          export LD_LIBRARY_PATH="$EMULATOR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+
           QEMU="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           test -x "$QEMU"
-          if ldd "$QEMU" | grep -F 'not found'; then
+          ldd "$QEMU" | tee "$RUNNER_TEMP/flowery-qemu-ldd.log"
+          if grep -F 'not found' "$RUNNER_TEMP/flowery-qemu-ldd.log"; then
             echo "QEMU has unresolved shared-library dependencies." >&2
             exit 1
           fi
