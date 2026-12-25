@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jlong, jstring};
-use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -38,7 +38,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics
     mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, query: JString<'local>,
 ) -> jstring {
     let query: String = unowned_env.with_env(|env| -> jni::errors::Result<String> {
-        match env.get_string(&query) {
+        match query.try_to_string(env) {
             Ok(value) => Ok(value.into()),
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
@@ -155,7 +155,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsF
     mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, content: JString<'local>,
 ) -> jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
-        let content: String = match env.get_string(&content) {
+        let content: String = match content.try_to_string(env) {
             Ok(value) => value.into(),
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
