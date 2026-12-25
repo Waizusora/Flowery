@@ -231,13 +231,61 @@ jobs:
           printf '%s\n' "$AVD_LIST"
           grep -F "$AVD_NAME" <<< "$AVD_LIST"
 
-          # Android CLI owns AVD creation, launch, readiness, and shutdown.
-          # Register cleanup before launch so failed startup cannot leak a VM.
+          # Android CLI creates a hardware profile but selects its own default
+          # system image. Pin the AVD to the API 35 Google APIs image installed
+          # above so CI does not silently boot a newer Play Store image.
+          SYSTEM_IMAGE_REL="system-images/android-35/google_apis/x86_64/"
+          SYSTEM_IMAGE="$ANDROID_HOME/$SYSTEM_IMAGE_REL"
+          AVD_CONFIG="$HOME/.android/avd/$AVD_NAME.avd/config.ini"
+          test -s "$SYSTEM_IMAGE/system.img"
+          test -s "$SYSTEM_IMAGE/source.properties"
+          test -s "$AVD_CONFIG"
+          python3 - "$SYSTEM_IMAGE/source.properties" "$AVD_CONFIG" "$SYSTEM_IMAGE_REL" <<'PY'
+          import configparser
+          import pathlib
+          import sys
+
+          source = {}
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key, value = line.split("=", 1)
+                  source[key.strip()] = value.strip()
+          if source.get("AndroidVersion.ApiLevel") != "35":
+              raise SystemExit("Expected Android API 35 system image")
+          if source.get("SystemImage.TagId") != "google_apis":
+              raise SystemExit("Expected Google APIs system image")
+          config_path = pathlib.Path(sys.argv[2])
+          parser = configparser.ConfigParser()
+          parser.optionxform = str
+          parser.read_string("[avd]\n" + config_path.read_text())
+          values = dict(parser["avd"])
+          values.update({
+              "image.sysdir.1": sys.argv[3],
+              "target": "android-35",
+              "tag.id": "google_apis",
+              "tag.display": source.get("SystemImage.TagDisplay", "Google APIs"),
+              "hw.gpu.enabled": "yes",
+              "hw.gpu.mode": "swiftshader_indirect",
+              "hw.audioInput": "no",
+              "hw.audioOutput": "no",
+          })
+          config_path.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
+          PY
+          grep -E '^(image.sysdir.1|target|tag.id|hw.gpu.mode)=' "$AVD_CONFIG"
+
           cleanup_emulator() {
+            local status=$?
+            if [[ "$status" -ne 0 ]]; then
+              echo "Emulator startup/test failed; dumping AVD and emulator diagnostics."
+              cat "$AVD_CONFIG" || true
+              tail -n 250 "$HOME/.android/medium_phone/emulator.log" || true
+              adb devices -l || true
+            fi
             SERIAL="$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
             if [[ -n "$SERIAL" ]]; then
               android --sdk="$ANDROID_HOME" emulator stop "$SERIAL" || adb -s "$SERIAL" emu kill || true
             fi
+            return "$status"
           }
           trap cleanup_emulator EXIT
 
