@@ -25,6 +25,9 @@ jobs:
       - name: Validate app version and changelog
         run: python3 scripts/validate_versioning.py
 
+      - name: Validate documentation structure and references
+        run: python3 scripts/check_docs.py
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
