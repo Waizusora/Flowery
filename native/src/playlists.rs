@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -236,7 +236,7 @@ fn encode<T: Serialize>(value: &T) -> Result<String, String> {
 }
 
 fn input_text(env: &mut Env<'_>, value: &JString<'_>) -> Result<String, String> {
-    env.get_string(value).map(|text| text.into()).map_err(|error| error.to_string())
+    value.try_to_string(env).map(|text| text.into()).map_err(|error| error.to_string())
 }
 
 fn return_json(env: &mut Env<'_>, encoded: Result<String, String>) -> jstring {
