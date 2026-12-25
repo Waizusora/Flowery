@@ -251,7 +251,7 @@ jobs:
                   key, value = line.split("=", 1)
                   source[key.strip()] = value.strip()
           if source.get("AndroidVersion.ApiLevel") != "36":
-              raise SystemExit("Expected Android API 35 system image")
+              raise SystemExit("Expected Android API 36 system image")
           if source.get("SystemImage.TagId") != "google_apis":
               raise SystemExit("Expected Google APIs system image")
           config_path = pathlib.Path(sys.argv[2])
