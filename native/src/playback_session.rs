@@ -2,7 +2,7 @@ use crate::streaming::{decoder_ref, StreamDecoder};
 use crate::playback_policy::select_playback_route;
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint, jlong, jlongArray, JNI_FALSE, JNI_TRUE};
-use jni::{Env, EnvUnowned};
+use jni::EnvUnowned;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -192,7 +192,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         source_bits as jlong,
         source_data_format as jlong,
     ];
-    if env.set_long_array_region(&output, 0, &values).is_err() {
+    if output.set_region(env, 0, &values).is_err() {
         registry().lock().unwrap_or_else(|error| error.into_inner()).remove(&session_handle);
         return std::ptr::null_mut();
     }
