@@ -695,7 +695,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
             -1
         }
     }
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -915,7 +915,7 @@ fn stop_output_completely() {
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputDiagnostics(mut unowned_env: EnvUnowned<'_>,_:JClass)->jlongArray{
     unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
-        Ok((|| -> jlongArray {let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{o.channels.checked_mul(o.bytes_per_sample).and_then(|bpf|p.slots().checked_div(bpf)).map(|queued|o.capacity.saturating_sub(queued as u64) as i64).unwrap_or(0)}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}
+        Ok({let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{o.channels.checked_mul(o.bytes_per_sample).and_then(|bpf|p.slots().checked_div(bpf)).map(|queued|o.capacity.saturating_sub(queued as u64) as i64).unwrap_or(0)}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}
 if !e.stream.is_null(){unsafe{v[1]=AAudioStream_getXRunCount(e.stream) as i64;v[4]=AAudioStream_getBufferSizeInFrames(e.stream) as i64;v[5]=AAudioStream_getFramesPerBurst(e.stream) as i64;v[6]=AAudioStream_getState(e.stream) as i64;v[7]=AAudioStream_getSampleRate(e.stream) as i64;v[8]=AAudioStream_getDeviceId(e.stream) as i64;v[9]=AAudioStream_getSharingMode(e.stream) as i64;v[10]=AAudioStream_getFormat(e.stream) as i64;v[11]=AAudioStream_getChannelCount(e.stream) as i64;v[12]=AAudioStream_getPerformanceMode(e.stream) as i64;v[26]=AAudioStream_getBufferCapacityInFrames(e.stream) as i64;}}let growth=crate::streaming::aaudio_buffer_growth_diagnostics();v[34]=growth[0] as i64;v[35]=growth[1] as i64;v[36]=growth[2] as i64;v[37]=growth[3] as i64;v[38]=growth[4] as i64;let a=env.new_long_array(39).unwrap();let _=a.set_region(env, 0, &v);a.into_raw()
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
