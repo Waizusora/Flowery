@@ -184,24 +184,77 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install emulator packages with Android SDK 22.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_TOOLS="$ANDROID_HOME/cmdline-tools/22.0/bin"
+          test -x "$SDK_TOOLS/sdkmanager"
+          test -x "$SDK_TOOLS/avdmanager"
+          "$SDK_TOOLS/sdkmanager" --install \
+            "platforms;android-35" \
+            "emulator" \
+            "system-images;android-35;google_apis;x86_64"
+          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+          ln -s "22.0" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "$SDK_TOOLS" >> "$GITHUB_PATH"
+          "$SDK_TOOLS/sdkmanager" --version
+
       - name: Run SQLite instrumentation tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            gradle --no-daemon connectedDebugAndroidTest
-            mkdir -p app/build/reports/sqlite-benchmark
-            adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
-            test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
-            test -s app/build/reports/sqlite-benchmark/catalog.csv
-            mkdir -p app/build/reports/flowery-audio-benchmark
-            printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\n' > app/build/reports/flowery-audio-benchmark/audio.csv
-            adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
-            test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
-            test -s app/build/reports/flowery-audio-benchmark/audio.csv
+        shell: bash
+        run: |
+          set -euo pipefail
+          AVD_NAME="flowery-ci"
+          AVD_MANAGER="$ANDROID_HOME/cmdline-tools/22.0/bin/avdmanager"
+          printf 'no\\n' | "$AVD_MANAGER" create avd --force \
+            --name "$AVD_NAME" \
+            --package "system-images;android-35;google_apis;x86_64" \
+            --device "pixel_2"
+
+          "$ANDROID_HOME/emulator/emulator" -version
+          "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" \
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio \
+            -no-boot-anim -accel on > "$RUNNER_TEMP/flowery-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          cleanup_emulator() {
+            adb emu kill >/dev/null 2>&1 || true
+            wait "$EMULATOR_PID" 2>/dev/null || true
+          }
+          trap cleanup_emulator EXIT
+
+          adb wait-for-device
+          BOOTED=false
+          for attempt in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" == "1" ]]; then
+              BOOTED=true
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flowery-emulator.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          if [[ "$BOOTED" != "true" ]]; then
+            cat "$RUNNER_TEMP/flowery-emulator.log"
+            echo "Android emulator did not finish booting within 10 minutes." >&2
+            exit 1
+          fi
+
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          gradle --no-daemon connectedDebugAndroidTest
+
+          mkdir -p app/build/reports/sqlite-benchmark
+          adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
+          test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
+          test -s app/build/reports/sqlite-benchmark/catalog.csv
+          mkdir -p app/build/reports/flowery-audio-benchmark
+          printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\\n' > app/build/reports/flowery-audio-benchmark/audio.csv
+          adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
+          test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
+          test -s app/build/reports/flowery-audio-benchmark/audio.csv
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
