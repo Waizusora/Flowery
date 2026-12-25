@@ -2,18 +2,25 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jlong, jstring};
 use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use std::time::Duration;
 
-const LRCLIB_AGENT: &str = "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)";
+const LRCLIB_USER_AGENT: &str = "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)";
+static LRCLIB_HTTP_CLIENT: OnceLock<ureq::Agent> = OnceLock::new();
+
+fn lrclib_http_client() -> &'static ureq::Agent {
+    LRCLIB_HTTP_CLIENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(8)))
+            .timeout_recv_body(Some(Duration::from_secs(12)))
+            .http_status_as_error(false)
+            .build();
+        config.into()
+    })
+}
 
 fn lrclib_request(url: &str) -> Result<String, String> {
-    let config = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(8)))
-        .timeout_recv_body(Some(Duration::from_secs(12)))
-        .http_status_as_error(false)
-        .build();
-    let agent: ureq::Agent = config.into();
-    let mut response = agent.get(url).header("User-Agent", LRCLIB_AGENT).call()
+    let mut response = lrclib_http_client().get(url).header("User-Agent", LRCLIB_USER_AGENT).call()
         .map_err(|error| format!("LRCLIB request failed: {error}"))?;
     let status = response.status().as_u16();
     let retry_after = response.headers().get("Retry-After")
@@ -83,6 +90,16 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics<'l
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok(env.new_string(body).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
     }).resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lrclib_http_client;
+
+    #[test]
+    fn reuses_one_configured_http_agent() {
+        assert!(std::ptr::eq(lrclib_http_client(), lrclib_http_client()));
+    }
 }
 
 #[derive(Deserialize)]
