@@ -377,7 +377,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackSessionSeekError(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jni::sys::jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jstring> {
         Ok((|| -> jni::sys::jstring {
     let detail = session_ref(handle)
         .map(|session| session.seek_error.lock().unwrap_or_else(|error| error.into_inner()).clone())
