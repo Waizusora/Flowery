@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use crate::library::{is_supported_audio_extension, normalize_playlist_path, normalized_stem};
@@ -178,7 +178,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibrary
     mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
-        let input: String = match env.get_string(&input) {
+        let input: String = match input.try_to_string(env) {
             Ok(value) => value.into(),
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
