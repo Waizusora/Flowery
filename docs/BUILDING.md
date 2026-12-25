@@ -11,7 +11,6 @@ Install the following tools:
 - Android SDK Platform 37.2
 - Android Build Tools 36.0.0
 - Android NDK 30.0.16248370
-- CMake 3.22.1
 - Rust stable toolchain with rustc 1.95 or newer
 - Rust Android targets:
   - `aarch64-linux-android` (Android ABI `arm64-v8a`)
@@ -58,7 +57,7 @@ cargo test --locked
 
 ## Build Android APKs
 
-With Android SDK, NDK, and CMake installed:
+With the Android SDK and pinned NDK installed:
 
 ```bash
 gradle --no-daemon assembleDebug assembleRelease
@@ -291,9 +290,9 @@ CI run [#51789003801](https://github.com/Waizusora/Flowery/actions/runs/51789003
 
 This run validates the Phase 3 migration without changing the previously passing emulator profile, SwiftShader configuration, instrumentation, or benchmark gates.
 
-###### Next migration phases
+###### Migration roadmap status
 
-1. **Phase 4 — configuration review:** audit SDK/NDK pinning, Gradle integration, and workflow consistency. Change one compatibility boundary at a time and retain all CI regression gates.
+1. **Phase 4 — configuration review: COMPLETE.** SDK/NDK pinning, Gradle integration, workflow consistency, and the libusb NDK discovery script were audited. The pinned NDK revision is enforced by the build script. CI run [#51792149383](https://github.com/Waizusora/Flowery/actions/runs/51792149383) passed on commit `87df3445dab8c4e5ae2db46971d450873f93e117`.
 
 Each phase must pass emulator boot, SQLite instrumentation, both benchmark CSV validations, and all artifact uploads before its documentation is marked complete. CI success is software validation; it does not replace physical USB DAC testing.
 
