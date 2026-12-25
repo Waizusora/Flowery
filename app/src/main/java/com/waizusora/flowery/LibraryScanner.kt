@@ -90,7 +90,7 @@ internal class LibraryScanner(private val context: Context) {
                     cuePlaylist = if (item.isNull("cuePlaylist")) null else item.getString("cuePlaylist"),
                     playlistName = if (item.isNull("playlistName")) null else item.getString("playlistName"),
                     playlistOrder = item.nullableInt("playlistOrder"),
-                    artist = item.optString("artist").takeIf { it.isNotBlank() }.orEmpty(),
+                    artist = if (item.isNull("artist")) "" else item.optString("artist").takeIf { it.isNotBlank() }.orEmpty(),
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                 )
