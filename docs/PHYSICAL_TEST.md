@@ -7,8 +7,8 @@
 | AAudio speaker | PASS | Playback, pause/resume, ReplayGain, gapless, and tested PCM/DSD-to-PCM paths |
 | Wired audio (AUX) | PASS | Playback, pause/resume, ReplayGain, and gapless |
 | Bluetooth | PASS | Playback, pause/resume, ReplayGain, and gapless |
-| Synchronized lyrics | Functional PASS | Parsing and synchronization regression coverage; no measured physical timing-error bound |
-| Plain lyrics | Functional PASS | Plain-text parsing and display; no timing claim |
+| Synchronized lyrics | Software PASS | Parsing and synchronization regression coverage; physical timing-error bound not measured |
+| Plain lyrics | Software PASS | Plain-text parsing and display; no timing claim |
 | USB Direct — UAC1 | PASS | Captured AB17X/AB13X descriptor and tested PCM configurations only |
 | USB Direct — UAC2 | PASS | Captured JA11 descriptor and tested PCM configurations only |
 | USB DAC lifecycle | PASS | Tested pause/resume, route changes, disconnect, teardown, and reconnect; device-specific |
