@@ -122,16 +122,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseUsbAudi
     mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jni::sys::jlong,
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
-        Ok((|| -> jint {
-    match crate::usb_libusb::close_session(handle) {
-        Ok(()) => 0,
-        Err(error) => {
-            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
-            -1
-        }
-    }
-
-        })())
+        Ok(match crate::usb_libusb::close_session(handle) {
+            Ok(()) => 0,
+            Err(error) => {
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
+                -1
+            }
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -500,13 +497,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePauseUsbPlay
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
-        Ok((|| -> jint {
-    match crate::usb_stream::set_paused(session, true) {
-        Ok(()) => 0,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error); -1 }
-    }
-
-        })())
+        Ok(match crate::usb_stream::set_paused(session, true) {
+            Ok(()) => 0,
+            Err(error) => {
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
+                -1
+            }
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -516,13 +513,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeResumeUsbPla
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
-        Ok((|| -> jint {
-    match crate::usb_stream::set_paused(session, false) {
-        Ok(()) => 0,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error); -1 }
-    }
-
-        })())
+        Ok(match crate::usb_stream::set_paused(session, false) {
+            Ok(()) => 0,
+            Err(error) => {
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
+                -1
+            }
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -532,16 +529,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopUsbPlayb
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
-        Ok((|| -> jint {
-    match crate::usb_stream::stop_session(session) {
-        Ok(()) => 0,
-        Err(error) => {
-            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
-            -1
-        }
-    }
-
-        })())
+        Ok(match crate::usb_stream::stop_session(session) {
+            Ok(()) => 0,
+            Err(error) => {
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
+                -1
+            }
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -551,8 +545,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
-        Ok((|| -> jstring {
-    let stream_status = crate::usb_stream::status(session);
+        Ok({
+            let stream_status = crate::usb_stream::status(session);
     let payload = serde_json::json!({
         "status": stream_status.status,
         "error": stream_status.error,
@@ -566,9 +560,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
         "feedbackRejectedSamples": stream_status.feedback_rejected_samples,
         "feedbackStale": stream_status.feedback_stale
     }).to_string();
-    write_text_to_java(env, &payload)
-
-        })())
+            write_text_to_java(env, &payload)
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
