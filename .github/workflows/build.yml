@@ -68,7 +68,8 @@ jobs:
       - name: Install host libusb for native unit tests
         run: |
           sudo apt-get update
-          sudo apt-get install -y libusb-1.0-0-dev pkg-config
+          sudo apt-get install -y libusb-1.0-0-dev libpulse0 pkg-config
+          ldconfig -p | grep -F 'libpulse.so.0'
 
       - name: Generate native dependency lockfile
         working-directory: native
@@ -200,13 +201,32 @@ jobs:
           echo "$SDK_TOOLS" >> "$GITHUB_PATH"
           "$SDK_TOOLS/sdkmanager" --version
 
+          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          test -s "$SYSTEM_IMAGE/system.img"
+          test -s "$SYSTEM_IMAGE/package.xml"
+          if [[ -s "$SYSTEM_IMAGE/devices.xml" ]]; then
+            python3 -c 'import sys,xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$SYSTEM_IMAGE/devices.xml"
+            echo "System-image devices.xml is present and valid."
+          else
+            echo "System-image devices.xml is absent; this optional device-profile file is not required."
+          fi
+          QEMU="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          test -x "$QEMU"
+          if ldd "$QEMU" | grep -F 'not found'; then
+            echo "QEMU has unresolved shared-library dependencies." >&2
+            exit 1
+          fi
+
       - name: Run SQLite instrumentation tests on Android emulator
         shell: bash
         run: |
           set -euo pipefail
           AVD_NAME="flowery-ci"
           AVD_MANAGER="$ANDROID_HOME/cmdline-tools/22.0/bin/avdmanager"
-          printf 'no\n' | "$AVD_MANAGER" create avd --force -n "$AVD_NAME" -k "system-images;android-35;google_apis;x86_64" -d "pixel_2"
+          # Do not request a device profile: older avdmanager versions scan
+          # optional system-image devices.xml files and emit spurious load errors.
+          printf 'no\n' | "$AVD_MANAGER" create avd --force -n "$AVD_NAME" -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
           "$ANDROID_HOME/emulator/emulator" -version
           "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" \
