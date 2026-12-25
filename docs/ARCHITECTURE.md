@@ -1365,9 +1365,9 @@ JVM tests cover empty input, input exactly at the configured limit, and
 rejection immediately above the limit. The cap applies to playlist text only;
 it does not truncate audio documents or change playback decoding.
 
-##### MP-7D performance and audio regression benchmarks
+##### Performance and audio regression benchmarks
 
-The MP-7D Android instrumentation suite records diagnostic CPU, memory, I/O,
+The Android instrumentation suite records diagnostic CPU, memory, I/O,
 and full-stream PCM decode measurements. It is not a performance pass/fail
 threshold: results depend on emulator hardware, process scheduling, filesystem
 cache state, and Android runtime warm-up.
