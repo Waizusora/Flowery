@@ -166,7 +166,6 @@ jobs:
             test -x "$ANDROID_HOME/build-tools/36.0.0/$tool"
           done
           test -x "$ANDROID_HOME/platform-tools/adb"
-          test -x "$ANDROID_HOME/emulator/emulator"
           test -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           for metadata in \
             "$ANDROID_HOME/platforms/android-37.2/package.xml" \
@@ -194,6 +193,7 @@ jobs:
             platforms/android-36 \
             emulator \
             system-images/android-36/google_apis/x86_64
+          test -x "$ANDROID_HOME/emulator/emulator"
 
           SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
           test -s "$SYSTEM_IMAGE/system.img"
