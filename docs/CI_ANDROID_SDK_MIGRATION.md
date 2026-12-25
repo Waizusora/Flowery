@@ -1,8 +1,8 @@
 # Android SDK and emulator CI migration
 
-## Status: phase 1 complete
+## Status: phases 1 and 2 complete
 
-CI run [#51757083784](https://github.com/Waizusora/Flowery/actions/runs/51757083784) on branch `try`, commit `fadd0950fca2fd7966951f60ed50cbfc6865c4c8`, completed successfully on 2026-12-25.
+Phase 1 passed CI run [#51757083784](https://github.com/Waizusora/Flowery/actions/runs/51757083784). Phase 2 passed CI run [#51779196665](https://github.com/Waizusora/Flowery/actions/runs/51779196665) on branch `try`, commit `c160701ea3b568f5b3983f392ddfb4f6d36874c4`, completed successfully on 2026-12-25.
 
 The migration is intentionally incremental. Android CLI now installs the SDK packages used by the workflow, while the existing command-line tools setup and `avdmanager` path remain in place for AVD creation. This avoids changing SDK installation, emulator management, and Gradle configuration in one step.
 
@@ -24,7 +24,7 @@ The workflow also builds `LD_LIBRARY_PATH` from the emulator's bundled shared-li
 
 ## Compatibility retained for now
 
-The workflow still uses `android-actions/setup-android@v4` to provision pinned command-line tools revision `15859902`, and uses that installation's `avdmanager` to create the emulator profile. The Android CLI package-install path and the existing AVD creation path therefore coexist in this phase.
+The workflow still uses `android-actions/setup-android@v4` to provision pinned command-line tools revision `15859902`. Phase 2 replaces the legacy AVD creation/start path with Android CLI device management; the setup action remains temporarily for the command-line tools dependency until phase 3.
 
 The setup action logged that the runner initially had command-line tools revision 20.0, then downloaded the requested revision 15859902. This is a version-selection message from the setup action, not a build failure. The workflow does not invoke `sdkmanager` directly for package installation in the migrated steps.
 
@@ -48,12 +48,31 @@ The successful run confirms these gates:
 
 The build job passed. The release-publishing job was skipped as expected because this was not a version-tag build.
 
+## Phase 2 changes
+
+Phase 2 moves AVD lifecycle management to the Android CLI while preserving the existing build and instrumentation gates:
+
+- Android CLI creates the `medium_phone` AVD using the Android 36 Google APIs x86_64 system image.
+- Android CLI starts the AVD with explicit `--cold --headless` flags.
+- The AVD retains `hw.gpu.mode=swiftshader`; GPU configuration was deliberately not changed during the startup isolation test.
+- CI waits for `sys.boot_completed=1` and asserts API level 36 and ABI `x86_64`.
+- Emulator startup diagnostics are collected and uploaded even when the emulator or instrumentation step fails. The diagnostic bundle includes emulator version, acceleration check, AVD configuration, emulator log, ADB state/logcat, QEMU dependency output, and crash database files when present.
+
+## Phase 2 validation
+
+CI run [#51779196665](https://github.com/Waizusora/Flowery/actions/runs/51779196665) passed on branch `try`, commit `c160701ea3b568f5b3983f392ddfb4f6d36874c4`.
+
+- Android CLI created and started the AVD successfully with cold, headless startup.
+- Boot and device-property checks passed: Android API 36, x86_64.
+- `connectedDebugAndroidTest` completed successfully on `medium_phone`; Gradle reported 16 tests.
+- SQLite benchmark CSV validation passed (header plus three records).
+- Audio benchmark CSV validation passed (header plus nine records).
+- All four artifacts uploaded successfully: `flowery-emulator-diagnostics`, `flowery-audio-benchmark`, `flowery-sqlite-benchmark`, and `flowery-apks`.
+- The build job passed. Release publishing was skipped as expected for a non-tag build.
+
 ## Next migration phases
 
-Do not remove the retained tools or change the full Android build configuration as part of phase 1.
-
-1. **Phase 2 — AVD tooling:** evaluate replacing the remaining `avdmanager` dependency with a supported Android CLI workflow. Keep the current emulator boot and instrumentation gates unchanged while testing the replacement.
-2. **Phase 3 — command-line tools cleanup:** once AVD creation has equivalent coverage, remove the legacy setup action only if all required SDK tools are supplied and validated by the Android CLI installation.
-3. **Phase 4 — configuration review:** separately review SDK/NDK pinning and Gradle integration. Change one compatibility boundary at a time and retain the full CI regression gates.
+1. **Phase 3 — command-line tools cleanup:** review and remove the remaining legacy `android-actions/setup-android@v4` dependency only after confirming every required SDK tool is supplied and validated by Android CLI installation. Keep AVD lifecycle and test gates unchanged.
+2. **Phase 4 — configuration review:** separately audit SDK/NDK pinning, Gradle integration, and workflow consistency. Change one compatibility boundary at a time and retain all CI regression gates.
 
 Each phase must pass emulator boot, SQLite instrumentation, both benchmark CSV validations, and all artifact uploads before its documentation is marked complete. CI success is software validation; it does not replace physical USB DAC testing.
