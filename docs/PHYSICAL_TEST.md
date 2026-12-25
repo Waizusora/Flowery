@@ -43,9 +43,9 @@ Use this matrix as the current index. Detailed observations below retain distinc
 | Bluetooth | Android-managed Bluetooth route | PASS — date not preserved | Playback, pause/resume, ReplayGain, gapless; device-specific |
 | Synchronized lyrics | LRC and timed formats | Software PASS | Parsing and playback synchronization regressions; physical timing-error bound not measured |
 | Plain lyrics | Untimed text | Software PASS | Parsing and display; no timing-accuracy claim |
-| USB Direct UAC1 | AB17X, VID:PID 0x001f:0x0b23 | PASS — 2026-12-24 | PCM16/24 at 44.1/48 kHz, 96 kHz source conversion to 48 kHz, clock readback, volume and interactive controls; one separate transport-error termination is retained below |
+| USB Direct UAC1 | AB17X, VID:PID 0x001f:0x0b23 | PASS — 2026-12-24 | PCM16/24 at 44.1/48 kHz, 96 kHz source conversion to 48 kHz, clock readback, volume and interactive controls |
 | USB Direct UAC1 DSD fallback | AB17X | PASS — 2026-12-16 | DSD128 to PCM24/44.1 kHz, natural EOF and verified SET_CUR/GET_CUR; does not test 48 kHz-only fallback |
-| USB Direct UAC2 | JA11, VID:PID 0x2972:0x0102 | PASS — 2026-12-24 with diagnostic exception | PCM rates and bit depths, clock/feedback, volume, pause/resume, reconnect; one feedback transfer ended with status 5 |
+| USB Direct UAC2 | JA11, VID:PID 0x2972:0x0102 | Functional PASS with transport exception — 2026-12-24 | PCM rates and bit depths, clock/feedback, volume, pause/resume, reconnect; one feedback transfer ended with status 5 |
 | USB DAC lifecycle | AB17X and JA11 | PASS — 2026-12-21 | Active disconnect, native transfer drain and reconnect; disconnect errors are expected and not clean EOF |
 | DSD-to-PCM | AAudio and USB PCM fallback | PASS — 2026-12-18 | Tested source/device combinations only; Native DSD and DoP128 are not generally qualified |
 | Native DSD / SuperSpeed / UAC3 | No production-qualified physical profile | NOT TESTED | Hardware/profile qualification remains required |
@@ -720,7 +720,7 @@ connected. Android calls `nativePlanUsbDop`; the planner requires an exact
 descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
 connected VID/PID and descriptor snapshot before clock negotiation and transfer.
 This is implementation evidence, not physical qualification. A later physical test recorded an Auto-selected DoP carrier on the JA11 with locked
-feedback and zero transfer errors (see `PHYSICAL_TEST.md`, USB DSD-to-PCM validation). That run used the legacy **Allow DoP in Auto** setting, which has since
+feedback and zero transfer errors (see the USB DSD-to-PCM results in this document). That run used the legacy **Allow DoP in Auto** setting, which has since
 been removed. The current Auto policy attempts descriptor-validated DoP after
 Native DSD capability detection fails for DSD64/128. The prior evidence does not
 include the raw 352.8 kHz Clock Source GET_RANGE response or enough source-rate
@@ -783,9 +783,8 @@ Allow DoP in Auto preference; explicit DoP remains a separate output mode. If a
 Native DSD candidate passes planning but its runtime startup later fails
 recoverably, the current fallback retries through PCM rather than re-running
 DoP selection. The 2026-12-15 DSD128 fallback capture reports the PCM path and contains no
-DoP pipeline event, so that capture remains a PCM result only. A later limited
-Auto DoP functional PASS on JA11 is recorded separately in
-`PHYSICAL_TEST.md`; it does not retroactively change the earlier test record.
+DoP pipeline event, so that capture remains a PCM result only. A later limited Auto DoP functional PASS on JA11 is recorded separately in the
+USB DSD-to-PCM results; it does not retroactively change the earlier test record.
 
 1. Confirm that the DSD128 source metadata reports the intended DSD rate and
    channel count.
