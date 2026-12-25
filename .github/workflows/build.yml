@@ -47,7 +47,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-37.2 build-tools/36.0.0 ndk/30.0.16248370
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-36 build-tools/36.0.0 ndk/30.0.16248370
           NDK_ROOT="$SDK_ROOT/ndk/30.0.16248370"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
@@ -167,7 +167,7 @@ jobs:
           set -euo pipefail
           find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \; || true
           for metadata in \
-            "$ANDROID_HOME/platforms/android-37.2/package.xml" \
+            "$ANDROID_HOME/platforms/android-36/package.xml" \
             "$ANDROID_HOME/build-tools/36.0.0/package.xml" \
             "$ANDROID_HOME/ndk/30.0.16248370/package.xml"; do
             if [[ -f "$metadata" ]]; then
@@ -190,11 +190,11 @@ jobs:
         run: |
           set -euo pipefail
           android --sdk="$ANDROID_HOME" sdk install \
-            platforms/android-35 \
+            platforms/android-36 \
             emulator \
-            system-images/android-35/google_apis/x86_64
+            system-images/android-36/google_apis/x86_64
 
-          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
           test -s "$SYSTEM_IMAGE/system.img"
           test -s "$SYSTEM_IMAGE/package.xml"
           if [[ -s "$SYSTEM_IMAGE/devices.xml" ]]; then
@@ -234,7 +234,7 @@ jobs:
           # Android CLI creates a hardware profile but selects its own default
           # system image. Pin the AVD to the API 35 Google APIs image installed
           # above so CI does not silently boot a newer Play Store image.
-          SYSTEM_IMAGE_REL="system-images/android-35/google_apis/x86_64/"
+          SYSTEM_IMAGE_REL="system-images/android-36/google_apis/x86_64/"
           SYSTEM_IMAGE="$ANDROID_HOME/$SYSTEM_IMAGE_REL"
           AVD_CONFIG="$HOME/.android/avd/$AVD_NAME.avd/config.ini"
           test -s "$SYSTEM_IMAGE/system.img"
@@ -250,7 +250,7 @@ jobs:
               if "=" in line and not line.lstrip().startswith("#"):
                   key, value = line.split("=", 1)
                   source[key.strip()] = value.strip()
-          if source.get("AndroidVersion.ApiLevel") != "35":
+          if source.get("AndroidVersion.ApiLevel") != "36":
               raise SystemExit("Expected Android API 35 system image")
           if source.get("SystemImage.TagId") != "google_apis":
               raise SystemExit("Expected Google APIs system image")
@@ -261,11 +261,11 @@ jobs:
           values = dict(parser["avd"])
           values.update({
               "image.sysdir.1": sys.argv[3],
-              "target": "android-35",
+              "target": "android-36",
               "tag.id": "google_apis",
               "tag.display": source.get("SystemImage.TagDisplay", "Google APIs"),
               "hw.gpu.enabled": "yes",
-              "hw.gpu.mode": "swiftshader_indirect",
+              "hw.gpu.mode": "swiftshader",
               "hw.audioInput": "no",
               "hw.audioOutput": "no",
           })
@@ -291,7 +291,7 @@ jobs:
 
           # Keep explicit device-property checks so the selected profile cannot
           # silently change the API level or ABI used by instrumentation.
-          timeout 600 android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
+          QT_QPA_PLATFORM=offscreen timeout 600 android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
           adb wait-for-device
           BOOTED=false
           for attempt in $(seq 1 120); do
@@ -309,7 +309,7 @@ jobs:
 
           API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
           ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
-          test "$API_LEVEL" = "35"
+          test "$API_LEVEL" = "36"
           test "$ABI" = "x86_64"
           echo "Android CLI emulator ready: API $API_LEVEL, ABI $ABI"
 
