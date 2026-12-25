@@ -818,8 +818,7 @@ SET_CUR/readback sequence.
 
 ###### Physical DSD-to-PCM fallback — 2026-12-16
 
-A UAC1 physical capture
-covers a stereo DSD128 source at 5,644,800 Hz. The descriptor snapshot identifies
+A UAC1 physical capture covers a stereo DSD128 source at 5,644,800 Hz. The descriptor snapshot identifies
 VID:PID `0x001F:0x0B23` and exposes a 24-bit PCM alternate with discrete
 44,100 Hz and 48,000 Hz rates.
 
@@ -926,7 +925,7 @@ An output-device transition is an intentional discontinuity, not a gapless bound
 
 ###### Current scope
 
-The native transition planner, generation-safe prefetch, prepared-resource consumption, persistent AAudio output ownership, and early-boundary producer handoff are implemented. Silence-free continuity is not yet instrumentally certified. The PASS entries in `PHYSICAL_DEVICE_TESTING.md` are tester-reported functional listening results; they do not prove sample-perfect continuity or independently qualify every same-signature AAudio handoff. Physical-device event correlation or loopback validation remains necessary, and changed PCM signatures still require an explicit drain/reopen transition.
+The native transition planner, generation-safe prefetch, prepared-resource consumption, persistent AAudio output ownership, and early-boundary producer handoff are implemented. Silence-free continuity is not yet instrumentally certified. The PASS entries in `PHYSICAL_TEST.md` are tester-reported functional listening results; they do not prove sample-perfect continuity or independently qualify every same-signature AAudio handoff. Physical-device event correlation or loopback validation remains necessary, and changed PCM signatures still require an explicit drain/reopen transition.
 
 ##### Same-signature AAudio producer handoff primitive
 
@@ -1118,7 +1117,7 @@ The AAudio owner tests also cover a thrown exception from the native attach brid
 
 Handoff-stage records now also report cumulative-counter deltas against the early-boundary snapshot: `callbackUnderrunDelta` and `xrunDelta`, plus the current handoff queue depth and duration. Counter resets/decreases are reported as `UNKNOWN`; they are not treated as a clean result. `NO_COUNTER_INCREASE` is only an observation, not proof of continuity, and `QUEUE_EMPTY` marks an empty queue at the sampled handoff stage. The comparison is valid only for the same retained AAudio output generation chain.
 
-The explicit physical-device procedure, including same-signature repetition, changed-signature reopen cases, logcat capture, and acceptance criteria, is maintained in [gapless physical-device validation](PHYSICAL_DEVICE_TESTING.md#gapless-physical-device-validation). AAudio now emits `AAUDIO_OUTPUT_SIGNATURE_READY` after adopting or reusing the output so the actual rate, format, channels, device ID, and sharing mode can be checked against the requested transition.
+The explicit physical-device procedure, including same-signature repetition, changed-signature reopen cases, logcat capture, and acceptance criteria, is maintained in [gapless physical-device validation](PHYSICAL_TEST.md#gapless-physical-device-validation). AAudio now emits `AAUDIO_OUTPUT_SIGNATURE_READY` after adopting or reusing the output so the actual rate, format, channels, device ID, and sharing mode can be checked against the requested transition.
 
 ##### Cross-boundary PCM callback tests
 
@@ -1387,7 +1386,7 @@ counters include the instrumentation process and should be compared only under
 equivalent conditions. The first short-file run also includes runtime warm-up,
 so medians are more representative than that cold sample.
 
-The earlier benchmark run used the earlier `flowery-mp7-audio-benchmark` artifact name. The current workflow publishes the audio CSV as `flowery-audio-benchmark` and the catalog CSV as `flowery-sqlite-benchmark`. The measurements above are emulator diagnostics,
+The earlier benchmark run used the `flowery-mp7-audio-benchmark` artifact name. The current workflow publishes the audio CSV as `flowery-audio-benchmark` and the catalog CSV as `flowery-sqlite-benchmark`. The measurements above are emulator diagnostics,
 not physical-device performance claims. They do not measure USB transport
 throughput, DAC behavior, AAudio callback deadline/jitter, or sustained
 hardware playback. Those remain part of physical-device validation.
@@ -1511,7 +1510,7 @@ clock. The planner must therefore refuse live Native DSD unless an exact
 VID/PID/interface/alternate profile has been independently validated.
 
 The existing physical USB Direct UAC2 playback results in
-[physical-device test record](PHYSICAL_DEVICE_TESTING.md) covers the tested UAC2
+[physical-device test record](PHYSICAL_TEST.md) covers the tested UAC2
 playback path; they do not establish UAC2 Native DSD packing or profile
 compatibility.
 
@@ -2001,26 +2000,6 @@ requires device-level validation.
 The runtime now uses one shared `all_transfer_callbacks_observed` gate before treating the audio/feedback transfer set as drained. A successful `libusb_cancel_transfer` request and `LIBUSB_ERROR_NOT_FOUND` are both requests/results, not proof that the callback has been observed. Each slot remains marked submitted until its callback signal is consumed by the worker. The drain gate therefore remains closed while any audio or feedback slot is still submitted, independent of callback completion order. Deterministic unit tests cover out-of-order audio completions, a pending feedback callback after all audio callbacks, and cancellation results that must not be mistaken for completion. This is software-level lifecycle validation, not physical USB hardware validation. The worker now classifies the drain as `Draining`, `Drained`, or `TimedOutRetain`; observing every callback takes precedence even if the deadline has elapsed. A timeout with any callback outstanding enters a distinct terminal status and exits through slot drop guards, which intentionally retain the transfer allocation, callback-visible buffer and signal, and an `Arc` reference to the libusb session. Tests cover the timeout boundary, callback completion at/after the deadline, and drop probes proving those allocations remain alive after the timeout decision. This validates the software ownership policy only; it does not emulate a real libusb host-controller callback that never arrives. The lifecycle guard is sticky: a worker join timeout, worker panic, transfer-drain timeout, or previously unsafe session all classify the Android USB connection as requiring retention. `stop_worker_locked` keeps the libusb registry entry and Java-owned fd in that state; repeated `close_session` calls continue to fail without removing the session, and restart/seek are rejected. Unit tests exercise the sticky classification across initial stop and repeated close conditions. This remains a pure lifecycle-policy test rather than an Android fd or physical-device integration test.
 
 
-###### Stage 35 software verification snapshot
-
-The USB software validation suite is green on branch `try` at commit
-`87f509a3414033cb422879f3e81c359b098eeb7a` (Actions run
-`46608756783`). This includes Full-Speed / High-Speed service interval and
-wMaxPacketSize boundaries, explicit-feedback packet lengths, UAC1 bRefresh
-cadence, UAC1 / UAC2 feedback association, UAC2 clock topology and control
-negotiation tests, native stream lifecycle tests, Kotlin control-transfer
-fakes, JNI contract checks, and Android debug / release builds.
-
-This snapshot is software-CI evidence only. At the time of this Stage 35
-snapshot, physical UAC1 testing, UAC2 Native DSD testing, USB bus capture and
-PCM payload comparison, negotiated-clock observation, and Android
-host-controller stress testing remained outstanding. The previously recorded
-UAC2 PCM playback tests do not certify UAC2 Native DSD. Implicit feedback is
-not implemented in the implementation represented by this snapshot;
-asynchronous OUT alternates without a valid explicit feedback association are
-rejected. SuperSpeed uses the dedicated SuperSpeed schedule and companion
-interval budget when present.
-
 ##### Subsequent physical validation update — 2026-12-15
 
 Physical USB Direct UAC1 playback has since passed on the DAC identified by
@@ -2035,7 +2014,7 @@ confirmed by the tester.
 This closes only the physical UAC1 gate for that DAC descriptor. UAC2 Native
 DSD, cross-device UAC1 compatibility, USB bus capture, PCM payload comparison,
 and host-controller stress testing remain separate validation items. See
-`docs/PHYSICAL_DEVICE_TESTING.md` and the exact descriptor fixture at
+`docs/PHYSICAL_TEST.md` and the exact descriptor fixture at
 `native/tests/fixtures/uac1_dac_001f_0b23.hex`.
 
 
@@ -2049,7 +2028,7 @@ required to use their canonical seven-byte length; oversized descriptors are
 rejected instead of being partially interpreted. These are host-side software
 regressions and do not replace testing against physical DAC descriptors.
 
-###### Stage 37 UAC2 Native DSD clock-topology metadata
+###### UAC2 Native DSD clock-topology metadata
 
 The UAC2 Native DSD candidate metadata contract is schema version 2. In
 addition to the ordered clock entity IDs and terminal Clock Source controls,
