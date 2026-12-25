@@ -696,7 +696,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
         }
     }
 
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -910,7 +910,7 @@ fn stop_output_completely() {
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLastOutputOpenDiagnostics(mut unowned_env: EnvUnowned<'_>,_:JClass)->jlongArray{
     unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
-        Ok((|| -> jlongArray {let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=a.set_region(env,0,&e.last_open);a.into_raw()
+        Ok({let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=a.set_region(env,0,&e.last_open);a.into_raw()
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
