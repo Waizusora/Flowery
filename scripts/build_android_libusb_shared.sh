@@ -11,12 +11,13 @@ PREBUILT_ROOT="${ROOT}/native/prebuilt/libusb"
 JNI_LIBS="${ROOT}/app/src/main/jniLibs"
 SRC_DIR="${ROOT}/native/prebuilt/libusb-src"
 
+NDK_VERSION="30.0.16248370"
+
 if [[ -z "${ANDROID_NDK_HOME:-}${ANDROID_NDK_ROOT:-}" ]]; then
-  # Common CI / local layouts
+  # Match app/build.gradle.kts and the Android CLI CI package pin.
   for candidate in \
-    "${ANDROID_HOME:-}/ndk/27.2.12479018" \
-    "${ANDROID_SDK_ROOT:-}/ndk/27.2.12479018" \
-    "${ANDROID_HOME:-}/ndk-bundle"; do
+    "${ANDROID_HOME:-}/ndk/${NDK_VERSION}" \
+    "${ANDROID_SDK_ROOT:-}/ndk/${NDK_VERSION}"; do
     if [[ -d "$candidate" ]]; then
       export ANDROID_NDK_HOME="$candidate"
       break
@@ -25,7 +26,13 @@ if [[ -z "${ANDROID_NDK_HOME:-}${ANDROID_NDK_ROOT:-}" ]]; then
 fi
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 if [[ -z "$NDK" || ! -d "$NDK" ]]; then
-  echo "Android NDK not found. Set ANDROID_NDK_HOME." >&2
+  echo "Android NDK $NDK_VERSION not found. Install that version or set ANDROID_NDK_HOME." >&2
+  exit 1
+fi
+
+NDK_REVISION="$(sed -n 's/^Pkg.Revision = //p' "$NDK/source.properties")"
+if [[ "$NDK_REVISION" != "$NDK_VERSION" ]]; then
+  echo "Expected Android NDK $NDK_VERSION, found ${NDK_REVISION:-unknown} at $NDK." >&2
   exit 1
 fi
 
