@@ -70,10 +70,6 @@ jobs:
           sudo apt-get install -y libusb-1.0-0-dev libpulse0 pkg-config
           ldconfig -p | grep -F 'libpulse.so.0'
 
-      - name: Generate native dependency lockfile
-        working-directory: native
-        run: cargo generate-lockfile
-
       - name: Run native unit tests
         working-directory: native
         run: cargo test --locked
@@ -135,7 +131,7 @@ jobs:
           set -euo pipefail
           for abi in arm64-v8a x86_64; do
             export PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/native/prebuilt/libusb/${abi}/lib/pkgconfig"
-            cargo ndk --platform 26 -t "$abi" check --tests
+            cargo ndk --platform 26 -t "$abi" check --locked --tests
           done
 
       - name: Build native libraries
@@ -146,7 +142,7 @@ jobs:
           set -euo pipefail
           for abi in arm64-v8a x86_64; do
             export PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/native/prebuilt/libusb/${abi}/lib/pkgconfig"
-            cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --release
+            cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --locked --release
           done
 
       - name: Verify Android CLI SDK tools

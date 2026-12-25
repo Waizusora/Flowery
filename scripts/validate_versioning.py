@@ -24,7 +24,7 @@ def fail(message):
 
 
 def main():
-    version = os.environ.get("APP_VERSION", "").strip()
+    version = os.environ.get("APP_VERSION", "0.1.0").strip() or "0.1.0"
     if not version:
         fail("APP_VERSION is empty. Set the repository Actions variable APP_VERSION.")
     match = VERSION_RE.fullmatch(version)

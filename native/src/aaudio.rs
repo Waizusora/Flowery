@@ -1291,7 +1291,7 @@ mod tests {
         let mut output = test_output(4, 2, &[]);
         output.track_eof.store(true, Ordering::Release);
         output.active.store(false, Ordering::Release);
-        let mut audio = [0x55; 8];
+        let mut audio = [0x55u8; 8];
         let result = unsafe {
             data_callback(ptr::null_mut(), (&mut output as *mut Output).cast(),
                 audio.as_mut_ptr().cast(), 2)
@@ -1353,7 +1353,7 @@ mod tests {
             underruns: AtomicU64::new(0),
             error: AtomicI32::new(0),
         };
-        let mut audio = [0; 6];
+        let mut audio = [0u8; 6];
         let result = unsafe {
             data_callback(ptr::null_mut(), (&mut output as *mut Output).cast(),
                 audio.as_mut_ptr().cast(), 3)
