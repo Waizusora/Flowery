@@ -22,6 +22,7 @@ struct Track {
     uri: String, title: String, folder: String, mime_type: Option<String>,
     sidecar_lyrics_uri: Option<String>, cue_start_ms: Option<i64>, cue_end_ms: Option<i64>,
     cue_playlist: Option<String>, playlist_name: Option<String>, playlist_order: Option<usize>,
+    artist: Option<String>,
 }
 #[derive(Serialize)]
 struct Catalog { tracks: Vec<Track> }
@@ -119,7 +120,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                 folder: folder_for(&root.name, &item.path), mime_type: item.mime_type.clone(),
                 sidecar_lyrics_uri: sidecars.get(&item.uri).cloned(),
                 cue_start_ms: None, cue_end_ms: None, cue_playlist: None,
-                playlist_name: None, playlist_order: None,
+                playlist_name: None, playlist_order: None, artist: None,
             });
         }
     }
@@ -142,6 +143,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                     cue_start_ms: Some(cue_start_frame_to_ms(cue.start_frame)),
                     cue_end_ms: cue.end_frame.map(cue_end_frame_to_ms),
                     cue_playlist: Some(label.clone()), playlist_name: None, playlist_order: None,
+                    artist: cue.performer.clone(),
                 });
             }
         } else if ["m3u", "m3u8", "pls"].contains(&extension.as_str()) {
@@ -159,7 +161,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                     folder: folder_for(&root.name, &item.path), mime_type: item.mime_type.clone(),
                     sidecar_lyrics_uri: sidecars.get(&item.uri).cloned(), cue_start_ms: None,
                     cue_end_ms: None, cue_playlist: None, playlist_name: Some(label.clone()),
-                    playlist_order: Some(index),
+                    playlist_order: Some(index), artist: None,
                 });
             }
         }
