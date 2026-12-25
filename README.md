@@ -32,6 +32,7 @@ USB Direct is an experimental output mode. Compatibility depends on the Android 
 - [Physical device testing](docs/PHYSICAL_DEVICE_TESTING.md)
 - [DSD physical qualification and testing](docs/DSD_PHYSICAL_TEST_PLAN.md)
 - [Build instructions](docs/BUILDING.md)
+- [Android SDK and emulator CI migration](docs/CI_ANDROID_SDK_MIGRATION.md)
 - [UI theme](docs/UI_THEME.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
