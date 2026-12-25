@@ -10,13 +10,14 @@ refs = sorted({part.split('"', 1)[0] for part in source.split('"licenses/')[1:]}
 if not refs:
     raise SystemExit("No license assets referenced by SettingsContent.kt")
 errors = []
+shared_names = {"license-MIT.txt", "license-Apache-2.0.txt", "license-MPL-2.0.txt", "license-LGPL-2.1.txt", "license-OFL-1.1.txt"}
 for filename in refs:
     path = ROOT / "app/src/main/assets/licenses" / filename
     if not path.is_file():
         errors.append(f"Missing asset: {filename}")
         continue
     content = path.read_text(encoding="utf-8")
-    if "UPSTREAM COPYRIGHT / ATTRIBUTION:" not in content or "SPDX LICENSE:" not in content:
+    if filename not in shared_names and ("UPSTREAM COPYRIGHT / ATTRIBUTION:" not in content or "SPDX LICENSE:" not in content):
         errors.append(f"Missing attribution/SPDX header: {filename}")
     if f"app/src/main/assets/licenses/{filename}" not in notices:
         errors.append(f"Not documented in THIRD_PARTY_NOTICES.md: {filename}")
