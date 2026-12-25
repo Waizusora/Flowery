@@ -139,7 +139,7 @@ Audio tag editing and artwork handling use format-specific tag support. Unsuppor
 
 ## ReplayGain and processing boundaries
 
-ReplayGain processing belongs to the Android-managed PCM path. USB Direct bypasses Android-managed ReplayGain so the direct path does not silently apply an additional software gain stage. Any processing inserted into a PCM output path changes the bit-perfect claim and must be reflected in diagnostics.
+ReplayGain processing belongs to the Android-managed PCM path. USB Direct bypasses this gain stage, but that fact alone does not guarantee bit-perfect output: the compatibility planner may still require sample-rate, bit-depth, or sample-format conversion. The negotiated output tuple and conversion diagnostics determine bit-perfect eligibility.
 
 ## UI and presentation
 
