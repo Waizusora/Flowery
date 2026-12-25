@@ -43,6 +43,16 @@ internal fun selectAutoDsdOutputMode(
     else -> DsdUsbTransportMode.Pcm
 }
 
+internal fun shouldFallbackFromAutoDopToPcm(
+    requestedMode: DsdUsbTransportMode,
+    selectedMode: DsdUsbTransportMode,
+    confirmedRateHz: Int?,
+    expectedCarrierRateHz: Int
+): Boolean =
+    requestedMode == DsdUsbTransportMode.Auto &&
+        selectedMode == DsdUsbTransportMode.Dop &&
+        confirmedRateHz != expectedCarrierRateHz
+
 internal fun isHardwareVolumeAvailableForTransport(dataFormat: Int): Boolean =
     dataFormat !in 4..6
 
@@ -1534,6 +1544,21 @@ internal class UsbNativePlaybackSession private constructor(
                         native.close()
                         lastError = probedRate.exceptionOrNull()
                             ?: IllegalStateException("Unable to probe the active UAC2 clock path")
+                        if (shouldFallbackFromAutoDopToPcm(
+                                dsdTransportMode, selectedDsdMode, null, outputRate
+                            )
+                        ) {
+                            Log.w(
+                                "FloweryUsbNative",
+                                "USB_DSD_AUTO_SELECTION mode=pcm reason=dop-clock-probe-failed " +
+                                    "requiredCarrierRateHz=$outputRate",
+                                lastError
+                            )
+                            return open(
+                                context, decoderHandle, sampleRate, channels, sourceBits,
+                                sourceDataFormat, DsdUsbTransportMode.Pcm
+                            )
+                        }
                         Log.w(
                             "FloweryUsbNative",
                             "UAC2_CLOCK_PROBE_REJECTED device=${device.deviceName} requestedOutputRate=$outputRate",
@@ -1542,6 +1567,21 @@ internal class UsbNativePlaybackSession private constructor(
                         continue
                     }
                     val confirmedRate = probedRate.getOrThrow()
+                    if (shouldFallbackFromAutoDopToPcm(
+                            dsdTransportMode, selectedDsdMode, confirmedRate, outputRate
+                        )
+                    ) {
+                        native.close()
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_DSD_AUTO_SELECTION mode=pcm reason=dop-carrier-clock-unavailable " +
+                                "requiredCarrierRateHz=$outputRate confirmedClockRateHz=$confirmedRate"
+                        )
+                        return open(
+                            context, decoderHandle, sampleRate, channels, sourceBits,
+                            sourceDataFormat, DsdUsbTransportMode.Pcm
+                        )
+                    }
                     if (forcedUac2OutputRateHz == null) {
                         // This first transport plan resolves the active clock topology.
                         // Re-enter planning so the final PCM and transport plans are
