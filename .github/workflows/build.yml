@@ -232,9 +232,18 @@ jobs:
           grep -F "$AVD_NAME" <<< "$AVD_LIST"
 
           # Android CLI owns AVD creation, launch, readiness, and shutdown.
+          # Register cleanup before launch so failed startup cannot leak a VM.
+          cleanup_emulator() {
+            SERIAL="$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+            if [[ -n "$SERIAL" ]]; then
+              android --sdk="$ANDROID_HOME" emulator stop "$SERIAL" || adb -s "$SERIAL" emu kill || true
+            fi
+          }
+          trap cleanup_emulator EXIT
+
           # Keep explicit device-property checks so the selected profile cannot
           # silently change the API level or ABI used by instrumentation.
-          android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
+          timeout 600 android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
           adb wait-for-device
           BOOTED=false
           for attempt in $(seq 1 120); do
@@ -255,14 +264,6 @@ jobs:
           test "$API_LEVEL" = "35"
           test "$ABI" = "x86_64"
           echo "Android CLI emulator ready: API $API_LEVEL, ABI $ABI"
-
-          cleanup_emulator() {
-            SERIAL="$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
-            if [[ -n "$SERIAL" ]]; then
-              android --sdk="$ANDROID_HOME" emulator stop "$SERIAL" || adb -s "$SERIAL" emu kill || true
-            fi
-          }
-          trap cleanup_emulator EXIT
 
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
