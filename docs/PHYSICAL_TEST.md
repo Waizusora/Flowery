@@ -337,22 +337,13 @@ gapless position continuity across disconnect.
 
 
 
-### AAudio DSD-to-PCM validation (2026-12-15)
-
-Without a USB DAC, DSD sources decoded to PCM on AAudio at 88.2 kHz signed
-24-bit (`sourceRate=88200`, `backend=AAudio`). Continuous snapshots reported
-`callbackUnderruns=0` and `xrunCount=0` across multiple track generations. This
-reconfirms the non-USB DSD→PCM path required before USB Auto DSD checks. It is
-not a Native DSD or DoP result.
-
-
 ### USB DSD-to-PCM validation (2026-12-17 – 2026-12-18)
 
 **Auto DoP observation:** On the JadeAudio JA11, Auto selected a stable DoP carrier when the
 clock range advertised 352.8 kHz / 176.4 kHz. Playback completed with locked
 feedback and zero transfer errors. At the time of this historical run, the
-the then-current Auto authorization preference was enabled. That historical
-preference is no longer part of the current settings model: current Auto mode
+the legacy Auto authorization preference was enabled. That preference is no
+longer part of the current settings model: current Auto mode
 evaluates descriptor-validated DoP after Native DSD capability detection fails
 for DSD64/128. This remains a
 functional Auto DoP PASS for this DAC/configuration only; it does not expand
@@ -373,25 +364,22 @@ qualification.
 Together with the AAudio test, DSD-to-PCM validation for the tested host and DACs is
 complete. UAC3, SuperSpeed, and Native DSD on other hardware remain out of scope.
 
-### AAudio regression validation
-
-Without a USB DAC attached, AAudio playback remained stable across PCM rates
-including 44.1 kHz, 48 kHz, 88.2 kHz, and 192 kHz. Pipeline snapshots reported
-`backend=AAudio`, `callbackUnderruns=0`, and `xrunCount=0` during continuous
-play and track changes. DSD sources on AAudio decoded to PCM (for example
-DSD64 → 88.2 kHz signed PCM 24-bit) without selecting a USB Native or DoP
-transport. Android `MediaMetadataRetriever` may still fail on pure DSD
-containers for side metadata; that is recorded as a metadata limitation, not an
-AAudio transport failure.
-
-### AAudio speaker output
+### AAudio speaker output and regression validation (2026-12-15)
 
 The built-in speaker uses the Android-managed AAudio route. Physical playback,
 pause/resume, ReplayGain, gapless playback, and track changes were reported as
-PASS. The separate AAudio regression capture confirmed the negotiated backend
-and reported zero callback underruns and zero XRuns during the tested runs.
-This is functional playback evidence, not analog loopback or sample-perfect
-continuity measurement.
+PASS. PCM playback was exercised at 44.1, 48, 88.2, and 192 kHz. Runtime
+snapshots reported `backend=AAudio`, `callbackUnderruns=0`, and
+`xrunCount=0` during the captured continuous-play and track-change windows.
+
+DSD sources also decoded to signed PCM24 at 88.2 kHz on AAudio (including
+DSD64-to-PCM fallback), without selecting USB Native DSD or DoP transport.
+This is a DSD-to-PCM result, not Native DSD or DoP qualification.
+Android `MediaMetadataRetriever` may still fail on pure DSD containers for
+side metadata; that is a metadata limitation, not an AAudio transport failure.
+
+These are functional playback and runtime-diagnostic results. They do not
+establish analog loopback fidelity or sample-perfect continuity.
 
 ### Limits
 
@@ -400,14 +388,14 @@ continuity measurement.
   primarily exact-match within a 192 kHz ceiling.
 - DSD-to-PCM validation are PASS on the tested host (AAudio, USB Auto, USB Pcm). UAC2 DSD→PCM uses 88.2 kHz when advertised; UAC1 uses 44.1 kHz. Native DSD stays deny-by-default without a validated profile.
 - AAudio regression validation is PASS, including DSD→PCM on the speaker path.
-- No further functional physical checks are open for the JA11 and AB17X configurations under test.
+- The tested JA11 and AB17X playback matrices are functionally covered, but seek-position accuracy is not instrumentally measured, the 48 kHz-only DSD fallback path remains untested, and the JA11 feedback status-5 termination remains an unresolved diagnostic exception.
 - No electrical loopback, THD, or bus-analyzer capture is claimed.
 
 
 ## Test notes
 
 - Results above reflect the physical tests reported by the tester.
-- ADB log capture was performed for the 2026-12-07 USB Direct UAC2 Next/Previous test and the 2026-12-15 UAC1 test; both were reviewed from the companion log repository. The Pause/Resume six-cycle result is recorded as tester-confirmed; the current log snapshot does not contain a dedicated Pause/Resume event trace.
+- ADB capture was used for the 2026-12-07 USB Direct UAC2 Next/Previous test and the 2026-12-15 UAC1 test. The Pause/Resume six-cycle result is tester-confirmed; a dedicated Pause/Resume event trace was not preserved in the reviewed evidence.
 - Device model, Android version, DAC model, source-file formats, and exact repetition counts were not recorded for the 2026-12-04 tests.
 - Gapless results are the reported listening-test outcome. This report does not claim instrumented loopback/waveform verification or exhaustive coverage of every format/signature transition.
 
@@ -471,7 +459,7 @@ it does not certify other UAC1 DACs or USB host controllers.
 ## USB Direct complete-track validation matrix (2026-12-20)
 
 Test record (2026-12-20).
-The capture contains ten complete physical playback sessions on the Redmi 12C:
+The capture contains ten complete physical playback sessions on the Redmi 12C. The four AB17X UAC1 tuples already listed in the 2026-12-19 record were repeated and remained PASS; their tuple details are kept in that canonical UAC1 record. The six JA11 UAC2 sessions add the following rate coverage:
 
 | DAC / protocol | PCM output | Result |
 |---|---|---|
