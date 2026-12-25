@@ -312,7 +312,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackQ
             Ok(value) => value,
             Err(_) => return Ok(std::ptr::null_mut()),
         };
-        if env.set_long_array_region(&output, 0, &values).is_err() {
+        if output.set_region(env, 0, &values).is_err() {
             return Ok(std::ptr::null_mut());
         }
         Ok(output.into_raw())
