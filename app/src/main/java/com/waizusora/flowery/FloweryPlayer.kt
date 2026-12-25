@@ -241,18 +241,10 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         }
                     }
                     val dsdUsbMode = DsdUsbPreferences.read(context)
-                    val transportMode = when (dsdUsbMode) {
-                        DsdUsbOutputMode.Auto -> DsdUsbTransportMode.Auto
-                        DsdUsbOutputMode.Dop -> DsdUsbTransportMode.Dop
-                        DsdUsbOutputMode.Pcm -> DsdUsbTransportMode.Pcm
-                    }
+                    val transportMode = dsdUsbMode.toTransportMode()
                     var directUsb = UsbNativePlaybackSession.open(
                         context, handle, sourceRate, channels, sourceBits, sourceDataFormat,
-                        dsdTransportMode = transportMode,
-                        allowDop = isDopAuthorizedForSession(
-                            dsdUsbMode,
-                            allowDopInAuto = DsdUsbPreferences.readAllowDopInAuto(context)
-                        )
+                        dsdTransportMode = transportMode
                     ).getOrThrow()
                     usbPlaybackSession = directUsb
                     val applySafeStartupVolume = !safeUsbVolumeInitialized
