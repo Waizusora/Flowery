@@ -1158,7 +1158,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
     mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString
 ) -> jlong {
     unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
-        Ok((|| -> jlong {
+        Ok({
     let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return 0 };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
@@ -1596,7 +1596,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPum
         .unwrap_or_else(|| "The Rust stream-pump worker is unavailable".to_string());
     write_text_to_java(env, &error)
 
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
