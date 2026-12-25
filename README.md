@@ -25,16 +25,14 @@ USB Direct is an experimental output mode. Compatibility depends on the Android 
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Library, metadata, artwork, and lyrics](docs/LIBRARY_AND_METADATA.md)
-- [USB Direct implementation and diagnostics](docs/USB_BIT_PERFECT_PATH_AUDIT.md)
-- [USB audio implementation and limitations](docs/USB_BIT_PERFECT_PATH_AUDIT.md)
-- [Physical device testing](docs/PHYSICAL_DEVICE_TESTING.md)
-- [DSD physical qualification and testing](docs/DSD_PHYSICAL_TEST_PLAN.md)
-- [Build instructions](docs/BUILDING.md)
-- [Android SDK and emulator CI migration](docs/CI_ANDROID_SDK_MIGRATION.md)
-- [UI theme](docs/UI_THEME.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+The project documentation is consolidated into four maintained entry points:
+
+- [Architecture and implementation contracts](docs/ARCHITECTURE.md) — playback pipeline, Android output, USB Audio Class, DAC compatibility, DSD, lyrics/library, gapless, ReplayGain, and UI.
+- [Build, toolchain, and CI](docs/BUILDING.md) — local build setup, pinned SDK/NDK/Gradle versions, CI workflow, and validation history.
+- [Physical device testing](docs/PHYSICAL_DEVICE_TESTING.md) — speaker, wired audio, AAudio, lyrics, USB Direct/UAC1/UAC2, USB DAC, DSD, test procedures, and ADB capture commands.
+- [README](README.md) — product overview and project entry point.
+
+Release and legal references remain separate: [Changelog](CHANGELOG.md), [Versioning](VERSIONING.md), [Releasing](RELEASING.md), and [Third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Project
 
