@@ -134,6 +134,8 @@ if re.search(r"^#{1,6} .*?(?:phase|stage\s+\d|mp-9|milestone)", physical, re.MUL
 architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8").lower()
 if re.search(r"^#{1,6} .*?(?:phase|stage\s+\d|mp-9|milestone)", architecture, re.MULTILINE):
     fail("architecture guide contains a phase/stage/milestone heading")
+if re.search(r"github actions run\s+\d{6,}", architecture):
+    fail("architecture guide must not contain historical CI run identifiers")
 if "actions/runs/" in physical or "github.com/waizusora/log" in physical or re.search(r"github actions run\s+\d{6,}", physical):
     fail("physical testing guide must not contain CI run IDs or raw log links")
 
