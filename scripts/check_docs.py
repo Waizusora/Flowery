@@ -76,10 +76,10 @@ for rel_path in markdown_files:
             continue
         resolved = (source.parent / parsed.path).resolve()
         if not resolved.exists():
-            line = content.count("\\n", 0, match.start()) + 1
+            line = content.count("\n", 0, match.start()) + 1
             broken.append(f"{rel_path}:{line}: {target}")
 if broken:
-    fail("broken local Markdown references:\\n" + "\\n".join(broken))
+    fail("broken local Markdown references:\n" + "\n".join(broken))
 
 readme = (ROOT / "README.md").read_text(encoding="utf-8")
 for doc in MAIN_DOCS[1:]:
