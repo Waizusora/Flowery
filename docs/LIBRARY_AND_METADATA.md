@@ -91,7 +91,13 @@ Flowery persists the identity of the last selected track, including playlist or 
 
 ## Audio tags
 
-The Rust layer uses Lofty to read and write supported tags. The editor exposes title, artist, album, album artist, genre, year/date, track number, disc number, comment, composer, and lyrics. For reads and edits, Kotlin passes a duplicated SAF file descriptor to Rust rather than copying the complete audio file into a JNI `ByteArray`. Rust stages the descriptor contents in the app-private cache and Lofty reads or updates that staged file. The edited staged file is streamed back to the original SAF document and then removed. The provider must grant write access. Text-tag updates do not decode and re-encode the audio stream.
+The Rust layer uses Lofty 0.26.0 to read and write supported tags. This
+release adds DSF and DFF/DSDIFF file and native DFF text-tag support, so the
+existing generic `read_from_path` metadata path can inspect those DSD container
+tags without routing metadata through the DSD audio decoder. The editor exposes
+title, artist, album, album artist, genre, year/date, track number, disc number,
+comment, composer, and lyrics. Actual write availability remains governed by
+Lofty's per-format `tag_support().is_writable()` check. For reads and edits, Kotlin passes a duplicated SAF file descriptor to Rust rather than copying the complete audio file into a JNI `ByteArray`. Rust stages the descriptor contents in the app-private cache and Lofty reads or updates that staged file. The edited staged file is streamed back to the original SAF document and then removed. The provider must grant write access. Text-tag updates do not decode and re-encode the audio stream.
 
 Tag support varies by format and tag type. Unsupported write combinations and provider write failures must be treated as failed edits. Embedded artwork can be read, added, replaced, and removed through the tag editor, subject to Lofty's format support.
 
