@@ -1,7 +1,7 @@
 //! ReplayGain metadata parsing and gain planning.
 //!
 //! This module provides deterministic ReplayGain parsing and planning for Android's
-//! AAudio PCM path. USB Direct deliberately bypasses this processing and remains bit-perfect.
+//! AAudio PCM path. USB Direct bypasses this gain stage; bit-perfect eligibility is separately.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayGainMode {
