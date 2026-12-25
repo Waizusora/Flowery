@@ -70,6 +70,7 @@ internal class LibraryScanner(private val context: Context) {
         val lyricsUpdates = linkedMapOf<String, TrackLyricsUpdate>()
         val embeddedByUri = HashMap<String, TrackLyricsRecord?>()
         val sidecarByUri = HashMap<String, TrackLyricsRecord?>()
+        val displayMetadataByUri = HashMap<String, DisplayMetadata>()
         val scannedTracks = buildList(catalog.length()) {
             for (index in 0 until catalog.length()) {
                 val item = catalog.getJSONObject(index)
@@ -89,6 +90,7 @@ internal class LibraryScanner(private val context: Context) {
                     cuePlaylist = if (item.isNull("cuePlaylist")) null else item.getString("cuePlaylist"),
                     playlistName = if (item.isNull("playlistName")) null else item.getString("playlistName"),
                     playlistOrder = item.nullableInt("playlistOrder"),
+                    artist = item.optString("artist").takeIf { it.isNotBlank() }.orEmpty(),
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                 )
@@ -100,14 +102,17 @@ internal class LibraryScanner(private val context: Context) {
                     previous.title.isNotBlank() &&
                     previous.metadataVersion >= METADATA_VERSION
                 val track = if (isVirtual) {
+                    val sourceMetadata = displayMetadataByUri.getOrPut(uri.toString()) {
+                        readDisplayMetadata(uri, catalogTitle)
+                    }
                     candidate.copy(
                         title = catalogTitle,
-                        artist = previous?.artist.orEmpty(),
-                        album = previous?.album.orEmpty(),
-                        albumArtist = previous?.albumArtist.orEmpty(),
-                        genre = previous?.genre.orEmpty(),
+                        artist = candidate.artist.ifBlank { previous?.artist?.takeIf { it.isNotBlank() } ?: sourceMetadata.artist },
+                        album = previous?.album?.takeIf { it.isNotBlank() } ?: sourceMetadata.album,
+                        albumArtist = previous?.albumArtist?.takeIf { it.isNotBlank() } ?: sourceMetadata.albumArtist,
+                        genre = previous?.genre?.takeIf { it.isNotBlank() } ?: sourceMetadata.genre,
                         metadataVersion = METADATA_VERSION,
-                        durationMs = previous?.durationMs,
+                        durationMs = previous?.durationMs ?: sourceMetadata.durationMs,
                         coverCachePath = previous?.coverCachePath,
                     )
                 } else if (unchanged) {
