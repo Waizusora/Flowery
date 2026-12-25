@@ -943,7 +943,11 @@ private fun OpenSourceEntry(
                 }.getOrElse { licenseError = "Unable to load the bundled license text."; null }
             }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("License · $license") }
             if (sourceUrl != null) TextButton(onClick = {
-                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl))) }
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl)))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, "No app available to open this source link.", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Source") }
         }
     }
