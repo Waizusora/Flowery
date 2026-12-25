@@ -272,12 +272,22 @@ jobs:
           config_path.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
           PY
           grep -E '^(image.sysdir.1|target|tag.id|hw.gpu.mode)=' "$AVD_CONFIG"
+          DIAGNOSTICS_DIR="$GITHUB_WORKSPACE/app/build/reports/emulator-diagnostics"
+          mkdir -p "$DIAGNOSTICS_DIR"
+          cp "$AVD_CONFIG" "$DIAGNOSTICS_DIR/avd-config.ini"
+          "$ANDROID_HOME/emulator/emulator" -version > "$DIAGNOSTICS_DIR/emulator-version.txt" 2>&1
+          "$ANDROID_HOME/emulator/emulator" -accel-check > "$DIAGNOSTICS_DIR/accel-check.txt" 2>&1 || true
 
           cleanup_emulator() {
             local status=$?
             if [[ "$status" -ne 0 ]]; then
-              echo "Emulator startup/test failed; dumping AVD and emulator diagnostics."
-              cat "$AVD_CONFIG" || true
+              echo "Emulator startup/test failed; collecting AVD, QEMU, and adb diagnostics."
+              cat "$AVD_CONFIG" > "$DIAGNOSTICS_DIR/avd-config-on-failure.ini" || true
+              cp "$HOME/.android/medium_phone/emulator.log" "$DIAGNOSTICS_DIR/emulator.log" || true
+              adb devices -l > "$DIAGNOSTICS_DIR/adb-devices.txt" 2>&1 || true
+              adb logcat -b all -d > "$DIAGNOSTICS_DIR/logcat-all.txt" 2>&1 || true
+              cp "$RUNNER_TEMP/flowery-qemu-ldd.log" "$DIAGNOSTICS_DIR/qemu-ldd.txt" || true
+              find /tmp/android-runner -maxdepth 1 -type f -name 'emu-crash-*.db' -exec cp {} "$DIAGNOSTICS_DIR/" \; 2>/dev/null || true
               tail -n 250 "$HOME/.android/medium_phone/emulator.log" || true
               adb devices -l || true
             fi
@@ -291,7 +301,10 @@ jobs:
 
           # Keep explicit device-property checks so the selected profile cannot
           # silently change the API level or ABI used by instrumentation.
-          QT_QPA_PLATFORM=offscreen timeout 600 android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
+          # Use the Android CLI's supported flags to explicitly isolate GUI and
+          # snapshot behavior. Keep the AVD's SwiftShader GPU setting unchanged
+          # in this run so a successful boot can be attributed to headless/cold.
+          QT_QPA_PLATFORM=offscreen timeout 600 android --sdk="$ANDROID_HOME" emulator start --cold --headless "$AVD_NAME"
           adb wait-for-device
           BOOTED=false
           for attempt in $(seq 1 120); do
@@ -327,6 +340,14 @@ jobs:
           adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
           test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
           test -s app/build/reports/flowery-audio-benchmark/audio.csv
+
+      - name: Upload emulator startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flowery-emulator-diagnostics
+          path: app/build/reports/emulator-diagnostics/
+          if-no-files-found: warn
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
