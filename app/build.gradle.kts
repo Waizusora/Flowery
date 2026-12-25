@@ -23,13 +23,13 @@ require(versionMajor <= 20 && versionMinor <= 999 && versionPatch <= 999) {
     "APP_VERSION exceeds Flowery's supported Android versionCode range"
 }
 val versionCodeBase = versionMajor * 100_000_000L + versionMinor * 100_000L + versionPatch * 100L
-val versionCode = when (preReleaseStage) {
+val floweryVersionCode = when (preReleaseStage) {
     "alpha" -> versionCodeBase + preReleaseNumber
     "beta" -> versionCodeBase + 10L + preReleaseNumber
     "rc" -> versionCodeBase + 20L + preReleaseNumber
     else -> versionCodeBase + 99L
 }
-require(versionCode in 1..2_100_000_000L) { "APP_VERSION produces an invalid Android versionCode" }
+require(floweryVersionCode in 1..2_100_000_000L) { "APP_VERSION produces an invalid Android versionCode" }
 
 val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
     outputDirectory.set(layout.buildDirectory.dir("generated/inter-res/main"))
@@ -46,7 +46,7 @@ android {
         applicationId = "com.waizusora.flowery"
         minSdk = 26
         targetSdk = 36
-        versionCode = versionCode.toInt()
+        versionCode = floweryVersionCode.toInt()
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
