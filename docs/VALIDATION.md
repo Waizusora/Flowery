@@ -15,6 +15,24 @@ This document defines the automated checks used to verify Flowery. Physical play
 | Emulator instrumentation | SQLite catalog and integration behavior on Android API 36 | Physical audio routes, USB DAC firmware, or analog quality |
 | Physical device tests | Actual speaker, wired, AAudio, lyrics UI, and USB DAC behavior | Unmeasured analog fidelity or untested devices |
 
+## Automated regression coverage
+
+The CI Rust and Kotlin/JVM suites cover these implementation boundaries. The table summarizes software coverage; it does not imply physical-device qualification.
+
+| Area | Automated coverage |
+|---|---|
+| USB Audio descriptors | UAC1/UAC2/UAC3 parsing, malformed/truncated descriptor rejection, endpoint layout, feedback association, clock topology, and Full-Speed/High-Speed/SuperSpeed packet-capacity rules |
+| USB compatibility planner | Advertised rate/depth selection, source-rate preservation, conversion requirements, provisional/clock-confirmed rate handling, and finalized interface/alternate/endpoint tuple identity |
+| PCM conversion | Integer PCM packing, valid-bit/subslot handling, sample-format conversion, stateful resampling, dithering, frame alignment, and output byte-count consistency |
+| USB transport | Isochronous packet scheduling, explicit-feedback acquisition/lock, stale-sample rejection, callback cadence diagnostics, transfer re-arm policy, queue back-pressure/wraparound, and packet validation |
+| USB lifecycle | Pause/resume, stop, cancellation, disconnect fault injection, callback drain ordering, retained transfer-resource ownership, and safe teardown policy |
+| DSD | Container/decoder paths, DSD-to-PCM rate conversion, DoP carrier planning/serialization, and deny-by-default UAC2 Native DSD profile validation |
+| AAudio and gapless | Android-target compilation, route-selection policy, callback lifecycle, output-signature checks, next-track prebuffer/handoff, and playback-generation isolation |
+| Lyrics and catalog | Parser golden fixtures, timed/plain lyric normalization, embedded/sidecar indexing, SQLite migration/invalidation, and queue-identity lookup |
+| Android integration | Kotlin/JNI declaration compatibility, JVM policy tests, APK assembly, Android lint, and SQLite emulator instrumentation |
+
+A passing unit test validates the code path it executes. A parser fixture does not simulate a DAC, a native Android cross-compile does not execute device callbacks, and an emulator test does not qualify physical audio output.
+
 ## Local automated checks
 
 Run native tests:
@@ -75,7 +93,7 @@ The AVD is named `medium_phone`. CI pins it to API 36 and x86_64, starts it with
 ### CI test sequence
 
 1. Validate application version and changelog.
-2. Validate Markdown structure, required documentation, physical test categories, ADB commands, and local links.
+2. Validate Markdown structure, required documentation, physical test categories, ADB commands, and local file/heading links.
 3. Install the Android SDK packages and pinned NDK with Android CLI.
 4. Install Rust stable and the Android target triples.
 5. Run native Rust tests and generated lyric fixture checks.
@@ -157,4 +175,4 @@ The current documentation revision must pass the complete workflow after every c
 
 ## Documentation checks
 
-`scripts/check_docs.py` enforces the four maintained documents, required physical test categories, ADB capture commands, README links, and local Markdown references. It also rejects stale physical-test document paths and historical CI-run identifiers in the maintained physical test record.
+`scripts/check_docs.py` enforces the four maintained documents, required physical test categories, ADB capture commands, README links, and local Markdown references. It also rejects stale physical-test document paths, phase/stage headings, and historical CI-run identifiers in maintained technical guides.
