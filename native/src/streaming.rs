@@ -23,7 +23,7 @@ use std::io::{Seek, SeekFrom};
 
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong};
-use jni::{Env, EnvUnowned};
+use jni::EnvUnowned;
 #[cfg(target_os = "android")]
 use jni::sys::jstring;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
@@ -1159,7 +1159,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
 ) -> jlong {
     unowned_env.with_env(|mut env| -> jni::errors::Result<jlong> {
         Ok((|| -> jlong {
-    let ext=match env.get_string(&extension) { Ok(v)=>v.to_string(),Err(_)=>return 0 };
+    let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return 0 };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
         Err(error)=>{let _=crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException",error);0}
@@ -2186,7 +2186,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
 ) -> jni::sys::jlongArray {
     unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlongArray> {
         Ok((|| -> jni::sys::jlongArray {
-    let extension = match env.get_string(&extension) {
+    let extension = match extension.try_to_string(env) {
         Ok(value) => value.to_string(),
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
@@ -2278,7 +2278,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
             return std::ptr::null_mut();
         }
     };
-    if let Err(error) = env.set_long_array_region(&output, 0, &values) {
+    if let Err(error) = output.set_region(env, 0, &values) {
         let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
         return std::ptr::null_mut();
     }
