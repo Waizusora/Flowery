@@ -226,7 +226,7 @@ jobs:
         run: |
           set -euo pipefail
           AVD_NAME="medium_phone"
-          android --sdk="$ANDROID_HOME" emulator create --profile="$AVD_NAME"
+          android --sdk="$ANDROID_HOME" emulator create "$AVD_NAME"
           AVD_LIST="$(android --sdk="$ANDROID_HOME" emulator list)"
           printf '%s\n' "$AVD_LIST"
           grep -F "$AVD_NAME" <<< "$AVD_LIST"
