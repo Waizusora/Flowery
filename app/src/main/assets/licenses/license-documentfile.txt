@@ -1,0 +1,7 @@
+COMPONENT: DocumentFile
+VERSION: 1.1.0
+PURPOSE: Document provider access
+UPSTREAM COPYRIGHT / ATTRIBUTION: Android Open Source Project contributors
+SPDX LICENSE: Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

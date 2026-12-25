@@ -15,6 +15,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -796,43 +798,38 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
-            Text("Direct production dependencies and bundled runtime assets used by Flowery. Versions follow app/build.gradle.kts and native/Cargo.toml; build plugins, test-only dependencies, and transitive dependencies are not listed individually.",
-                color = muted, style = MaterialTheme.typography.bodySmall)
-            Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleSmall)
-            Detail("Symphonia", "0.6.1 · audio demuxing and decoding · MPL-2.0\nCopyright: The Project Symphonia Developers", color, muted)
-            Detail("Symphonia Opus", "0.1.1 · pure-Rust Opus decoder · MPL-2.0\nCopyright attribution: The Project Symphonia Developers; RFC excerpts retain IETF Trust and RFC-author attribution", color, muted)
-            Detail("dsd-pcm", "=0.1.0 · DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
-            Detail("dsd-file", "=0.1.0 · streaming DSF and DSDIFF reader · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
-            Detail("dsd-dst", "=0.1.0 · lossless DST frame decoding · MIT OR Apache-2.0\nCopyright attribution: otoya-studio contributors", color, muted)
-            Detail("Lofty", "0.26.0 · audio metadata and tag reading/writing · MIT OR Apache-2.0\nCopyright attribution: Serial and Lofty contributors", color, muted)
-            Detail("jni", "0.22.5 · Rust/JVM native interface · MIT OR Apache-2.0\nCopyright attribution: Josh Chase and JNI-RS contributors", color, muted)
-            Detail("serde", "1.x · data serialization · MIT OR Apache-2.0\nCopyright attribution: Erick Tryzelaar, David Tolnay, and contributors", color, muted)
-            Detail("serde_json", "1.x · JSON serialization · MIT OR Apache-2.0\nCopyright attribution: David Tolnay and contributors", color, muted)
-            Detail("yaml_serde", "0.10 · YAML parsing for lyrics · MIT OR Apache-2.0\nCopyright attribution: YAML Organization; original serde_yaml work by David Tolnay", color, muted)
-            Detail("base64", "0.23.1 · embedded artwork encoding · MIT OR Apache-2.0\nCopyright: 2015 Alice Maz", color, muted)
-            Detail("libc", "0.2.x · Android native system bindings · MIT OR Apache-2.0\nCopyright: The Rust Project Developers", color, muted)
-            Detail("rtrb", "0.4.1 · bounded single-producer/single-consumer PCM transport · MIT OR Apache-2.0\nCopyright attribution: Matthias Geier and rtrb contributors", color, muted)
-            Detail("libusb1-sys", "0.7.x · Rust USB bindings · MIT\nCopyright: 2015 David Cuddeback; 2019 Ilya Averyanov", color, muted)
-            Detail("ureq", "3.6.0 · HTTPS client for lyrics lookup · MIT OR Apache-2.0\nCopyright attribution: Sean McArthur and ureq contributors", color, muted)
-            Detail("url", "2.x · URL parsing and form encoding · MIT OR Apache-2.0\nCopyright attribution: Servo Project Developers and contributors", color, muted)
-            Detail("libusb", "1.0.30 · shared native USB host library · LGPL-2.1-or-later\nCopyright attribution: libusb project contributors\nSource: https://github.com/libusb/libusb/releases/tag/v1.0.30\nLicense text: LICENSES/LGPL-2.1.txt", color, muted)
+            Text("Direct production dependencies and bundled runtime assets used by Flowery. Select License to read the complete applicable license text. Dual-licensed components include both license texts.", color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt"), null, color, muted)
+            OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt"), null, color, muted)
+            OpenSourceEntry("dsd-pcm", "=0.1.0", "DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-pcm.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("dsd-file", "=0.1.0", "Streaming DSF and DSDIFF reader", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-file.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("dsd-dst", "=0.1.0", "Lossless DST frame decoding", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-dst.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("Lofty", "0.26.0", "Audio metadata and tag reading/writing", "Serial and Lofty contributors", "MIT OR Apache-2.0", listOf("licenses/license-lofty.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("jni", "0.22.5", "Rust/JVM native interface", "Josh Chase and JNI-RS contributors", "MIT OR Apache-2.0", listOf("licenses/license-jni.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("serde", "1.x", "Data serialization", "Erick Tryzelaar, David Tolnay, and contributors", "MIT OR Apache-2.0", listOf("licenses/license-serde.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("serde_json", "1.x", "JSON serialization", "David Tolnay and contributors", "MIT OR Apache-2.0", listOf("licenses/license-serde-json.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("yaml_serde", "0.10", "Serde-compatible YAML parsing for lyrics", "YAML Organization; original serde_yaml work by David Tolnay", "MIT OR Apache-2.0", listOf("licenses/license-yaml-serde.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("base64", "0.23.1", "Embedded artwork encoding", "Copyright (c) 2015 Alice Maz", "MIT OR Apache-2.0", listOf("licenses/license-base64.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("libc", "0.2.x", "Android native system bindings", "The Rust Project Developers", "MIT OR Apache-2.0", listOf("licenses/license-libc.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("rtrb", "0.4.1", "Bounded single-producer/single-consumer PCM transport", "Matthias Geier and rtrb contributors", "MIT OR Apache-2.0", listOf("licenses/license-rtrb.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("libusb1-sys", "0.7.x", "Rust bindings for USB host transport", "Copyright (c) 2015 David Cuddeback; 2019 Ilya Averyanov", "MIT", listOf("licenses/license-libusb1-sys.txt", "licenses/license-MIT.txt"), null, color, muted)
+            OpenSourceEntry("ureq", "3.6.0", "HTTPS client for lyrics lookup", "Sean McArthur and ureq contributors", "MIT OR Apache-2.0", listOf("licenses/license-ureq.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("url", "2.x", "URL parsing and form encoding", "Servo Project Developers and contributors", "MIT OR Apache-2.0", listOf("licenses/license-url.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("libusb", "1.0.30", "Shared native USB host library", "libusb project contributors", "LGPL-2.1-or-later", listOf("licenses/license-libusb.txt"), "https://github.com/libusb/libusb/releases/tag/v1.0.30", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleSmall)
-            Detail("Jetpack Compose", "Compose BOM 2026.12.00 · Compose UI, Material 3 and extended icons · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("Compose UI Tooling Preview", "Compose BOM 2026.12.00 · Compose preview annotations · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("Activity Compose", "1.13.1 · Android activity integration · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("AndroidX Core", "1.20.0 · Android platform compatibility utilities · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("AndroidX Core KTX", "1.20.0 · Kotlin AndroidX compatibility utilities · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
-            Detail("DocumentFile", "1.1.0 · document provider access · Apache-2.0\nCopyright attribution: Android Open Source Project contributors", color, muted)
+            Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            OpenSourceEntry("Jetpack Compose", "BOM 2026.12.00", "Compose UI, Material 3 and extended icons", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-jetpack-compose.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("Compose UI Tooling Preview", "BOM 2026.12.00", "Compose preview annotations", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-compose-ui-tooling-preview.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("Activity Compose", "1.13.1", "Android activity integration", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-activity-compose.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("AndroidX Core", "1.20.0", "Android platform compatibility utilities", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-androidx-core.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("AndroidX Core KTX", "1.20.0", "Kotlin AndroidX compatibility utilities", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-androidx-core-ktx.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
+            OpenSourceEntry("DocumentFile", "1.1.0", "Document provider access", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-documentfile.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Text("BUNDLED FONT / PLATFORM API", color = color, fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleSmall)
-            Detail("Inter", "Variable font bundled by Flowery · SIL Open Font License 1.1 · OFL-1.1\nCopyright: 2020 The Inter Project Authors\nLicense text: LICENSES/Inter-OFL.txt", color, muted)
+            Text("BUNDLED FONT / PLATFORM API", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            OpenSourceEntry("Inter", "Bundled variable font", "Application typography", "2020 The Inter Project Authors", "OFL-1.1", listOf("licenses/license-inter.txt"), null, color, muted)
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
-            Text("Copyright attributions identify upstream projects and notices; they do not imply sole ownership. Refer to THIRD_PARTY_NOTICES.md and the included license texts for full notices and distribution terms. Transitive dependencies retain their own upstream notices.",
-                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Copyright attributions identify upstream projects and notices; they do not imply sole ownership. Transitive dependencies retain their own upstream notices.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
         SettingsPage.TRANSLATOR -> Text("Translator credits will be listed when localization work begins.", color = muted)
         SettingsPage.CONTRIBUTORS -> Text("Contributor credits will be listed when contributions are recorded and confirmed.", color = muted)
@@ -920,6 +917,46 @@ private fun SettingCard(title: String, subtitle: String, color: Color, muted: Co
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
+}
+
+
+@Composable
+private fun OpenSourceEntry(
+    name: String, version: String, purpose: String, copyright: String,
+    license: String, assetPaths: List<String>, sourceUrl: String?, color: Color, muted: Color
+) {
+    val context = LocalContext.current
+    var licenseText by remember(assetPaths) { mutableStateOf<String?>(null) }
+    var licenseError by remember(assetPaths) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(name, color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+        Text(version, color = muted, style = MaterialTheme.typography.labelMedium)
+        Text(purpose, color = muted, style = MaterialTheme.typography.bodySmall)
+        Text("Copyright: $copyright", color = muted, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                licenseError = null
+                licenseText = runCatching {
+                    assetPaths.joinToString("\n\n") { path ->
+                        context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
+                }.getOrElse { licenseError = "Unable to load the bundled license text."; null }
+            }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("License · $license") }
+            if (sourceUrl != null) TextButton(onClick = {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl))) }
+            }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Source") }
+        }
+    }
+    val visibleLicense = licenseText
+    if (visibleLicense != null || licenseError != null) AlertDialog(
+        onDismissRequest = { licenseText = null; licenseError = null },
+        title = { Text("$name · $license") },
+        text = {
+            if (visibleLicense != null) Text(visibleLicense, Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
+            else Text(licenseError.orEmpty())
+        },
+        confirmButton = { TextButton(onClick = { licenseText = null; licenseError = null }) { Text("Close") } }
+    )
 }
 
 @Composable

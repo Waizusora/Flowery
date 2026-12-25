@@ -1,0 +1,7 @@
+COMPONENT: jni
+VERSION: 0.22.5
+PURPOSE: Rust/JVM native interface
+UPSTREAM COPYRIGHT / ATTRIBUTION: Josh Chase and JNI-RS contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

@@ -1,0 +1,7 @@
+COMPONENT: Lofty
+VERSION: 0.26.0
+PURPOSE: Audio metadata and tag reading/writing
+UPSTREAM COPYRIGHT / ATTRIBUTION: Serial and Lofty contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

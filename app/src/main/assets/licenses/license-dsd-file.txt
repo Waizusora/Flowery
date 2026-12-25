@@ -1,0 +1,7 @@
+COMPONENT: dsd-file
+VERSION: =0.1.0
+PURPOSE: Streaming DSF and DSDIFF reader
+UPSTREAM COPYRIGHT / ATTRIBUTION: otoya-studio contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

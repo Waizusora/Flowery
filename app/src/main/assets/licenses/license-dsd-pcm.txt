@@ -1,0 +1,7 @@
+COMPONENT: dsd-pcm
+VERSION: =0.1.0
+PURPOSE: DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking
+UPSTREAM COPYRIGHT / ATTRIBUTION: otoya-studio contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.
