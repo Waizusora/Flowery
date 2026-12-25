@@ -158,7 +158,7 @@ The DSD128 PCM fallback test is PASS; Native DSD and DoP remain NOT SUPPORTED
 by the currently captured descriptor/capability combination, not failed
 playback tests.
 
-See [DSD physical test plan](DSD_PHYSICAL_TEST_PLAN.md) for the evidence and
+See [DSD physical test plan](#dsd-physical-test-plan) for the evidence and
 transport gate.
  
 ### USB Direct — UAC1 physical DAC validation (2026-12-15)
@@ -872,7 +872,7 @@ These tests do not replace Stage 5B physical validation.
 ###### Scope
 
 This procedure validates the runtime same-signature AAudio output handoff described in
-[GAPLESS_PLAYBACK.md](PHYSICAL_DEVICE_TESTING.md. It does not qualify USB Direct
+[gapless playback implementation contract](ARCHITECTURE.md#gapless-playback--implementation-contract). It does not qualify USB Direct
 for gapless playback: USB Direct retains its independent per-track libusb session.
 
 A tester-reported listening PASS is useful functional evidence, but it is not
@@ -1266,7 +1266,7 @@ at 48 kHz), transfer errors, packet errors, zero-padded frames, and ring-dry
 events were all zero. 96/192 kHz source material was converted to the DAC's
 maximum supported 48 kHz output rate; native 96/192 kHz DAC output is not
 claimed. Full tester notes and limitations are recorded in
-[Physical Device Testing](PHYSICAL_DEVICE_TESTING.md#usb-direct--uac1-physical-dac-validation-2026-12-15.
+[Physical Device Testing](#usb-direct--uac1-physical-dac-validation-2026-12-15).
 
 Regression coverage spans descriptor parsing and adaptive planning:
 - `usb_audio.rs` parses the captured descriptor and checks both alternates,
