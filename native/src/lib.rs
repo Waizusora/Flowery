@@ -952,7 +952,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
     {
         serde_json::json!({
             "ok": false,
-            "error": "DoP requires explicit authorization, a supported DSD64/128 rate, valid VID/PID, and 1..=8 channels"
+            "error": "DoP requires a selected output policy, a supported DSD64/128 rate, valid VID/PID, and 1..=8 channels"
         })
     } else {
         let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
