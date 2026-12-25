@@ -13,13 +13,17 @@ use crate::high_quality_resampler::SincResampler;
 /// The converter keeps FIR and dither state across calls. Call finish exactly
 /// once at natural EOF; construct/reset the stream after a seek.
 pub(super) struct DsdPcmConverter {
+    #[cfg(test)]
     dsd_rate: u32,
     channels: usize,
+    #[cfg(test)]
     max_output_rate: u32,
     target_output_rate: u32,
     decimator_output_rate: u32,
     resampler: Option<SincResampler>,
+    #[cfg(test)]
     output_bits: u32,
+    #[cfg(test)]
     dither_seed: u64,
     decimator: Decimator,
     quantizer: Quantizer,
@@ -72,14 +76,18 @@ impl DsdPcmConverter {
             .with_seed(dither_seed);
 
         Ok(Self {
-            dsd_rate, channels,
-            max_output_rate: max_decimator_rate,
+            #[cfg(test)] dsd_rate,
+            channels,
+            #[cfg(test)] max_output_rate: max_decimator_rate,
             target_output_rate, decimator_output_rate, resampler,
-            output_bits, dither_seed, decimator, quantizer,
+            #[cfg(test)] output_bits,
+            #[cfg(test)] dither_seed,
+            decimator, quantizer,
             float_scratch: Vec::new(),
         })
     }
 
+    #[cfg(test)]
     pub(super) fn channels(&self) -> usize {
         self.channels
     }
@@ -92,6 +100,7 @@ impl DsdPcmConverter {
         self.decimator_output_rate
     }
 
+    #[cfg(test)]
     pub(super) fn output_bits(&self) -> u32 {
         self.output_bits
     }
@@ -138,6 +147,7 @@ impl DsdPcmConverter {
     }
 
     /// Starts a fresh DSD segment and deterministic dither sequence.
+    #[cfg(test)]
     pub(super) fn reset(&mut self) -> Result<(), String> {
         self.decimator = Decimator::with_max_output_rate(
             self.dsd_rate, self.channels, self.max_output_rate,
@@ -215,6 +225,7 @@ impl DopEncoder {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn reset(&mut self) {
         self.packer.reset();
         self.pending.clear();
