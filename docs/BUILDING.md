@@ -72,20 +72,14 @@ bash scripts/build_android_libusb_shared.sh
 cd native
 for abi in arm64-v8a x86_64; do
   export PKG_CONFIG_PATH="$PWD/prebuilt/libusb/$abi/lib/pkgconfig"
-  cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --release
+  cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --locked --release
 done
 cd ..
 ```
 
 The libusb build script validates the pinned NDK package metadata before invoking the NDK toolchain. Do not substitute an arbitrary installed NDK version.
 
-If the native lockfile is intentionally absent or needs refreshing, generate it before running locked tests:
-
-```bash
-cd native
-cargo generate-lockfile
-cargo test --locked
-```
+`native/Cargo.lock` is committed and is the dependency-resolution source of truth for native builds. Keep `--locked` on CI and reproducible local commands; update the lockfile deliberately when changing dependencies rather than regenerating it during every build.
 
 ## Build and test Android
 
