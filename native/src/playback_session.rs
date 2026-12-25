@@ -147,7 +147,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     mut unowned_env: EnvUnowned<'_>, _class: JClass, decoder_handle: jlong,
 ) -> jlongArray {
     unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
-        Ok((|| -> jlongArray {
+        Ok({
     let Some(decoder) = decoder_ref(decoder_handle) else {
         let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid stream decoder handle");
         return std::ptr::null_mut();
@@ -384,7 +384,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
         .unwrap_or_else(|| "Playback session is no longer valid".to_string());
     env.new_string(detail).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
 
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
