@@ -111,7 +111,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
     }
 
     private fun applyOutputVolume() {
-        // Software gain/ducking is intentionally unavailable on the bit-perfect USB path.
+        // Software gain/ducking is intentionally unavailable on USB Direct. Bit-perfect eligibility is reported separately.
         val gain = OutputVolumePolicy.nativeGain(usbRouteActive, outputDucked, DUCK_GAIN)
         if (usbRouteActive) return
         NativeAudio.nativeSetOutputVolume(softwareVolume * gain)
