@@ -539,7 +539,7 @@ The following sections preserve the detailed test plans, device observations, re
 
 ---
 
-## Migrated source: `docs/DSD_PHYSICAL_TEST_PLAN.md`
+## Consolidated reference: DSD_PHYSICAL_TEST_PLAN
 
 ##### DSD physical test plan
 
@@ -865,7 +865,7 @@ These tests do not replace Stage 5B physical validation.
 
 ---
 
-## Migrated source: `docs/GAPLESS_DEVICE_VALIDATION.md`
+## Consolidated reference: GAPLESS_DEVICE_VALIDATION
 
 ##### Gapless physical-device validation
 
@@ -960,7 +960,7 @@ telemetry-clean, listening-confirmed, or instrumentally measured.
 
 ---
 
-## Migrated source: `docs/MP3_LYRICS_AND_TYPOGRAPHY_VALIDATION.md`
+## Consolidated reference: MP3_LYRICS_AND_TYPOGRAPHY_VALIDATION
 
 ##### MP-3 Lyrics and Typography Validation
 
@@ -1024,7 +1024,7 @@ provider transitions.
 
 ---
 
-## Migrated source: `docs/MP4_MP5_SQLITE_LYRICS_INDEX.md`
+## Consolidated reference: MP4_MP5_SQLITE_LYRICS_INDEX
 
 ##### MP-4 / MP-5 SQLite Lyrics Index Validation
 
@@ -1097,7 +1097,7 @@ require validation on actual Android devices.
 
 ---
 
-## Migrated source: `docs/USB_PCM_VALIDATION.md`
+## Consolidated reference: USB_PCM_VALIDATION
 
 ##### USB PCM validation matrix
 
@@ -1866,7 +1866,7 @@ bit-perfect output verification.
 
 ---
 
-## Migrated source: `docs/USB_PCM_AAUDIO_HARDWARE_VALIDATION.md`
+## Consolidated reference: USB_PCM_AAUDIO_HARDWARE_VALIDATION
 
 ##### USB PCM & AAudio Hardware Validation
 
