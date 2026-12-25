@@ -79,7 +79,6 @@ Both alternates advertise UAC1 sampling-frequency control and have no explicit f
 | Date | Test | Result |
 |---|---|---|
 | 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
-| 2026-12-16 | DSD128 decoded to PCM24/44.1 kHz | PASS; natural EOF, UAC1 SET_CUR/GET_CUR verified, and zero transfer, packet, padding, or ring-dry errors. |
 | 2026-12-19 | Complete-track PCM matrix | PASS; PCM16 and PCM24 at 44.1 and 48 kHz reached natural EOF. Clock readback was verified. |
 | 2026-12-20 | Repeat of the four complete-track tuples | PASS; same four tuples remained successful. |
 | 2026-12-24 | Interactive controls and hardware volume | PASS for the exercised playback/control operations; volume writes were read back on both writable channels. The tested 96 kHz source was resampled to 48 kHz output. |
@@ -105,8 +104,6 @@ The asynchronous data OUT endpoint is 0x04; the explicit feedback IN endpoint is
 | Date | Test | Result |
 |---|---|---|
 | 2026-12-15 | PCM16/24/32 at 44.1, 48, 96, and 192 kHz | PASS for all twelve advertised tuples. The 60,000-transfer long runs were specifically preserved for PCM16/96 and PCM16/192; do not generalize that duration to every tuple. |
-| 2026-12-15 | DSD128-to-PCM fallback | PASS at stereo PCM24/88.2 kHz; clock readback verified, feedback locked, natural EOF, 94,307 completed transfers and 8,308,440 played frames. Captured summaries had matching expected/actual bytes and zero transfer, packet, padding, and ring-dry errors. |
-| 2026-12-17 to 2026-12-18 | Auto DoP observation | Limited functional PASS on this JA11 configuration. The raw 352.8 kHz Clock Source GET_RANGE response and exact source-rate detail were not preserved; this is not independent DoP128 qualification. |
 | 2026-12-20 | Complete-track PCM24 matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status, with no resampling or bit-depth/sample-format conversion. |
 | 2026-12-20 | Feedback/callback cadence during the six PCM24 sessions | All six acquired feedback and reached natural EOF. Startup zero-length feedback packets used the non-terminal retry path; one stale 88.2 kHz estimate was rejected before convergence. |
 | 2026-12-24 | Interactive controls and hardware volume | Functional PASS with a transport exception: one later feedback transfer ended with status 5 after 6,257 transfers. The tester reported no audible interruption, but this is not a clean stream-end PASS. |
