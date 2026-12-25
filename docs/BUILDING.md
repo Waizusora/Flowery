@@ -12,7 +12,7 @@ Install the following tools:
 - Android Build Tools 36.0.0
 - Android NDK 30.0.16248370
 - CMake 3.22.1
-- Rust stable toolchain with rustc 1.89 or newer
+- Rust stable toolchain with rustc 1.95 or newer
 - Rust Android targets:
   - `aarch64-linux-android` (Android ABI `arm64-v8a`)
   - `x86_64-linux-android` (Android ABI `x86_64`)
