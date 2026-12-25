@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jlong, jstring};
-use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
