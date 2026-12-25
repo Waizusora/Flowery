@@ -689,7 +689,7 @@ do not disturb the caller's Android document descriptor offset.
       DAC/rate combinations still require their own clock and playback evidence.
       Existing USB Direct UAC2 PCM results do not validate Native DSD.
 
-See [UAC2_NATIVE_DSD_INTEGRATION.md](ARCHITECTURE.md for the
+See [UAC2 Native DSD Android integration](ARCHITECTURE.md#uac2-native-dsd-android-integration) for the
 Android session contract, clock-path binding, startup/rollback behavior, and
 synthetic test coverage.
 
@@ -1116,7 +1116,7 @@ The AAudio owner tests also cover a thrown exception from the native attach brid
 
 Handoff-stage records now also report cumulative-counter deltas against the early-boundary snapshot: `callbackUnderrunDelta` and `xrunDelta`, plus the current handoff queue depth and duration. Counter resets/decreases are reported as `UNKNOWN`; they are not treated as a clean result. `NO_COUNTER_INCREASE` is only an observation, not proof of continuity, and `QUEUE_EMPTY` marks an empty queue at the sampled handoff stage. The comparison is valid only for the same retained AAudio output generation chain.
 
-The explicit physical-device procedure, including same-signature repetition, changed-signature reopen cases, logcat capture, and acceptance criteria, is maintained in [GAPLESS_DEVICE_VALIDATION.md](PHYSICAL_DEVICE_TESTING.md. AAudio now emits `AAUDIO_OUTPUT_SIGNATURE_READY` after adopting or reusing the output so the actual rate, format, channels, device ID, and sharing mode can be checked against the requested transition.
+The explicit physical-device procedure, including same-signature repetition, changed-signature reopen cases, logcat capture, and acceptance criteria, is maintained in [gapless physical-device validation](PHYSICAL_DEVICE_TESTING.md#gapless-physical-device-validation). AAudio now emits `AAUDIO_OUTPUT_SIGNATURE_READY` after adopting or reusing the output so the actual rate, format, channels, device ID, and sharing mode can be checked against the requested transition.
 
 ##### Cross-boundary PCM callback tests
 
@@ -1573,7 +1573,7 @@ clock. The planner must therefore refuse live Native DSD unless an exact
 VID/PID/interface/alternate profile has been independently validated.
 
 The existing physical USB Direct UAC2 playback results in
-[PHYSICAL_DEVICE_TESTING.md](PHYSICAL_DEVICE_TESTING.md cover the tested UAC2
+[physical-device test record](PHYSICAL_DEVICE_TESTING.md) covers the tested UAC2
 playback path; they do not establish UAC2 Native DSD packing or profile
 compatibility.
 
@@ -2142,7 +2142,7 @@ This completes the software session-to-transfer integration, but not device
 authorization: the production VID/PID profile registry remains empty until a
 physical DAC's packing, bit order, clock divisor, and descriptor behavior have
 been independently validated. See
-[UAC2_NATIVE_DSD_INTEGRATION.md](ARCHITECTURE.md.
+[UAC2 Native DSD Android integration](ARCHITECTURE.md#uac2-native-dsd-android-integration).
 
 
 
