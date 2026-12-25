@@ -29,7 +29,7 @@ A software PASS is not a physical playback PASS. A listening PASS does not prove
 - Physical playback, pause/resume, ReplayGain, gapless playback, and track changes passed.
 - PCM playback was exercised at 44.1, 48, 88.2, and 192 kHz.
 - Runtime snapshots reported backend=AAudio, callbackUnderruns=0, and xrunCount=0 during the captured continuous-play and track-change windows.
-- DSD sources decoded to signed PCM24 at 88.2 kHz through AAudio fallback. This is not Native DSD or DoP.
+- DSD-to-PCM behavior is summarized once in the DSD qualification section below; it is not Native DSD or DoP.
 - The result is functional playback and runtime-diagnostic evidence, not analog loopback or sample-perfect continuity measurement.
 
 ### Wired audio and Bluetooth
@@ -78,10 +78,9 @@ Both alternates advertise UAC1 sampling-frequency control and have no explicit f
 
 | Date | Test | Result |
 |---|---|---|
-| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
+| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |\n| 2026-12-19 and 2026-12-20 | Complete-track PCM16/24 matrix at 44.1/48 kHz; 2026-12-20 repeated the 2026-12-19 tuples | PASS on both dates; clock readback was verified. The 2026-12-19 capture did not preserve per-track transfer-error counters. |
 | 2026-12-19 | Complete-track PCM matrix | PASS; PCM16 and PCM24 at 44.1 and 48 kHz reached natural EOF. Clock readback was verified. |
 | 2026-12-20 | Repeat of the four complete-track tuples | PASS; same four tuples remained successful. |
-| 2026-12-24 | Interactive controls and hardware volume | PASS for the exercised playback/control operations; volume writes were read back on both writable channels. The tested 96 kHz source was resampled to 48 kHz output. |
 
 The 2026-12-16 DSD128 result is specifically a 44.1 kHz output PASS. The descriptor advertises both 44.1 and 48 kHz, and the planner prefers 44.1 kHz when available. It does not test the 48 kHz-only fallback path.
 
@@ -106,7 +105,6 @@ The asynchronous data OUT endpoint is 0x04; the explicit feedback IN endpoint is
 | 2026-12-15 | PCM16/24/32 at 44.1, 48, 96, and 192 kHz | PASS for all twelve advertised tuples. The 60,000-transfer long runs were specifically preserved for PCM16/96 and PCM16/192; do not generalize that duration to every tuple. |
 | 2026-12-20 | Complete-track PCM24 matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status, with no resampling or bit-depth/sample-format conversion. |
 | 2026-12-20 | Feedback/callback cadence during the six PCM24 sessions | All six acquired feedback and reached natural EOF. Startup zero-length feedback packets used the non-terminal retry path; one stale 88.2 kHz estimate was rejected before convergence. |
-| 2026-12-24 | Interactive controls and hardware volume | Functional PASS with a transport exception: one later feedback transfer ended with status 5 after 6,257 transfers. The tester reported no audible interruption, but this is not a clean stream-end PASS. |
 
 The two preserved 60,000-transfer long runs were:
 - PCM16 / 96 kHz: 5,760,000 frames and 23,040,000 expected/actual bytes.
@@ -139,6 +137,11 @@ The feedback endpoint advertises a 1 ms polling interval. The diagnostic classif
 ### USB Direct controls and volume
 
 The 2026-12-24 capture covered AB17X UAC1 at PCM24/48 kHz and JA11 UAC2 at PCM24/96 kHz.
+
+| DAC | PCM output | Control result |
+|---|---|---|
+| AB17X UAC1 | PCM24/48 kHz | Volume readback succeeded on both writable channels; a 96 kHz source was resampled to 48 kHz. |
+| JA11 UAC2 | PCM24/96 kHz | Volume readback succeeded on both writable channels; one later feedback transfer ended with status 5. |
 
 - Volume writes were read back successfully on both writable channels for both DACs.
 - Across 25 transfer-summary observations (12 UAC1 and 13 UAC2), transfer
@@ -186,7 +189,7 @@ This validates the exercised disconnect/drain/reopen path. It does not establish
 
 ### Seek and playback position
 
-The existing USB Direct feature matrix records functional seek coverage as PASS, but the original test date, repetition count, and measured position error were not preserved. The 2026-12-07 Next/Previous record is track-navigation evidence, not a measured seek-accuracy test. The 2026-12-24 interactive-control capture does not establish a seek-specific event count or position-accuracy result.
+Earlier USB Direct validation records report functional seek coverage as PASS, but the original test date, repetition count, and measured position error were not preserved. The 2026-12-07 Next/Previous record is track-navigation evidence, not a measured seek-accuracy test. The 2026-12-24 interactive-control capture does not establish a seek-specific event count or position-accuracy result.
 
 Retain seek as **functional PASS (reported; precision unmeasured)**. Do not claim frame-accurate seek. When a new dated seek test is run, update this record with the latest date, device/route, number of seeks, requested and decoder-returned positions, and measured error.
 
@@ -200,7 +203,7 @@ The tested route policy is:
 
 - A route change pauses playback; the user must press Play/Resume explicitly.
 - Connecting USB Direct while AAudio is active opens the USB route paused at the track start.
-- Disconnecting USB Direct returns to an eligible Android-managed route paused; the tested fallback preserves the elapsed track position.
+- Any detected output-device change, including USB detach and Android-managed route changes, reopens at position 0 and remains paused. The current policy and JVM test explicitly assert positionMs=0 and startPaused=true; elapsed-position preservation is not the current behavior.
 - Switching among eligible Android-managed outputs (speaker, wired, Bluetooth) uses the selected route and requires manual resume.
 
 These results are device- and Android-version-specific. Do not infer automatic resume or universal route behavior on every OEM.
