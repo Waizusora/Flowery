@@ -145,7 +145,7 @@ DSD-to-PCM fallback:
   ring-dry events.
 - `bitPerfectCandidate=false`, correctly reflecting DSD-to-PCM conversion.
 
-The same log also contains DSD256 and DSD64 sample sessions routed to PCM
+The same capture also contains DSD256 and DSD64 sample sessions routed to PCM
 24-bit / 88.2 kHz fallback and ending at EOF. These are decoder/fallback
 observations only; DSD256 is outside this DAC's stated DSD128 capability.
 There is no `USB_DSD_DIRECT_PIPELINE` event in the log.
@@ -294,7 +294,7 @@ not a Native DSD or DoP result.
 
 ### USB DSD-to-PCM validation (2026-12-17 – 2026-12-18)
 
-**D2 (Auto):** On the JadeAudio JA11, Auto selected a stable DoP carrier when the
+**Auto DoP observation:** On the JadeAudio JA11, Auto selected a stable DoP carrier when the
 clock range advertised 352.8 kHz / 176.4 kHz. Playback completed with locked
 feedback and zero transfer errors. At the time of this historical run, the
 legacy **Allow DoP in Auto** setting had to be enabled. That separate control
@@ -306,7 +306,7 @@ registry. The raw Clock Source GET_RANGE response and exact source-rate detail
 were not preserved in this report, so do not treat it as independent DoP128
 qualification.
 
-**D3 (explicit Pcm mode, post rate-preference fix):**
+**Explicit PCM mode (after rate-preference correction):**
 
 - JA11 (UAC2): `USB_DSD_PCM_RATE_PREFERENCE preferredHz=88200 selectedHz=88200`,
   `USB_DSD_PCM_PLAN` / pipeline at 88.2 kHz 24-bit, clock verified, feedback locked,
@@ -315,7 +315,7 @@ qualification.
 - Preference order confirmed in the field: 88.2 kHz when advertised, else 44.1 kHz,
   else 48 kHz.
 
-Together with D1 (AAudio), DSD-to-PCM validation for the tested host and DACs is
+Together with the AAudio test, DSD-to-PCM validation for the tested host and DACs is
 complete. UAC3, SuperSpeed, and Native DSD on other hardware remain out of scope.
 
 ### AAudio regression validation
@@ -489,7 +489,7 @@ cycle trace or measured pause latency. Those checks remain open.
 
 ## USB Direct interactive controls and volume validation (2026-12-24)
 
-Source: tester-supplied Android ADB capture the test capture (2026-12-24),
+Test record from tester-supplied Android ADB capture (2026-12-24),
 reviewed together with the tester's listening confirmation. The capture covers
 the AB17X UAC1 and JA11 UAC2 DACs on the Redmi 12C.
 
@@ -585,7 +585,7 @@ the native UAC2 transport path was selected. If it reports `mode=pcm`, only
 DSD decoding and PCM fallback were exercised.
 
 
-###### D3 explicit Pcm rate preference — 2026-12-18
+###### Explicit PCM rate preference — 2026-12-18
 
 After preferring 88.2 kHz when the DAC advertises it (then 44.1 kHz, then 48 kHz):
 
@@ -624,7 +624,7 @@ VID:PID `0x2972:0x0102`.
 - `bitPerfectCandidate=false`, as expected after DSD-to-PCM conversion.
 
 This is a successful physical DSD128 decode and PCM fallback playback. It is
-not Native DSD128 or DoP128. The latest log contains no
+not Native DSD128 or DoP128. The latest capture contains no
 `USB_DSD_DIRECT_PIPELINE` event.
 
 ##### Other sample files in the same capture
@@ -664,8 +664,7 @@ The DoP encoder, serializer, Rust producer, and production capability gate are
 connected. Android calls `nativePlanUsbDop`; the planner requires an exact
 descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
 connected VID/PID and descriptor snapshot before clock negotiation and transfer.
-This is implementation evidence, not physical qualification. A later D2
-physical test recorded an Auto-selected DoP carrier on the JA11 with locked
+This is implementation evidence, not physical qualification. A later physical test recorded an Auto-selected DoP carrier on the JA11 with locked
 feedback and zero transfer errors (see `PHYSICAL_TEST.md`, USB DSD-to-PCM validation). That run used the legacy **Allow DoP in Auto** setting, which has since
 been removed. The current Auto policy attempts descriptor-validated DoP after
 Native DSD capability detection fails for DSD64/128. The prior evidence does not
@@ -715,7 +714,7 @@ physical validation of the revised selection policy.
 
 The JA11 manufacturer explicitly specifies DoP128 and PCM up to 384 kHz, so
 352.8 kHz is a valid target to investigate. However, Flowery's existing
-physical logs do not include the raw Clock Source GET_RANGE response. This
+physical captures do not include the raw Clock Source GET_RANGE response. This
 stage must establish the live capability instead of inferring it from the
 highest PCM rate previously tested. A planner rejection is correct only if the
 live range excludes 352.8 kHz; do not force a lower carrier rate.
@@ -976,7 +975,7 @@ telemetry-clean, listening-confirmed, or instrumentally measured.
 
 ---
 
-## Mp3 Lyrics And Typography Validation
+## Lyrics And Typography Validation
 
 ##### Lyrics and typography validation
 
@@ -1797,7 +1796,7 @@ endpoint, so `feedbackStale` is not applicable to those streams.
 
 ###### Physical feedback and callback cadence observations (2026-12-20)
 
-Source: [capture]().
+Test record: physical USB feedback and callback-cadence observation (2026-12-20).
 Six UAC2 JA11 sessions (PCM24 at 44.1, 48, 88.2, 96, 176.4, and 192 kHz)
 used the configured explicit feedback endpoint. All six acquired feedback and
 completed playback with natural EOF and successful stream-end status.
@@ -1841,7 +1840,7 @@ runtime diagnostics, not a USB bus trace or analog measurement.
 
 ###### Physical interactive-control transport observations (2026-12-24)
 
-Source: tester-supplied Android logcat capture the test capture, reviewed with the
+Test record from tester-supplied Android logcat capture, reviewed with the
 physical listening result. The tested paths were AB17X UAC1 at PCM24/48 kHz
 (Full-Speed, synchronous endpoint `0x02`; 96 kHz source resampled to 48 kHz)
 and JA11 UAC2 at PCM24/96 kHz (High-Speed, asynchronous endpoint `0x04`,
