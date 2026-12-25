@@ -111,6 +111,15 @@ The asynchronous data OUT endpoint is 0x04; the explicit feedback IN endpoint is
 | 2026-12-20 | Feedback/callback cadence during the six PCM24 sessions | All six acquired feedback and reached natural EOF. Startup zero-length feedback packets used the non-terminal retry path; one stale 88.2 kHz estimate was rejected before convergence. |
 | 2026-12-24 | Interactive controls and hardware volume | Functional PASS with a transport exception: one later feedback transfer ended with status 5 after 6,257 transfers. The tester reported no audible interruption, but this is not a clean stream-end PASS. |
 
+The two preserved 60,000-transfer long runs were:
+- PCM16 / 96 kHz: 5,760,000 frames and 23,040,000 expected/actual bytes.
+- PCM16 / 192 kHz: 11,520,000 frames and 46,080,000 expected/actual bytes.
+
+A separate clean PCM16 / 44.1 kHz retest ran for about 71 seconds and 70,017
+transfers with exact byte accounting and zero transfer, packet, padding, and
+ring-dry errors. Do not treat these long-run counts as coverage for every
+bit-depth/rate combination.
+
 The 2026-12-20 feedback observations reported these maximum callback intervals:
 
 | Nominal rate | Last observed estimate | Maximum callback interval | Delayed intervals |
@@ -129,10 +138,16 @@ The feedback endpoint advertises a 1 ms polling interval. The diagnostic classif
 The 2026-12-24 capture covered AB17X UAC1 at PCM24/48 kHz and JA11 UAC2 at PCM24/96 kHz.
 
 - Volume writes were read back successfully on both writable channels for both DACs.
-- Across 25 transfer-summary observations, transfer errors, packet errors, zero-padded frames, and ring-dry events were zero; expected and actual byte counts matched in every observed summary.
+- Across 25 transfer-summary observations (12 UAC1 and 13 UAC2), transfer
+errors, packet errors, zero-padded frames, and ring-dry events were zero;
+expected and actual byte counts matched in every observed summary. PCM queue
+waits were 2 in the UAC1 observations and 0 in the UAC2 observations.
 - Pause/resume telemetry included idle-wait and rebuffer/recovery observations. Those event counts are not a verified count of independent manual control cycles.
 - The JA11 feedback endpoint returned two zero-length startup packets and entered the retry path. One later stream ended with feedback transfer status 5 and USB_STREAM_END status=-1 after 6,257 completed transfers. The cause is unknown.
-- The capture ended while the final playback session was active. Five native-drain markers were recorded, but teardown of the final active session was not established.
+- The capture recorded 12 normal stop endings, one feedback-error ending, six
+session-open events, and five native-drain markers. It ended while the final
+playback session was active, so teardown of that final session was not
+established.
 
 Do not describe the entire 2026-12-24 capture as error-free. The audible result and clean transfer-summary windows are positive evidence; the status-5 stream termination remains a separate unresolved transport exception.
 
@@ -142,13 +157,22 @@ Do not describe the entire 2026-12-24 capture as error-free. The audible result 
 
 The 2026-12-07 UAC2 test record reports six consecutive pause/resume cycles and eight NEXT plus eight PREVIOUS actions (16 track transitions). The tester reported normal audible playback without noise.
 
-The preserved diagnostic review showed clean transfer summaries and native session-drain events during captured sessions. It did not contain dedicated pause/resume event markers, so no pause latency or exact transfer count during paused intervals is claimed.
+The preserved diagnostic review recorded 17 playback starts, zero fatal/native/packet
+errors, locked feedback, a maximum submit gap of 8,235 microseconds, and a
+maximum callback-to-resubmit interval of 6,758 microseconds. It did not contain
+dedicated pause/resume event markers, so no pause latency or exact transfer
+count during paused intervals is claimed.
 
 ### Disconnect, teardown, and reconnect
 
 **Result: PASS for the tested active-disconnect paths — 2026-12-21.**
 
 Eight USB Direct playback starts were exercised on the Redmi 12C at stereo PCM24/48 kHz: four AB17X UAC1 and four JA11 UAC2 sessions.
+
+| DAC | Observed detach/stop endings |
+|---|---|
+| AB17X UAC1 | Three active-stream disconnects reported device-disconnect status 5; one stream ended cleanly during an output-route transition. |
+| JA11 UAC2 | Four feedback-transfer failures reported device-disconnect status 5, followed by stream termination and Android detach notification. |
 
 - Active unplug produced device-disconnect transfer errors, which are expected for deliberate removal and are not natural-EOF failures.
 - All eight sessions reached SESSION_CLOSE_NATIVE_DRAINED before the retained Android USB connection was closed.
