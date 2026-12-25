@@ -285,10 +285,12 @@ not a Native DSD or DoP result.
 
 **D2 (Auto):** On the JadeAudio JA11, Auto selected a stable DoP carrier when the
 clock range advertised 352.8 kHz / 176.4 kHz. Playback completed with locked
-feedback and zero transfer errors. Auto DoP requires **Allow DoP in Auto** to be
-enabled (the setting defaults to disabled); the recorded DoP selection implies
-that authorization was enabled for this run. This is a functional Auto DoP PASS
-for this DAC/configuration only; it does not expand the empty Native DSD profile
+feedback and zero transfer errors. At the time of this historical run, the
+legacy **Allow DoP in Auto** setting had to be enabled. That separate control
+has since been removed: current Auto mode attempts descriptor-validated DoP
+after Native DSD capability detection fails for DSD64/128. This remains a
+functional Auto DoP PASS for this DAC/configuration only; it does not expand
+the empty Native DSD profile
 registry. The raw Clock Source GET_RANGE response and exact source-rate detail
 were not preserved in this report, so do not treat it as independent DoP128
 qualification.
