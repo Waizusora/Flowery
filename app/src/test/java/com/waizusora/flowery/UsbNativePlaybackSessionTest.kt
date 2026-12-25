@@ -36,6 +36,25 @@ class UsbNativePlaybackSessionTest {
     }
 
     @Test
+    fun autoDoPFallsBackToPcmWhenExactCarrierClockIsUnavailable() {
+        assertTrue(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, null, 176_400
+        ))
+        assertTrue(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, 192_000, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, 176_400, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Dop, DsdUsbTransportMode.Dop, null, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Pcm, null, 176_400
+        ))
+    }
+
+    @Test
     fun autoOutputPriorityIsNativeThenDopThenPcm() {
         assertEquals(
             DsdUsbTransportMode.NativeDsd,
