@@ -156,7 +156,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsF
 ) -> jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         let content: String = match content.try_to_string(env) {
-            Ok(value) => value.into(),
+            Ok(value) => value,
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 return Ok(std::ptr::null_mut());
