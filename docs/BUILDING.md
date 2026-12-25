@@ -165,3 +165,27 @@ metadata compatibility, not Kotlin source diagnostics. The JVM also emitted
 class-data-sharing and native memory-unmap messages; these are runtime/tooling
 messages, not Kotlin compiler warnings. Rust DSD `dead_code`/unused-method
 warnings remain intentionally deferred for a separate reachability audit.
+
+## Rust warning cleanup validation
+
+The warning cleanup on branch `try` removed the targeted
+`clippy::useless_conversion` diagnostic in `lyrics.rs` and
+`clippy::redundant_closure_call` diagnostics in the JNI and AAudio code.
+The JNI exception handling and the output-scheduler closure invocation remain
+intact.
+
+Validation: commit
+`f803a21278d621724c9da18b9bedd01205149822`, CI run
+[#51719039037](https://github.com/Waizusora/Flowery/actions/runs/51719039037)
+completed successfully. Native unit tests passed (506/506); Android-target
+Clippy and native compilation passed for `arm64-v8a` and `x86_64`; Android
+JVM tests, debug/release APK assembly, `lintDebug`, and connected Android
+instrumentation tests also passed.
+
+The remaining Rust warnings in this run are limited to deferred
+`dead_code` diagnostics in the DSD implementation:
+`dsd_engine.rs`, `dsd_pipeline.rs`, and `dsd_usb_transport.rs`.
+These are intentionally left for a separate reachability/API-usage audit.
+The OpenJDK class-data-sharing warning is emitted by the JVM test runtime and
+is not a Kotlin source diagnostic. CI success does not replace physical USB
+DAC validation.
