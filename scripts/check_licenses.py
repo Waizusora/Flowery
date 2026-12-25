@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Validate Open Source screen license asset references and bundled license contents."""
 from pathlib import Path
-import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "app/src/main/java/com/waizusora/flowery/SettingsContent.kt").read_text(encoding="utf-8")
 notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-refs = sorted(set(re.findall(r'"licenses/(license-[a-zA-Z0-9.-]+\\.txt)"', source)))
+refs = sorted({part.split('"', 1)[0] for part in source.split('"licenses/')[1:]})
 if not refs:
     raise SystemExit("No license assets referenced by SettingsContent.kt")
 errors = []
