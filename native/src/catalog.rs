@@ -269,4 +269,17 @@ mod tests {
         assert_eq!(catalog.tracks[3].cue_start_ms, Some(60_000));
         assert_eq!(catalog.tracks[4].title, "First");
     }
+
+    #[test]
+    fn preserves_cue_performer_on_virtual_catalog_tracks() {
+        let input = r#"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/disc.cue","name":"disc.cue","uri":"content://cue","mimeType":null,"directory":false,"text":"PERFORMER \"Aiyo\"\nTITLE \"Yeah\"\nFILE \"disc.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Day\"\nINDEX 01 00:00:00\n"},
+            {"path":"Album/disc.flac","name":"disc.flac","uri":"content://disc","mimeType":"audio/flac","directory":false,"text":null}
+        ]}]}"#;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+        let cue_track = catalog.tracks.iter().find(|track| track.cue_playlist.is_some()).unwrap();
+        assert_eq!(cue_track.title, "Day");
+        assert_eq!(cue_track.artist.as_deref(), Some("Aiyo"));
+        assert_eq!(cue_track.uri, "content://disc");
+    }
 }
