@@ -103,11 +103,49 @@ Other Clippy diagnostics remain visible as warnings while they are addressed inc
 
 Do not suppress correctness, suspicious, or performance diagnostics globally. Keep Native UAC2 DSD fail-closed until a validated production device profile and live session path exist.
 
+## Documentation consolidation policy
+
+The repository maintains four technical guides, each with one clear source of truth:
+
+| Document | Owns |
+|---|---|
+| `ARCHITECTURE.md` | Current implementation, component boundaries, runtime data flow, and code-level contracts |
+| `BUILDING.md` | Toolchain requirements, Android CLI SDK setup, native/Android build commands, and signing |
+| `PHYSICAL_TEST.md` | Physical-device test results, device/route/format coverage, repeatable hardware procedures, and ADB capture commands |
+| `VALIDATION.md` | CI workflow, automated tests, emulator checks, documentation checks, and validation policy |
+
+Apply these rules to every documentation change:
+
+1. **Update by topic, not by development phase.** Do not create phase, milestone, MP, or stage documents/headings. Add new evidence to the existing feature/category section.
+2. **Keep one canonical test record per category and scenario.** When the same test is repeated on another date with the same device, route, and parameters, update the category's summary with the newest result and date. Keep a short dated history only when it adds a new configuration, regression, diagnostic exception, or meaningful comparison. Do not copy the full test description into a second section.
+3. **Merge comparable repetitions; preserve distinct coverage.** Combine repeated seek, pause/resume, track-change, format, or route tests into one matrix. Keep separate rows when device, protocol, sample rate, bit depth, route, or acceptance criteria differ. Never merge unlike configurations into one unqualified PASS.
+4. **Preserve evidence and limits.** Every physical result must state date (or explicitly say it was not preserved), device/route, tested format or operation, result, and what the evidence does not prove. Retain failures and diagnostic exceptions; a newer PASS does not erase an earlier regression or a non-clean stream ending.
+5. **Separate physical evidence from software evidence.** CI, unit tests, parser fixtures, emulator tests, and compile checks belong in `VALIDATION.md` (or implementation contracts in `ARCHITECTURE.md`). They must not be presented as physical playback results.
+6. **Keep capture instructions reproducible.** Put ADB commands in the relevant physical-test procedure or the shared ADB capture section. Do not put CI run IDs, commit hashes used only as test provenance, raw `.log` / `.txt` capture filenames, or companion-log links in the physical results. Describe the test outcome in plain language instead.
+7. **Verify documentation against source code.** Before changing a behavior or configuration claim, inspect the implementation and its tests at the target branch/commit. Check toolchain pins against Gradle and Android build files, and check runtime claims against Kotlin/Rust implementation. Correct stale claims rather than carrying them forward.
+8. **Maintain navigation and remove duplicates safely.** Update README links and all local Markdown links when moving content. Delete an old document only after its unique information has been migrated and its references have been updated. Keep release, legal, and project policy files when they serve a distinct purpose.
+9. **Run the complete validation gate after documentation changes.** Run `scripts/check_docs.py`, relevant source/test checks, and the full CI workflow. Finalize only when all jobs pass, all local file and heading links resolve, and the physical-test category index still covers every required category.
+
+For repeated tests, prefer a single category entry such as:
+
+```markdown
+### USB Direct — Seek
+
+| Date | Device / route | Coverage | Result |
+|---|---|---|---|
+| YYYY-MM-DD | DAC / UAC version | Baseline seek positions | PASS |
+| YYYY-MM-DD | Same DAC / UAC version | Repeated seek and unplug during seek | PASS |
+
+Current result: PASS, latest test YYYY-MM-DD. Position accuracy: measured / not measured.
+```
+
+Do not add another `Seek phase` section for the next regression. Update this record and retain older rows only when they provide useful history.
+
 ## Current migration and validation status
 
 Android SDK installation, emulator creation/start/stop, SDK tool verification, and SDK/NDK/Gradle consistency are handled by Android CLI and the active workflow. The pinned toolchain audit and complete CI pipeline have passed, including native tests, Android-target compilation, JVM tests, lint, emulator boot, SQLite instrumentation, benchmark checks, and artifact uploads.
 
-A subsequent documentation-only update must still pass the current workflow before the documentation consolidation is considered complete.
+The current documentation revision must pass the complete workflow after every consolidation change. The latest successful CI run is evidence for the exact commit tested, not a permanent exemption for later edits.
 
 ## Interpreting results
 
