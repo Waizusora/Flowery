@@ -56,7 +56,7 @@ PlaybackService publishes Android MediaSession state and metadata. Metadata extr
 
 Android output routing and USB DAC discovery are separate. Android-managed routes include the built-in speaker, wired audio, and Bluetooth. USB Direct is selected through USB host discovery and permission handling.
 
-A route transition pauses playback and requires an explicit user action to resume. The old output session must be torn down before the replacement is started. Position policy depends on the transition: connecting USB Direct from an Android-managed route starts the USB route paused at the track start; disconnecting USB Direct returns to an eligible Android-managed route paused with the tested elapsed position preserved. Switching among Android-managed outputs also requires manual resume.
+A detected output-device change pauses playback, reopens the output at position 0, and requires an explicit user action to resume. This applies to USB attach/detach and Android-managed route changes. The old output session must be torn down before the replacement is started. The current OutputRouteTransitionPolicy and its JVM test both require positionMs=0 and startPaused=true; do not document elapsed-position preservation as current behavior.
 
 ## USB Audio discovery and compatibility
 
