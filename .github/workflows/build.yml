@@ -212,8 +212,8 @@ jobs:
           # QEMU and the emulator ship private shared libraries outside the
           # runner's system library paths. Add every bundled library directory
           # before checking QEMU or launching the emulator in the next step.
-          EMULATOR_LIBRARY_PATH="$(find "$ANDROID_HOME/emulator" -type f \\
-            \\( -name '*.so' -o -name '*.so.*' \\) -printf '%h\\n' | sort -u | paste -sd: -)"
+          EMULATOR_LIBRARY_PATH="$(find "$ANDROID_HOME/emulator" -type f \
+            \( -name '*.so' -o -name '*.so.*' \) -printf '%h\n' | sort -u | paste -sd: -)"
           test -n "$EMULATOR_LIBRARY_PATH"
           export LD_LIBRARY_PATH="$EMULATOR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
