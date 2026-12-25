@@ -1,4 +1,4 @@
-# Physical Device Testing
+# Physical Device Test
 
 ## Test results
 
@@ -223,9 +223,7 @@ ASS and SSA results were confirmed by the tester from the uploaded Flowery diagn
 
 ## USB Direct validation matrix (2026-12-14 – 2026-12-18)
 
-Structured functional phases exercised on two physical DACs. These results
-complement the narrative USB Direct sections above; they do not expand the
-claim beyond the named devices and captured descriptors.
+The following feature checks were exercised on two physical DACs. Results apply only to the named devices and captured descriptors.
 
 ### Devices under test
 
@@ -236,16 +234,16 @@ claim beyond the named devices and captured descriptors.
 
 ### Feature validation results
 
-| Phase | Scope | UAC2 (JA11) | UAC1 (AB17X) |
+| Test area | Coverage | UAC2 (JA11) | UAC1 (AB17X) |
 |-------|--------|-------------|--------------|
-| 1 | Descriptor probe, alternate selection, transport plan | PASS | PASS |
-| 2 | Exact-match PCM / bit-perfect candidate when the DAC advertises the rate and depth | PASS (44.1 / 48 / 96 / 192 kHz within advertised capability) | PASS (44.1 / 48 kHz) |
-| 3 | Adaptive conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
-| 4 | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
-| 5 | USB Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
-| 6 | DSD Auto / Native / DoP | D1–D3 PASS. After the 88.2 preference fix, UAC2 DSD→PCM selects 88.2 kHz; UAC1 selects 44.1 kHz. Native DSD remains profile-gated | DSD→PCM PASS at 44.1 kHz |
+| Descriptor and transport planning | Descriptor probe, alternate selection, transport plan | PASS | PASS |
+| Exact-match PCM | Bit-perfect candidate when the DAC advertises the rate and depth | PASS (44.1 / 48 / 96 / 192 kHz within advertised capability) | PASS (44.1 / 48 kHz) |
+| Adaptive conversion | Conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
+| Playback controls | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
+| USB hardware volume | Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
+| DSD modes | DSD Auto / Native / DoP | D1–D3 PASS. After the 88.2 preference fix, UAC2 DSD→PCM selects 88.2 kHz; UAC1 selects 44.1 kHz. Native DSD remains profile-gated | DSD→PCM PASS at 44.1 kHz |
 | 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
-| 8 | AAudio regression (non-USB path) | PASS (2026-12-15) | PASS (same host path) |
+| AAudio regression | Android-managed output path, independent of USB | PASS (2026-12-15) | PASS (same host path) |
 
 ### USB hardware volume validation
 
@@ -325,7 +323,7 @@ AAudio transport failure.
   primarily exact-match within a 192 kHz ceiling.
 - DSD-to-PCM validation are PASS on the tested host (AAudio, USB Auto, USB Pcm). UAC2 DSD→PCM uses 88.2 kHz when advertised; UAC1 uses 44.1 kHz. Native DSD stays deny-by-default without a validated profile.
 - AAudio regression validation is PASS, including DSD→PCM on the speaker path.
-- No further functional physical phases are open for the JA11 and AB17X configurations under test.
+- No further functional physical checks are open for the JA11 and AB17X configurations under test.
 - No electrical loopback, THD, or bus-analyzer capture is claimed.
 
 
@@ -646,7 +644,7 @@ descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
 connected VID/PID and descriptor snapshot before clock negotiation and transfer.
 This is implementation evidence, not physical qualification. A later D2
 physical test recorded an Auto-selected DoP carrier on the JA11 with locked
-feedback and zero transfer errors (see `PHYSICAL_DEVICE_TESTING.md`, DSD phase
+feedback and zero transfer errors (see `PHYSICAL_TEST.md`, DSD-to-PCM validation
 D2–D3). That run used the legacy **Allow DoP in Auto** setting, which has since
 been removed. The current Auto policy attempts descriptor-validated DoP after
 Native DSD capability detection fails for DSD64/128. The prior evidence does not
@@ -711,7 +709,7 @@ recoverably, the current fallback retries through PCM rather than re-running
 DoP selection. The 2026-12-15 DSD128 fallback capture reports the PCM path and contains no
 DoP pipeline event, so that capture remains a PCM result only. A later limited
 Auto DoP functional PASS on JA11 is recorded separately in
-`PHYSICAL_DEVICE_TESTING.md`; it does not retroactively change the earlier log.
+`PHYSICAL_TEST.md`; it does not retroactively change the earlier log.
 
 1. Confirm that the DSD128 source metadata reports the intended DSD rate and
    channel count.
@@ -798,13 +796,12 @@ Physical tests supplement these checks; they do not replace them.
 
 ###### Step 5 — DSD-to-PCM fallback rate qualification (44.1 / 48 kHz)
 
-This stage is separate from Native DSD and DoP qualification. A DSD source
+This test is separate from Native DSD and DoP qualification. A DSD source
 playing through `USB_DSD_PCM_PIPELINE` is a PCM fallback result.
 
 ##### 44.1 kHz preferred path
 
-The 2026-12-16 physical capture in
-the physical DAC test record
+The 2026-12-16 physical capture
 establishes a UAC1 DSD128-to-PCM 24-bit / 44,100 Hz PASS for VID:PID
 `0x001F:0x0B23`. The descriptor snapshot offers both 44,100 and 48,000 Hz,
 so the planner correctly prefers 44,100 Hz. The capture reached natural EOF
@@ -1221,7 +1218,7 @@ This fixture-level regression protects the exact descriptor interpretation and
 planner tuple observed during physical testing. It does not simulate USB
 control transfers, host-controller scheduling, or audible output. The
 corresponding physical result is recorded in
-`docs/PHYSICAL_DEVICE_TESTING.md`.
+`docs/PHYSICAL_TEST.md`.
 
 ###### Format matrix
 
