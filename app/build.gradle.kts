@@ -10,6 +10,26 @@ val signingStorePath = System.getenv("FLOWERY_KEYSTORE_PATH")
 val signingStorePassword = System.getenv("KEYSTORE_PASSWORD")
 val signingKeyAlias = System.getenv("KEY_ALIAS")
 val signingKeyPassword = System.getenv("KEY_PASSWORD")
+val appVersion = System.getenv("APP_VERSION")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val appVersionMatch = Regex(
+    """^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\\.([1-9]))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"""
+).matchEntire(appVersion) ?: error("APP_VERSION must be a valid Flowery SemVer version")
+val versionMajor = appVersionMatch.groupValues[1].toLong()
+val versionMinor = appVersionMatch.groupValues[2].toLong()
+val versionPatch = appVersionMatch.groupValues[3].toLong()
+val preReleaseStage = appVersionMatch.groupValues[4]
+val preReleaseNumber = appVersionMatch.groupValues[5].toLongOrNull() ?: 0L
+require(versionMajor <= 21 && versionMinor <= 999 && versionPatch <= 999) {
+    "APP_VERSION exceeds Flowery's supported Android versionCode range"
+}
+val versionCodeBase = versionMajor * 100_000_000L + versionMinor * 100_000L + versionPatch * 100L
+val versionCode = when (preReleaseStage) {
+    "alpha" -> versionCodeBase + preReleaseNumber
+    "beta" -> versionCodeBase + 10L + preReleaseNumber
+    "rc" -> versionCodeBase + 20L + preReleaseNumber
+    else -> versionCodeBase + 99L
+}
+require(versionCode in 1..2_100_000_000L) { "APP_VERSION produces an invalid Android versionCode" }
 
 val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
     outputDirectory.set(layout.buildDirectory.dir("generated/inter-res/main"))
@@ -26,8 +46,8 @@ android {
         applicationId = "com.waizusora.flowery"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionCode.toInt()
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
