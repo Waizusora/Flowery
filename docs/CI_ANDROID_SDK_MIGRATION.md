@@ -1,6 +1,6 @@
 # Android SDK and emulator CI migration
 
-## Status: phases 1 and 2 complete
+## Status: phases 1, 2, and 3 complete
 
 Phase 1 passed CI run [#51757083784](https://github.com/Waizusora/Flowery/actions/runs/51757083784). Phase 2 passed CI run [#51779196665](https://github.com/Waizusora/Flowery/actions/runs/51779196665) on branch `try`, commit `c160701ea3b568f5b3983f392ddfb4f6d36874c4`, completed successfully on 2026-12-25.
 
@@ -70,9 +70,25 @@ CI run [#51779196665](https://github.com/Waizusora/Flowery/actions/runs/51779196
 - All four artifacts uploaded successfully: `flowery-emulator-diagnostics`, `flowery-audio-benchmark`, `flowery-sqlite-benchmark`, and `flowery-apks`.
 - The build job passed. Release publishing was skipped as expected for a non-tag build.
 
+
+## Phase 3 changes and validation
+
+Phase 3 removes the remaining `android-actions/setup-android@v4` dependency. The workflow now installs the Android CLI directly, uses it to install SDK packages and manage the AVD, and explicitly validates the SDK tools needed by subsequent build and emulator steps. The emulator executable check runs after the emulator package installation, avoiding a false failure when the emulator package is not yet present.
+
+CI run [#51789003801](https://github.com/Waizusora/Flowery/actions/runs/51789003801) passed on branch `try`, commit `07df926d6a1ff5b6cd82f3916edab3a99784c1ad`.
+
+- The legacy `android-actions/setup-android@v4` action is absent from the workflow.
+- Android CLI SDK installation and SDK tool verification passed.
+- Rust native tests, Android-target Clippy, native target compilation, and native library builds passed.
+- Android JVM tests, APK assembly, and lint passed.
+- Android CLI installed the emulator and system image; the AVD cold/headless startup and device checks passed.
+- SQLite emulator instrumentation and both benchmark CSV validations passed.
+- All four artifacts uploaded successfully: APKs, SQLite benchmark, audio benchmark, and emulator diagnostics.
+
+This run validates the Phase 3 migration without changing the previously passing emulator profile, SwiftShader configuration, instrumentation, or benchmark gates.
+
 ## Next migration phases
 
-1. **Phase 3 — command-line tools cleanup:** review and remove the remaining legacy `android-actions/setup-android@v4` dependency only after confirming every required SDK tool is supplied and validated by Android CLI installation. Keep AVD lifecycle and test gates unchanged.
-2. **Phase 4 — configuration review:** separately audit SDK/NDK pinning, Gradle integration, and workflow consistency. Change one compatibility boundary at a time and retain all CI regression gates.
+1. **Phase 4 — configuration review:** audit SDK/NDK pinning, Gradle integration, and workflow consistency. Change one compatibility boundary at a time and retain all CI regression gates.
 
 Each phase must pass emulator boot, SQLite instrumentation, both benchmark CSV validations, and all artifact uploads before its documentation is marked complete. CI success is software validation; it does not replace physical USB DAC testing.
