@@ -55,19 +55,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
     mut unowned_env: EnvUnowned<'_>, _class: JClass, metadata_json: JString, descriptor_snapshot: JByteArray,
     actual_vendor_id: jint, actual_product_id: jint,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
     let json = match metadata_json.try_to_string(env) {
         Ok(value) => value.to_string(),
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
         }
     };
     let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
         }
     };
@@ -80,7 +80,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
         Ok(metadata) => serde_json::json!({"ok": true, "schema_version": metadata.schema_version, "descriptor_validated": true}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
     }};
-    write_text_to_java(&mut env, &result.to_string())
+    write_text_to_java(env, &result.to_string())
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -90,16 +90,16 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeOpenUsbAudioSession(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, interface_number: jint, alternate_setting: jint,
 ) -> jni::sys::jlong {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlong> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jlong> {
         Ok((|| -> jni::sys::jlong {
     if !(0..=255).contains(&interface_number) || !(0..=255).contains(&alternate_setting) {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "USB interface and alternate setting must fit in one byte");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "USB interface and alternate setting must fit in one byte");
         return 0;
     }
     match crate::usb_libusb::open_android_fd(fd, interface_number as u8, alternate_setting as u8) {
         Ok(handle) => handle as jni::sys::jlong,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             0
         }
     }
@@ -121,12 +121,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbBusSpe
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseUsbAudioSession(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jni::sys::jlong,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     match crate::usb_libusb::close_session(handle) {
         Ok(()) => 0,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             -1
         }
     }
@@ -148,7 +148,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     metadata_json: JString, descriptor_snapshot: JByteArray,
     actual_vendor_id: jint, actual_product_id: jint,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     if session <= 0 || decoder <= 0 || !(0..=255).contains(&endpoint)
         || !(0..=u16::MAX as jint).contains(&raw_max_packet_size)
@@ -169,7 +169,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 && ((feedback_interval_mode == 1 && (1..=9).contains(&feedback_interval))
                     || (feedback_interval_mode == 2 && (1..=16).contains(&feedback_interval)))))
         || initial_position_ms < 0 {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Invalid native USB playback parameters");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid native USB playback parameters");
         return -1;
     }
 
@@ -178,30 +178,30 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
             || !(1..=u16::MAX as jint).contains(&actual_product_id)
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP requires an authorized descriptor-backed plan, descriptor snapshot, and connected VID/PID",
             );
             return -1;
         }
-        let json = match java_text(&mut env, &metadata_json) {
+        let json = match java_text(env, &metadata_json) {
             Ok(value) => value,
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
                 return -1;
             }
         };
         let metadata: serde_json::Value = match serde_json::from_str(&json) {
             Ok(value) => value,
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", format!("Invalid DoP plan JSON: {error}"));
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", format!("Invalid DoP plan JSON: {error}"));
                 return -1;
             }
         };
         let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
             Ok(value) => value,
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
                 return -1;
             }
         };
@@ -237,7 +237,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || plan_feedback_interval != i64::from(feedback_interval)
             || valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP metadata does not match the requested PCM24 DSD/16 USB transfer tuple",
             );
@@ -246,7 +246,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         let decoder_ref = match crate::streaming::decoder_ref(decoder) {
             Some(value) => value,
             None => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Unknown DSD decoder for DoP transfer");
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Unknown DSD decoder for DoP transfer");
                 return -1;
             }
         };
@@ -258,7 +258,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             rate == plan_dsd_rate as u32 && source_channels == channels as usize
         });
         if !matches_source {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP plan DSD rate/channel count does not match the opened source",
             );
@@ -283,7 +283,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 && format.feedback_interval.unwrap_or(0) == feedback_interval as u8
         });
         let Some(format) = matched_format else {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP endpoint/alternate is not present in the supplied UAC2 descriptor snapshot",
             );
@@ -292,7 +292,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         if crate::dsd_usb_transport::resolve_dop_usb(
             format, plan_dsd_rate as u32, sample_rate as u32, true,
         ).is_err() {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP descriptor tuple failed native capability revalidation",
             );
@@ -303,7 +303,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         ) {
             Ok(value) if !value.clock_paths.is_empty() => value,
             _ => {
-                let _ = crate::jni_helpers::throw_new(&mut env, 
+                let _ = crate::jni_helpers::throw_new(env, 
                     "java/lang/IllegalArgumentException",
                     "DoP UAC2 playback clock topology is missing or invalid",
                 );
@@ -317,18 +317,18 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || plan["uac2_clock_controls"].as_i64() != Some(i64::from(clock.clock_controls))
             || plan["uac2_clock_paths"] != current_clock_paths
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "DoP clock topology metadata is stale or does not match the descriptor snapshot",
             );
             return -1;
         }
         let Some(open_session) = crate::usb_libusb::session_ref(session) else {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Unknown USB session for DoP transfer");
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Unknown USB session for DoP transfer");
             return -1;
         };
         if open_session.interface_number != plan_interface as u8 {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "Opened USB interface does not match the descriptor-backed DoP plan",
             );
@@ -342,7 +342,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || plan["vendor_id"].as_i64() != Some(i64::from(actual_vendor_id))
             || plan["product_id"].as_i64() != Some(i64::from(actual_product_id))
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "Opened USB device VID/PID does not match the authorized DoP plan",
             );
@@ -351,7 +351,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     } else if data_format != 5 && data_format != 6 && (!metadata_json.is_null() || !descriptor_snapshot.is_null()
         || actual_vendor_id != 0 || actual_product_id != 0)
     {
-        let _ = crate::jni_helpers::throw_new(&mut env, 
+        let _ = crate::jni_helpers::throw_new(env, 
             "java/lang/IllegalArgumentException",
             "Descriptor-backed DSD metadata is only accepted for DoP and UAC2 Native DSD transports",
         );
@@ -363,7 +363,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             || !(1..=u16::MAX as jint).contains(&actual_vendor_id)
             || !(1..=u16::MAX as jint).contains(&actual_product_id)
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "UAC2 Native DSD requires schema v2 metadata, a descriptor snapshot, and the connected VID/PID",
             );
@@ -372,14 +372,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         let json = match metadata_json.try_to_string(env) {
             Ok(value) => value.to_string(),
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
                 return -1;
             }
         };
         let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
             Ok(value) => value,
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
                 return -1;
             }
         };
@@ -410,14 +410,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 Some(profile)
             }
             Ok(_) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, 
+                let _ = crate::jni_helpers::throw_new(env, 
                     "java/lang/IllegalArgumentException",
                     "UAC2 schema v2 metadata does not match the requested endpoint, sample geometry, or negotiated clock",
                 );
                 return -1;
             }
             Err(error) => {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
                 return -1;
             }
         }
@@ -427,7 +427,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
         if !metadata_json.is_null() || !descriptor_snapshot.is_null()
             || actual_vendor_id != 0 || actual_product_id != 0
         {
-            let _ = crate::jni_helpers::throw_new(&mut env, 
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalArgumentException",
                 "Descriptor-backed metadata is only accepted for DoP and profile-driven UAC2 Native DSD transports",
             );
@@ -460,7 +460,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
     }) {
         Ok(()) => 0,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             -1
         }
     }
@@ -476,16 +476,16 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekUsbPlayb
     session: jni::sys::jlong, decoder: jni::sys::jlong,
     position_ms: jni::sys::jlong,
 ) -> jni::sys::jlong {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlong> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jlong> {
         Ok((|| -> jni::sys::jlong {
     if session <= 0 || decoder <= 0 || position_ms < 0 {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Invalid USB seek parameters");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid USB seek parameters");
         return -1;
     }
     match crate::usb_stream::seek(session, decoder, position_ms as u64) {
         Ok(position) => position.min(i64::MAX as u64) as jni::sys::jlong,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             -1
         }
     }
@@ -499,11 +499,11 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekUsbPlayb
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePauseUsbPlayback(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     match crate::usb_stream::set_paused(session, true) {
         Ok(()) => 0,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error); -1 }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error); -1 }
     }
 
         })())
@@ -515,11 +515,11 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePauseUsbPlay
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeResumeUsbPlayback(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     match crate::usb_stream::set_paused(session, false) {
         Ok(()) => 0,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error); -1 }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error); -1 }
     }
 
         })())
@@ -531,12 +531,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeResumeUsbPla
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopUsbPlayback(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     match crate::usb_stream::stop_session(session) {
         Ok(()) => 0,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             -1
         }
     }
@@ -550,7 +550,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStopUsbPlayb
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlaybackStatus(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session: jni::sys::jlong,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
     let stream_status = crate::usb_stream::status(session);
     let payload = serde_json::json!({
@@ -566,7 +566,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetUsbPlayba
         "feedbackRejectedSamples": stream_status.feedback_rejected_samples,
         "feedbackStale": stream_status.feedback_stale
     }).to_string();
-    write_text_to_java(&mut env, &payload)
+    write_text_to_java(env, &payload)
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -578,20 +578,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseUsbAudi
     _class: JClass,
     descriptors: JByteArray,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
     let parsed = crate::usb_audio::parse_configuration_descriptors(&bytes);
     match serde_json::to_string(&parsed) {
-        Ok(json) => write_text_to_java(&mut env, &json),
+        Ok(json) => write_text_to_java(env, &json),
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
             std::ptr::null_mut()
         }
     }
@@ -611,12 +611,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
     bit_resolution: jint,
     data_format: jint,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
@@ -638,7 +638,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
             Ok(plan) => {
                 let mut plan_value = match serde_json::to_value(&plan) {
                     Ok(value) => value,
-                    Err(error) => return write_text_to_java(&mut env, &serde_json::json!({
+                    Err(error) => return write_text_to_java(env, &serde_json::json!({
                         "ok": false, "error": format!("Unable to serialize USB playback plan: {error}")
                     }).to_string()),
                 };
@@ -656,10 +656,10 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
                             plan_value["uac2_clock_multiplier_controls"] = serde_json::json!(clock.clock_multiplier_controls);
                             plan_value["uac2_clock_paths"] = serde_json::json!(clock.clock_paths);
                         }
-                        Ok(_) => return write_text_to_java(&mut env, &serde_json::json!({
+                        Ok(_) => return write_text_to_java(env, &serde_json::json!({
                             "ok": false, "error": "Resolved UAC2 clock path does not belong to the selected playback interface"
                         }).to_string()),
-                        Err(error) => return write_text_to_java(&mut env, &serde_json::json!({
+                        Err(error) => return write_text_to_java(env, &serde_json::json!({
                             "ok": false, "error": error
                         }).to_string()),
                     }
@@ -670,9 +670,9 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbAudio
         }
     };
     match serde_json::to_string(&result) {
-        Ok(json) => write_text_to_java(&mut env, &json),
+        Ok(json) => write_text_to_java(env, &json),
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
             std::ptr::null_mut()
         }
     }
@@ -687,7 +687,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
     _class: JClass,
     handle: jni::sys::jlong,
 ) -> jni::sys::jlongArray {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jni::sys::jlongArray> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jlongArray> {
         Ok((|| -> jni::sys::jlongArray {
     let Some(decoder) = crate::streaming::decoder_ref(handle) else {
         return std::ptr::null_mut();
@@ -707,13 +707,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
     match env.new_long_array(values.len()) {
         Ok(array) => {
             if let Err(error) = array.set_region(env, 0, &values) {
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
                 return std::ptr::null_mut();
             }
             array.into_raw()
         }
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
             std::ptr::null_mut()
         }
     }
@@ -761,12 +761,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
     dsd_rate: jint,
     channels: jint,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
@@ -799,7 +799,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
                     Ok(clock) => {
                         let mut value = match serde_json::to_value(&plan) {
                             Ok(value) => value,
-                            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({
+                            Err(error) => return write_text_to_java(env, &serde_json::json!({
                                 "ok": false, "error": format!("Unable to serialize Native DSD plan: {error}")
                             }).to_string()),
                         };
@@ -925,7 +925,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbNativ
             }
         }
     };
-    write_text_to_java(&mut env, &result.to_string())
+    write_text_to_java(env, &result.to_string())
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -942,12 +942,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
     channels: jint,
     dop_authorized: jni::sys::jboolean,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
@@ -1066,7 +1066,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbDop(
             }),
         }
     };
-    write_text_to_java(&mut env, &result.to_string())
+    write_text_to_java(env, &result.to_string())
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -1082,12 +1082,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     valid_bits: jint,
     source_data_format: jint,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
@@ -1098,7 +1098,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     } else {
         let source_format = match crate::output_compatibility::SourceSampleFormat::from_uac_code(source_data_format as u8) {
             Ok(value) => value,
-            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({"ok": false, "error": error}).to_string()),
+            Err(error) => return write_text_to_java(env, &serde_json::json!({"ok": false, "error": error}).to_string()),
         };
         let source = crate::output_compatibility::SourcePcm {
             sample_rate: sample_rate as u32,
@@ -1112,7 +1112,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
             Err(error) => serde_json::json!({"ok": false, "error": format!("Unable to serialize output compatibility plan: {error}")}),
         }
     };
-    write_text_to_java(&mut env, &result.to_string())
+    write_text_to_java(env, &result.to_string())
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -1130,12 +1130,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     source_data_format: jint,
     forced_output_rate: jint,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let bytes = match jbytes(&mut env, &descriptors) {
+    let bytes = match jbytes(env, &descriptors) {
         Ok(value) => value,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             return std::ptr::null_mut();
         }
     };
@@ -1146,7 +1146,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
     } else {
         let source_format = match crate::output_compatibility::SourceSampleFormat::from_uac_code(source_data_format as u8) {
             Ok(value) => value,
-            Err(error) => return write_text_to_java(&mut env, &serde_json::json!({"ok": false, "error": error}).to_string()),
+            Err(error) => return write_text_to_java(env, &serde_json::json!({"ok": false, "error": error}).to_string()),
         };
         let source = crate::output_compatibility::SourcePcm {
             sample_rate: sample_rate as u32,
@@ -1161,7 +1161,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
             Err(error) => serde_json::json!({"ok": false, "error": format!("Unable to serialize output compatibility plan: {error}")}),
         }
     };
-    write_text_to_java(&mut env, &result.to_string())
+    write_text_to_java(env, &result.to_string())
 
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -1186,7 +1186,7 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
 }
 
 fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
-    let len = input.len(env).map_err(|e| e.to_string())? as usize;
+    let len = input.len(env).map_err(|e| e.to_string())?;
     let mut signed = vec![0_i8; len];
     input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
     Ok(signed.into_iter().map(|v| v as u8).collect())
@@ -1334,25 +1334,25 @@ fn embedded_lyrics(path: &std::path::Path) -> Result<String, String> {
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbeddedLyricsFromFd(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let ext = match java_text(&mut env, &extension) {
+    let ext = match java_text(env, &extension) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    let temp_dir = match java_text(&mut env, &temp_dir) {
+    let temp_dir = match java_text(env, &temp_dir) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     let result = embedded_lyrics(&path);
     let _ = fs::remove_file(&path);
     match result {
-        Ok(value) => write_text_to_java(&mut env, &value),
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
+        Ok(value) => write_text_to_java(env, &value),
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
     }
 
         })())
@@ -1363,25 +1363,25 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadEmbedded
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeReadTagsFromFd(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, file_descriptor: jint, extension: JString, temp_dir: JString,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let ext = match java_text(&mut env, &extension) {
+    let ext = match java_text(env, &extension) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    let temp_dir = match java_text(&mut env, &temp_dir) {
+    let temp_dir = match java_text(env, &temp_dir) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     let result = tag_json(&path);
     let _ = fs::remove_file(&path);
     match result {
-        Ok(value) => write_text_to_java(&mut env, &value),
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
+        Ok(value) => write_text_to_java(env, &value),
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); std::ptr::null_mut() }
     }
 
         })())
@@ -1395,36 +1395,36 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
     year: JString, track: JString, disc: JString, comment: JString, composer: JString, lyrics: JString,
     artwork: JByteArray,
 ) -> jstring {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
     let inputs = [&extension, &temp_dir, &title, &artist, &album, &album_artist, &genre,
         &year, &track, &disc, &comment, &composer, &lyrics];
     let mut values = Vec::with_capacity(inputs.len());
     for input in inputs {
-        match java_text(&mut env, input) {
+        match java_text(env, input) {
             Ok(value) => values.push(value),
-            Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+            Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
         }
     }
-    let artwork = match jbytes(&mut env, &artwork) {
+    let artwork = match jbytes(env, &artwork) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     if artwork.len() > 25 * 1024 * 1024 {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
         return std::ptr::null_mut();
     }
     let ext = values.remove(0);
     let temp_dir = values.remove(0);
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
         Ok(value) => value,
-        Err(error) => { let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
     match write_tags_to_path(&path, values, artwork) {
-        Ok(()) => write_text_to_java(&mut env, &path.display().to_string()),
+        Ok(()) => write_text_to_java(env, &path.display().to_string()),
         Err(error) => {
             let _ = fs::remove_file(&path);
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error);
             std::ptr::null_mut()
         }
     }
