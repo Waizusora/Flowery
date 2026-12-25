@@ -39,7 +39,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics
 ) -> jstring {
     let query: String = unowned_env.with_env(|env| -> jni::errors::Result<String> {
         match query.try_to_string(env) {
-            Ok(value) => Ok(value.into()),
+            Ok(value) => Ok(value),
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
                 Ok(String::new())
