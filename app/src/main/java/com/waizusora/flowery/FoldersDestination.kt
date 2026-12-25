@@ -83,16 +83,20 @@ internal fun FoldersDestination(
     // copy/groupBy of the complete playable catalog in this destination.
     val cueTracks = remember(tracks) { tracks.filter { it.cuePlaylist != null } }
     val playlistTracks = remember(tracks) { tracks.filter { it.playlistName != null } }
-    val cueEntries = remember(cueTracks) {
-        cueTracks.groupBy { it.cuePlaylist }
-            .toSortedMap(compareBy { it?.lowercase() ?: "" })
-            .values.flatMap { entries -> entries.sortedBy { it.cueStartMs ?: 0L }.map { it to entries } }
+    val playlistGroups = remember(cueTracks, playlistTracks) {
+        (cueTracks + playlistTracks)
+            .groupBy { it.cuePlaylist ?: it.playlistName.orEmpty() }
+            .filterKeys { it.isNotBlank() }
+            .toSortedMap(compareBy<String> { it.lowercase() })
+            .mapValues { (source, entries) ->
+                if (entries.firstOrNull()?.cuePlaylist != null) {
+                    entries.sortedBy { it.cueStartMs ?: 0L }
+                } else {
+                    entries.sortedBy { it.playlistOrder ?: 0 }
+                }
+            }
     }
-    val playlistEntries = remember(playlistTracks) {
-        playlistTracks.groupBy { it.playlistName }
-            .toSortedMap(compareBy { it?.lowercase() ?: "" })
-            .values.flatMap { entries -> entries.sortedBy { it.playlistOrder ?: 0 }.map { it to entries } }
-    }
+    var selectedPlaylistSource by remember(virtualCueFolder) { mutableStateOf<String?>(null) }
 
     if (selectedFolder == null && !virtualCueFolder) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -229,63 +233,105 @@ internal fun FoldersDestination(
             }
         }
     } else if (virtualCueFolder) {
+        val selectedEntries = selectedPlaylistSource?.let(playlistGroups::get)
+        val selectedName = selectedPlaylistSource?.substringAfterLast('/')
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            item(key = "cue-header") {
+            item(key = "playlist-header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onVirtualCueFolder(false) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Library", tint = foreground)
+                    IconButton(onClick = {
+                        if (selectedPlaylistSource != null) selectedPlaylistSource = null
+                        else onVirtualCueFolder(false)
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            if (selectedPlaylistSource != null) "Back to Playlist" else "Back to Library",
+                            tint = foreground
+                        )
                     }
-                    Text(
-                        "CUE & Playlists",
-                        color = foreground,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            selectedName ?: "Playlist",
+                            color = foreground,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        )
+                        Text(
+                            if (selectedEntries != null) {
+                                "${selectedPlaylistSource?.substringAfterLast('.')?.uppercase()} · ${selectedEntries.size} tracks"
+                            } else {
+                                "Imported playlists"
+                            },
+                            color = muted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
 
-            if (cueEntries.isNotEmpty()) {
-                item(key = "cue-label") {
-                    Text(
-                        "CUE",
-                        color = muted,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                    )
+            if (selectedEntries == null) {
+                items(
+                    playlistGroups.toList(),
+                    key = { "playlist:${it.first}" }
+                ) { (source, entries) ->
+                    val displayName = source.substringAfterLast('/')
+                    val format = source.substringAfterLast('.', "").uppercase()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { selectedPlaylistSource = source }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                displayName,
+                                color = foreground,
+                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            )
+                            Text(
+                                "$format · ${entries.size} tracks",
+                                color = muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            "Open playlist",
+                            tint = muted,
+                            modifier = Modifier.graphicsLayer { rotationZ = 180f }
+                        )
+                    }
                 }
-                items(cueEntries, key = { "cue:${LibraryIndexStore.stableKey(it.first)}" }) { (item, entries) ->
+                if (playlistGroups.isEmpty()) {
+                    item(key = "empty-playlists") {
+                        Text(
+                            "No successfully scanned playlists. Scan the Library after adding music folders.",
+                            color = muted,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            } else {
+                items(
+                    selectedEntries,
+                    key = { "playlist-track:${LibraryIndexStore.stableKey(it)}" }
+                ) { item ->
                     TrackTextRow(
                         title = item.title,
-                        subtitle = item.cuePlaylist ?: "CUE playlist",
+                        subtitle = item.artist.ifBlank { "Unknown artist" },
                         foreground = foreground,
                         muted = muted,
                         playing = selectedTrack?.let {
-                            it.uri == item.uri && it.cueStartMs == item.cueStartMs
+                            it.uri == item.uri &&
+                                it.cueStartMs == item.cueStartMs &&
+                                it.playlistName == item.playlistName &&
+                                it.cuePlaylist == item.cuePlaylist
                         } == true,
-                        onClick = { onPlay(item, entries) }
-                    )
-                }
-            }
-
-            if (playlistEntries.isNotEmpty()) {
-                item(key = "playlist-label") {
-                    Text(
-                        "PLAYLISTS",
-                        color = muted,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                    )
-                }
-                items(playlistEntries, key = { "playlist:${LibraryIndexStore.stableKey(it.first)}" }) { (item, entries) ->
-                    TrackTextRow(
-                        title = item.title,
-                        subtitle = item.playlistName ?: "Playlist",
-                        foreground = foreground,
-                        muted = muted,
-                        playing = selectedTrack?.let {
-                            it.uri == item.uri && it.playlistName == item.playlistName
-                        } == true,
-                        onClick = { onPlay(item, entries) }
+                        onClick = { onPlay(item, selectedEntries) }
                     )
                 }
             }
