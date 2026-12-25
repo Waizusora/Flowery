@@ -1,6 +1,7 @@
 package com.waizusora.flowery
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -97,6 +98,9 @@ internal fun FoldersDestination(
             }
     }
     var selectedPlaylistSource by remember(virtualCueFolder) { mutableStateOf<String?>(null) }
+    BackHandler(enabled = virtualCueFolder && selectedPlaylistSource != null) {
+        selectedPlaylistSource = null
+    }
 
     if (selectedFolder == null && !virtualCueFolder) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
