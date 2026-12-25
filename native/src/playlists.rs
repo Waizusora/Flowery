@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
