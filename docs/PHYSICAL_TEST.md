@@ -218,7 +218,20 @@ Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, an
 - ASS sidecar parsing and display: PASS
 - SSA sidecar parsing and display: PASS
 
-ASS and SSA results were confirmed by the tester from the uploaded Flowery diagnostics log. This confirms that the files were discovered and parsed into lyric lines; it is not a claim that every ASS/SSA feature or styling directive is rendered.
+These results confirm discovery and parsing into lyric lines. They do not claim that every ASS/SSA feature or styling directive is rendered.
+
+### Synchronized lyrics
+
+LRC parsing and timed-line handling are covered by parser fixtures and playback
+synchronization regression tests. The physical test procedure covers track
+changes, seeking, pause/resume, and active-line updates. The current physical
+record does not establish a separately measured synchronization error bound.
+
+### Plain lyrics
+
+Plain-text lyric parsing and display are covered by parser and UI tests. The
+physical procedure checks loading, scrolling, and track changes. No timing
+accuracy claim applies to untimed lyrics.
 
 
 ## USB Direct validation matrix (2026-12-14 – 2026-12-18)
@@ -241,8 +254,8 @@ The following feature checks were exercised on two physical DACs. Results apply 
 | Adaptive conversion | Conversion when the source exceeds DAC capability | Partial (format conversion paths observed; rate conversion rarely required at a 192 kHz ceiling) | PASS (96 / 192 kHz sources resampled to 48 kHz; not bit-perfect) |
 | Playback controls | Continuous play, pause/resume, seek, same-rate and cross-rate track changes | PASS | PASS (covered by UAC1 playback validation and prior navigation records) |
 | USB hardware volume | Feature Unit volume from the in-app slider (`SET_CUR` verified) | PASS (`unit=7`, writable channels 1–2) | PASS (`unit=2`, writable channels 1–2) |
-| DSD modes | DSD Auto / Native / DoP | D1–D3 PASS. After the 88.2 preference fix, UAC2 DSD→PCM selects 88.2 kHz; UAC1 selects 44.1 kHz. Native DSD remains profile-gated | DSD→PCM PASS at 44.1 kHz |
-| 7 | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
+| DSD modes | DSD Auto / Native / DoP | PASS for tested DSD-to-PCM fallback and limited Auto DoP observation. Native DSD remains profile-gated | DSD→PCM PASS at 44.1 kHz |
+| USB recovery | Unplug / replug recovery and output-route transition | PASS (session closed cleanly; replug re-probed and restarted) | PASS for route transition policy |
 | AAudio regression | Android-managed output path, independent of USB | PASS (2026-12-15) | PASS (same host path) |
 
 ### USB hardware volume validation
@@ -315,6 +328,15 @@ DSD64 → 88.2 kHz signed PCM 24-bit) without selecting a USB Native or DoP
 transport. Android `MediaMetadataRetriever` may still fail on pure DSD
 containers for side metadata; that is recorded as a metadata limitation, not an
 AAudio transport failure.
+
+### AAudio speaker output
+
+The built-in speaker uses the Android-managed AAudio route. Physical playback,
+pause/resume, ReplayGain, gapless playback, and track changes were reported as
+PASS. The separate AAudio regression capture confirmed the negotiated backend
+and reported zero callback underruns and zero XRuns during the tested runs.
+This is functional playback evidence, not analog loopback or sample-perfect
+continuity measurement.
 
 ### Limits
 
@@ -644,8 +666,7 @@ descriptor-backed PCM Type I DSD/16 carrier tuple, and startup revalidates the
 connected VID/PID and descriptor snapshot before clock negotiation and transfer.
 This is implementation evidence, not physical qualification. A later D2
 physical test recorded an Auto-selected DoP carrier on the JA11 with locked
-feedback and zero transfer errors (see `PHYSICAL_TEST.md`, DSD-to-PCM validation
-D2–D3). That run used the legacy **Allow DoP in Auto** setting, which has since
+feedback and zero transfer errors (see `PHYSICAL_TEST.md`, USB DSD-to-PCM validation). That run used the legacy **Allow DoP in Auto** setting, which has since
 been removed. The current Auto policy attempts descriptor-validated DoP after
 Native DSD capability detection fails for DSD64/128. The prior evidence does not
 include the raw 352.8 kHz Clock Source GET_RANGE response or enough source-rate
@@ -673,7 +694,7 @@ physical validation of the revised selection policy.
 1. Connect the DAC and grant USB permission.
 2. Clear Logcat:
    ```sh
-   adb Logcat -c
+   adb logcat -c
    ```
 3. Open Flowery's USB Direct device information and capture the raw USB
    descriptor snapshot and device identity (VID/PID, interface and alternate
@@ -709,7 +730,7 @@ recoverably, the current fallback retries through PCM rather than re-running
 DoP selection. The 2026-12-15 DSD128 fallback capture reports the PCM path and contains no
 DoP pipeline event, so that capture remains a PCM result only. A later limited
 Auto DoP functional PASS on JA11 is recorded separately in
-`PHYSICAL_TEST.md`; it does not retroactively change the earlier log.
+`PHYSICAL_TEST.md`; it does not retroactively change the earlier test record.
 
 1. Confirm that the DSD128 source metadata reports the intended DSD rate and
    channel count.
@@ -801,8 +822,7 @@ playing through `USB_DSD_PCM_PIPELINE` is a PCM fallback result.
 
 ##### 44.1 kHz preferred path
 
-The 2026-12-16 physical capture
-establishes a UAC1 DSD128-to-PCM 24-bit / 44,100 Hz PASS for VID:PID
+The 2026-12-16 physical capture establishes a UAC1 DSD128-to-PCM 24-bit / 44,100 Hz PASS for VID:PID
 `0x001F:0x0B23`. The descriptor snapshot offers both 44,100 and 48,000 Hz,
 so the planner correctly prefers 44,100 Hz. The capture reached natural EOF
 with verified UAC1 SET_CUR/GET_CUR and zero transfer, packet, padding, or
@@ -972,7 +992,7 @@ telemetry-clean, listening-confirmed, or instrumentally measured.
 - Existing parsers continue to support LRC, plain text, SRT, WebVTT, ASS/SSA,
   TTML, and SAMI/SMI.
 
-###### MP-4 and MP-5 SQLite lyric index
+###### SQLite lyric index
 
 - Embedded tag lyrics are read through a dedicated Lofty/JNI path during a
   library scan; album-art payloads are not decoded as part of lyric indexing.
@@ -1020,7 +1040,7 @@ provider transitions.
 
 ---
 
-## Mp4 Mp5 Sqlite Lyrics Index
+## SQLite Lyrics Index
 
 ##### SQLite lyrics index validation
 
@@ -1072,7 +1092,7 @@ preserves lyric rows; a scan explicitly replaces indexed lyric sources.
 - Removing a track cascades its lyric records.
 - Native catalog tests cover LRC precedence and fallback to a supported
   subtitle sidecar.
-- Playback reads indexed lyrics first, then retains the MP-3 live-read fallback.
+- Playback reads indexed lyrics first, then retains the live-read fallback.
 
 ###### Physical-device checks
 
@@ -2018,28 +2038,28 @@ Run from a host with Android Platform Tools installed and the test device author
 ```bash
 mkdir -p flowery-capture
 adb devices -l
-adb shell getprop ro.product.manufacturer > flowery-capture/capture
-adb shell getprop ro.product.model > flowery-capture/capture
-adb shell getprop ro.build.fingerprint > flowery-capture/capture
-adb shell getprop ro.build.version.release > flowery-capture/capture
-adb shell getprop ro.build.version.sdk > flowery-capture/capture
-adb shell dumpsys package com.waizusora.flowery > flowery-capture/capture
+adb shell getprop ro.product.manufacturer > flowery-capture/device-manufacturer
+adb shell getprop ro.product.model > flowery-capture/device-model
+adb shell getprop ro.build.fingerprint > flowery-capture/build-fingerprint
+adb shell getprop ro.build.version.release > flowery-capture/android-release
+adb shell getprop ro.build.version.sdk > flowery-capture/android-api
+adb shell dumpsys package com.waizusora.flowery > flowery-capture/package-info
 adb logcat -c
 # Reproduce exactly one test case now, through natural EOF where applicable.
-adb logcat -d -v threadtime > flowery-capture/capture
-adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > flowery-capture/capture
-adb shell dumpsys audio > flowery-capture/capture
-adb shell dumpsys media_session > flowery-capture/capture
-adb shell dumpsys activity services com.waizusora.flowery > flowery-capture/capture
-adb shell dumpsys power > flowery-capture/capture
+adb logcat -d -v threadtime > flowery-capture/logcat-full
+adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > flowery-capture/flowery-audio-logcat
+adb shell dumpsys audio > flowery-capture/audio-state
+adb shell dumpsys media_session > flowery-capture/media-session
+adb shell dumpsys activity services com.waizusora.flowery > flowery-capture/flowery-service
+adb shell dumpsys power > flowery-capture/power-state
 # Best effort: some Android USB descriptor dump implementations throw exceptions.
-adb shell dumpsys usb > flowery-capture/capture 2>&1 || true
+adb shell dumpsys usb > flowery-capture/usb-state 2>&1 || true
 ```
 
 For a live capture during a long playback run, use a host terminal and stop it only after the track reaches natural EOF:
 
 ```bash
-adb logcat -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > capture
+adb logcat -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > flowery-capture/live-playback
 ```
 
 Capture one file per scenario where possible: speaker, wired headset/AUX, AAudio output, lyrics load/seek/track change, USB Direct UAC1, USB Direct UAC2, USB volume, DAC unplug/replug, and DSD-to-PCM/DoP/Native mode. Record the source file and codec, requested and actual output tuple, route/backend, DAC VID:PID and descriptor snapshot, Android build, app version, start/end state, and whether playback reached natural EOF. Preserve raw logs; do not trim away startup, clock negotiation, feedback acquisition, transfer summaries, stream end, or teardown records.
