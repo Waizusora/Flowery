@@ -15,7 +15,7 @@ Accepted project pre-release forms are `-alpha.1` through `-alpha.9`, `-beta.1` 
 
 ## Android versionCode
 
-Android `versionCode` is derived from the version. MAJOR is limited to 0–21; MINOR and PATCH are limited to 0–999. Each patch reserves 100 ordered slots: alpha, beta, rc, then stable. The build fails if the resulting value exceeds Android's positive 32-bit limit. The initial `0.1.0` value is not a published release, so changing its generated versionCode does not replace an existing public installation.
+Android `versionCode` is derived from the version. MAJOR is limited to 0–20; MINOR and PATCH are limited to 0–999. Each patch reserves 100 ordered slots: alpha, beta, rc, then stable. The build fails if the resulting value exceeds Android's positive 32-bit limit. The initial `0.1.0` value is not a published release, so changing its generated versionCode does not replace an existing public installation.
 
 ## Manual version selection
 

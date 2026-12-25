@@ -19,7 +19,7 @@ val versionMinor = appVersionMatch.groupValues[2].toLong()
 val versionPatch = appVersionMatch.groupValues[3].toLong()
 val preReleaseStage = appVersionMatch.groupValues[4]
 val preReleaseNumber = appVersionMatch.groupValues[5].toLongOrNull() ?: 0L
-require(versionMajor <= 21 && versionMinor <= 999 && versionPatch <= 999) {
+require(versionMajor <= 20 && versionMinor <= 999 && versionPatch <= 999) {
     "APP_VERSION exceeds Flowery's supported Android versionCode range"
 }
 val versionCodeBase = versionMajor * 100_000_000L + versionMinor * 100_000L + versionPatch * 100L

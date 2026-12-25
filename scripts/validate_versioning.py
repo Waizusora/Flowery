@@ -33,7 +33,7 @@ def main():
 
     major, minor, patch = (int(match.group(i)) for i in (1, 2, 3))
     stage, sequence = match.group(4), match.group(5)
-    if major > 21 or minor > 999 or patch > 999:
+    if major > 20 or minor > 999 or patch > 999:
         fail("version components exceed the documented Android versionCode range.")
     core = major * 100_000_000 + minor * 100_000 + patch * 100
     version_code = core + ({"alpha": 0, "beta": 10, "rc": 20}[stage] + int(sequence) if stage else 99)
