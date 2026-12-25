@@ -915,7 +915,7 @@ These tests do not replace Stage 5B physical validation.
 ###### Scope
 
 This procedure validates the runtime same-signature AAudio output handoff described in
-[gapless playback implementation contract](ARCHITECTURE.md#gapless-playback--implementation-contract). It does not qualify USB Direct
+[gapless playback implementation contract](ARCHITECTURE.md#gapless-playback). It does not qualify USB Direct
 for gapless playback: USB Direct retains its independent per-track libusb session.
 
 A tester-reported listening PASS is useful functional evidence, but it is not
