@@ -104,3 +104,14 @@ Component files contain the component/version/purpose and upstream copyright att
 | Inter | [license-inter.txt](app/src/main/assets/licenses/license-inter.txt) |
 
 The Source link for libusb opens the upstream [libusb v1.0.30 release](https://github.com/libusb/libusb/releases/tag/v1.0.30).
+
+
+## Shared complete license texts
+
+| SPDX identifier | Full license text |
+| --- | --- |
+| MPL-2.0 | [license-MPL-2.0.txt](app/src/main/assets/licenses/license-MPL-2.0.txt) |
+| MIT | [license-MIT.txt](app/src/main/assets/licenses/license-MIT.txt) |
+| Apache-2.0 | [license-Apache-2.0.txt](app/src/main/assets/licenses/license-Apache-2.0.txt) |
+| LGPL-2.1-or-later | [license-LGPL-2.1.txt](app/src/main/assets/licenses/license-LGPL-2.1.txt) |
+| OFL-1.1 | [license-OFL-1.1.txt](app/src/main/assets/licenses/license-OFL-1.1.txt) |

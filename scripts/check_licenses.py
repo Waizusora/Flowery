@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "app/src/main/java/com/waizusora/flowery/SettingsContent.kt").read_text(encoding="utf-8")
 notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-refs = sorted(set(re.findall(r'"licenses/(license-[a-z0-9-]+\\.txt)"', source)))
+refs = sorted(set(re.findall(r'"licenses/(license-[a-zA-Z0-9.-]+\\.txt)"', source)))
 if not refs:
     raise SystemExit("No license assets referenced by SettingsContent.kt")
 errors = []
@@ -21,14 +21,18 @@ for filename in refs:
         errors.append(f"Missing attribution/SPDX header: {filename}")
     if f"app/src/main/assets/licenses/{filename}" not in notices:
         errors.append(f"Not documented in THIRD_PARTY_NOTICES.md: {filename}")
-for license_file, marker in (("license-MIT.txt", "MIT License"), ("license-Apache-2.0.txt", "Apache License"),
-                             ("license-symphonia.txt", "Mozilla Public License Version 2.0"),
-                             ("license-libusb.txt", "GNU LESSER GENERAL PUBLIC LICENSE"),
-                             ("license-inter.txt", "SIL OPEN FONT LICENSE")):
-    path = ROOT / "app/src/main/assets/licenses" / license_file
+shared = {
+    "license-MIT.txt": "MIT License",
+    "license-Apache-2.0.txt": "Apache License",
+    "license-MPL-2.0.txt": "Mozilla Public License Version 2.0",
+    "license-LGPL-2.1.txt": "GNU LESSER GENERAL PUBLIC LICENSE",
+    "license-OFL-1.1.txt": "SIL OPEN FONT LICENSE",
+}
+for filename, marker in shared.items():
+    path = ROOT / "app/src/main/assets/licenses" / filename
     if not path.is_file() or marker not in path.read_text(encoding="utf-8"):
-        errors.append(f"Missing or incomplete common license text: {license_file}")
+        errors.append(f"Missing or incomplete common license text: {filename}")
 if errors:
-    print("\\n".join(errors), file=sys.stderr)
+    print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
-print(f"Validated {len(refs)} component attribution files and common license texts.")
+print(f"Validated {len(refs)} component attribution files and {len(shared)} complete license texts.")

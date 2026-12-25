@@ -800,8 +800,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
         SettingsPage.OPEN_SOURCE -> {
             Text("Direct production dependencies and bundled runtime assets used by Flowery. Select License to read the complete applicable license text. Dual-licensed components include both license texts.", color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt"), null, color, muted)
-            OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt"), null, color, muted)
+            OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
+            OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
             OpenSourceEntry("dsd-pcm", "=0.1.0", "DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-pcm.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
             OpenSourceEntry("dsd-file", "=0.1.0", "Streaming DSF and DSDIFF reader", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-file.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
             OpenSourceEntry("dsd-dst", "=0.1.0", "Lossless DST frame decoding", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-dst.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
@@ -816,7 +816,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             OpenSourceEntry("libusb1-sys", "0.7.x", "Rust bindings for USB host transport", "Copyright (c) 2015 David Cuddeback; 2019 Ilya Averyanov", "MIT", listOf("licenses/license-libusb1-sys.txt", "licenses/license-MIT.txt"), null, color, muted)
             OpenSourceEntry("ureq", "3.6.0", "HTTPS client for lyrics lookup", "Sean McArthur and ureq contributors", "MIT OR Apache-2.0", listOf("licenses/license-ureq.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
             OpenSourceEntry("url", "2.x", "URL parsing and form encoding", "Servo Project Developers and contributors", "MIT OR Apache-2.0", listOf("licenses/license-url.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
-            OpenSourceEntry("libusb", "1.0.30", "Shared native USB host library", "libusb project contributors", "LGPL-2.1-or-later", listOf("licenses/license-libusb.txt"), "https://github.com/libusb/libusb/releases/tag/v1.0.30", color, muted)
+            OpenSourceEntry("libusb", "1.0.30", "Shared native USB host library", "libusb project contributors", "LGPL-2.1-or-later", listOf("licenses/license-libusb.txt", "licenses/license-LGPL-2.1.txt"), "https://github.com/libusb/libusb/releases/tag/v1.0.30", color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text("ANDROID APPLICATION RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
             OpenSourceEntry("Jetpack Compose", "BOM 2026.12.00", "Compose UI, Material 3 and extended icons", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-jetpack-compose.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
@@ -827,7 +827,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             OpenSourceEntry("DocumentFile", "1.1.0", "Document provider access", "Android Open Source Project contributors", "Apache-2.0", listOf("licenses/license-documentfile.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text("BUNDLED FONT / PLATFORM API", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            OpenSourceEntry("Inter", "Bundled variable font", "Application typography", "2020 The Inter Project Authors", "OFL-1.1", listOf("licenses/license-inter.txt"), null, color, muted)
+            OpenSourceEntry("Inter", "Bundled variable font", "Application typography", "2020 The Inter Project Authors", "OFL-1.1", listOf("licenses/license-inter.txt", "licenses/license-OFL-1.1.txt"), null, color, muted)
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
             Text("Copyright attributions identify upstream projects and notices; they do not imply sole ownership. Transitive dependencies retain their own upstream notices.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
