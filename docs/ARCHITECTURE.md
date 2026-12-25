@@ -1,4 +1,6 @@
-# Architecture Reference
+# Flowery Architecture
+
+This document describes the current application structure, runtime data flow, and implementation contracts. Start with Components and Data flow for an overview; use the feature references below when changing a specific subsystem. Physical test outcomes and their limits are recorded in [PHYSICAL_TEST.md](PHYSICAL_TEST.md), while automated checks are described in [VALIDATION.md](VALIDATION.md).
 
 ## Components
 
@@ -98,11 +100,11 @@ The following sections preserve the implementation contracts and historical engi
 
 ---
 
-## Consolidated reference: ADAPTIVE_DAC_COMPATIBILITY
+## Adaptive Dac Compatibility
 
 ##### Adaptive DAC Compatibility
 
-###### Scope of the first implementation stage
+###### Scope of the initial implementation
 
 The native output compatibility planner is descriptor-driven and read-only. It
 selects a USB Audio Class playback alternate and output PCM tuple from the
@@ -368,7 +370,7 @@ association rather than being accepted as feedback.
 
 ---
 
-## Consolidated reference: ANDROID_PCM_OUTPUT_CONTRACT
+## Android Pcm Output Contract
 
 ##### Android-managed PCM output contract
 
@@ -425,7 +427,7 @@ and must not be confused with integer PCM preservation.
 
 ---
 
-## Consolidated reference: DSD_AUDIO_PIPELINE
+## Dsd Audio Pipeline
 
 ##### Flowery DSD Audio Pipeline
 
@@ -763,7 +765,7 @@ decimator path. DSD256 and other unsupported rates are not sent to the DoP
 planner. Manual Native and DoP modes remain fail-closed and never silently
 change transport. Unit tests cover source-rate eligibility and the
 Native/DoP/PCM priority matrix. A limited physical Auto DoP functional PASS is
-recorded for the JA11 in `PHYSICAL_DEVICE_TESTING.md` (DSD phase D2–D3);
+recorded for the JA11 in `PHYSICAL_TEST.md` (USB DSD-to-PCM validation);
 explicit/manual DoP128 and other DAC/rate combinations remain separate
 hardware qualification.
 
@@ -811,12 +813,12 @@ These audit records are emitted only by the active PCM volume-control path;
 they do not enable or introduce volume requests during DoP/Native DSD.
 Physical validation should confirm PCM -> DoP -> PCM transitions on a real DAC,
 inspect the absence of volume transfers during DSD, and verify a real PCM
-SET_CUR/readback sequence in the log.
+SET_CUR/readback sequence.
 
 
 ###### Physical DSD-to-PCM fallback — 2026-12-16
 
-A new UAC1 physical capture in [flowery.log](https://github.com/Waizusora/log/blob/main/flowery.log)
+A UAC1 physical capture
 covers a stereo DSD128 source at 5,644,800 Hz. The descriptor snapshot identifies
 VID:PID `0x001F:0x0B23` and exposes a 24-bit PCM alternate with discrete
 44,100 Hz and 48,000 Hz rates.
@@ -852,7 +854,7 @@ DSD-to-PCM USB rate selection prefers 88.2 kHz when the DAC advertises it, then 
 
 ---
 
-## Consolidated reference: GAPLESS_PLAYBACK
+## Gapless Playback
 
 ##### Gapless Playback — implementation contract
 
@@ -879,7 +881,7 @@ The native transition planner classifies two adjacent track formats:
 - **Reopen route**: the output route itself changes and the route owner must
   release/reopen the output session.
 
-###### Pipeline requirements for the next implementation phase
+###### Pipeline requirements for the next implementation increment
 
 1. Keep one output session alive across adjacent tracks with identical PCM
    signatures; swap decoder/producer ownership at the queue boundary.
@@ -1159,7 +1161,7 @@ When reviewing a device log:
 
 ---
 
-## Consolidated reference: LIBRARY_AND_METADATA
+## Library And Metadata
 
 ##### Library, Metadata, and Lyrics
 
@@ -1321,7 +1323,7 @@ publishing a successful benchmark with no measurements.
 
 ##### Lyric-format golden fixtures and CI validation
 
-The enhanced LRC at `app/src/test/resources/lyrics/Idol.lrc` is copied from [Waizusora/log](https://github.com/Waizusora/log/blob/main/Idol.lrc) and is the authoritative golden source. It contains 87 timestamped lines and 597 word markers. Generated sidecars cover every supported sidecar extension: SRT, WebVTT, ASS, SSA, TTML, SAMI (`.sami` and its `.smi` alias), and plain text. Synchronized formats are checked against the LRC line timestamps and visible line text; plain text is checked for exact line content and intentionally has no timing. Enhanced per-word timestamps remain exclusive to LRC because the current normalized parsers for other sidecar formats expose line-level timing only.
+The enhanced LRC at `app/src/test/resources/lyrics/Idol.lrc` is the authoritative golden source. It contains 87 timestamped lines and 597 word markers. Generated sidecars cover every supported sidecar extension: SRT, WebVTT, ASS, SSA, TTML, SAMI (`.sami` and its `.smi` alias), and plain text. Synchronized formats are checked against the LRC line timestamps and visible line text; plain text is checked for exact line content and intentionally has no timing. Enhanced per-word timestamps remain exclusive to LRC because the current normalized parsers for other sidecar formats expose line-level timing only.
 
 Run `python3 scripts/generate_lyrics_fixtures.py --check` to verify that generated fixtures have not drifted from the golden LRC. Android JVM tests parse every synchronized exported format and compare all lines against the expected LRC timeline. A Rust native unit test checks the source LRC itself, including all 597 word markers. Both checks run in the normal CI build.
 
@@ -1385,76 +1387,12 @@ counters include the instrumentation process and should be compared only under
 equivalent conditions. The first short-file run also includes runtime warm-up,
 so medians are more representative than that cold sample.
 
-The historical MP-7 benchmark run used the earlier `flowery-mp7-audio-benchmark` artifact name. The current workflow publishes the audio CSV as `flowery-audio-benchmark` and the catalog CSV as `flowery-sqlite-benchmark`. The measurements above are emulator diagnostics,
+The earlier benchmark run used the earlier `flowery-mp7-audio-benchmark` artifact name. The current workflow publishes the audio CSV as `flowery-audio-benchmark` and the catalog CSV as `flowery-sqlite-benchmark`. The measurements above are emulator diagnostics,
 not physical-device performance claims. They do not measure USB transport
 throughput, DAC behavior, AAudio callback deadline/jitter, or sustained
-hardware playback. Those remain part of MP-9 physical validation.
+hardware playback. Those remain part of physical-device validation.
 
-###### MP-8 regression and benchmark validation
-
-MP-8 validates the completed MP-7 changes against the branch CI pipeline. The
-successful CI run on 2026-12-18 (workflow run 50331794545, commit
-3172e1ee033327d6698ffec5dfa4c2f2c165c7f7) completed all build jobs:
-
-- 501 Rust unit tests passed; 0 failed.
-- Android JVM unit tests, Kotlin/JNI declaration checks, native Android target
-  compilation, Android ABI/libusb checks, Rust Clippy, APK builds, and Android
-  lint completed successfully.
-- Android emulator instrumentation completed 24 tests; 0 skipped and 0 failed.
-- The benchmark-report collection verified 9 audio-decode rows (three
-  durations multiplied by three repetitions) and 3 SQLite catalog rows.
-- Debug and release APK assembly completed successfully.
-
-This is a regression/CI result for the tested commit, not a guarantee of
-physical USB compatibility. Emulator tests do not validate a real USB host
-controller, USB DAC firmware, isochronous transport timing, or analog output.
-Compiler warnings remain non-fatal and should be reviewed separately from
-test failures.
-
-###### MP-9 physical Android and USB DAC validation
-
-MP-9 must be performed on physical Android hardware with the target USB DAC.
-Record the Android device/model, Android version/build, DAC manufacturer/model,
-USB bus speed, firmware (if available), cable/adapter, power arrangement, and
-the exact Flowery commit/APK under test. Preserve logs and descriptor snapshots
-for every failure.
-
-Run the following checks in order:
-
-1. Connect and disconnect the DAC repeatedly. Verify USB permission prompts,
-   interface discovery, clean session teardown, and recovery after reconnect.
-2. Capture the raw configuration descriptors. Verify the selected AudioControl
-   and AudioStreaming interfaces, alternate settings, endpoint addresses,
-   endpoint attributes/lengths, and feedback endpoint association.
-3. Exercise UAC1 and UAC2 devices separately where available. Verify clock
-   source/selector/multiplier topology and that unsupported or malformed
-   descriptor graphs are rejected without starting playback.
-4. Test each DAC-advertised PCM format, valid bit depth, channel count, and
-   sample rate. Confirm that the selected alternate setting and packet sizing
-   match the negotiated stream configuration.
-5. Test asynchronous feedback operation where the DAC advertises it. Record
-   feedback values, underruns/overruns, playback status, and any USB transfer
-   errors; verify stable long-duration playback.
-6. Exercise start, pause, resume, seek, stop, track change, app backgrounding,
-   screen lock/unlock, route changes, unplug during playback, and reconnect.
-   Verify that resources are released and playback state remains coherent.
-7. Run sustained playback for at least 60 minutes for each representative
-   device/format combination. Record dropouts, audible glitches, disconnects,
-   CPU/memory observations, and device temperature if available.
-8. Repeat after a cold app launch and after Android process recreation. Confirm
-   that no stale USB session or descriptor state is reused.
-
-A physical test record is complete only when the device/DAC details, selected
-UAC version, descriptors, format/rate/channel matrix, test duration, observed
-errors, and pass/fail outcome are attached. Do not mark MP-9 passed based on an
-emulator run or a successful build alone. The physical validation remains
-pending until these records are collected and reviewed.
-
-
-
----
-
-## Consolidated reference: REPLAYGAIN
+## Replaygain
 
 ##### ReplayGain processing contract
 
@@ -1484,7 +1422,7 @@ CI tests validate configuration and deterministic processing. They do not replac
 
 ---
 
-## Consolidated reference: UAC1_AB13X_CLOCK_CONTROL_AUDIT
+## Uac1 Ab13x Clock Control Audit
 
 ##### UAC1 AB13X endpoint clock-control audit
 
@@ -1532,15 +1470,15 @@ Added `rejectsAb13x44100SetCurWhenGetCurRemainsAt48000` to `UsbLibusbSessionTest
 - negotiation must fail with an explicit clock-mismatch diagnostic;
 - the clock snapshot must remain `unconfirmed`, with requested 44,100 Hz and active 48,000 Hz.
 
-The regression also asserts the complete raw control request fields, including `wIndex=0x0003` and `wLength=3`. Existing tests continue to cover successful 48 kHz negotiation, other mismatched readback, unavailable GET_CUR, and out-of-range requests. The descriptor regression fix and full CI passed on branch `try` at commit `4d73c76032a433918880167368647fe0ae7b6bb0` (CI run #4032).
+The regression also asserts the complete raw control request fields, including `wIndex=0x0003` and `wLength=3`. Existing tests continue to cover successful 48 kHz negotiation, other mismatched readback, unavailable GET_CUR, and out-of-range requests.
 
 ###### Physical evidence and interpretation
 
-The additional physical log `ab13x-mp9d.log` was captured on 2026-12-22. It records four 44,100 Hz attempts on playback endpoint `0x03`. Every SET_CUR transferred all three bytes, but every GET_CUR returned 48,000 Hz, followed by `PLAYBACK_START_FAILED` and the explicit endpoint clock-mismatch exception. No 44.1 kHz stream was started.
+A physical UAC1 capture on 2026-12-22 recorded four attempts to negotiate 44,100 Hz on playback endpoint `0x03`. It records four 44,100 Hz attempts on playback endpoint `0x03`. Every SET_CUR transferred all three bytes, but every GET_CUR returned 48,000 Hz, followed by `PLAYBACK_START_FAILED` and the explicit endpoint clock-mismatch exception. No 44.1 kHz stream was started.
 
-The same log records two successful 48,000 Hz negotiations where SET_CUR and GET_CUR both reported 48,000 Hz. Both playback sessions reached natural EOF. Transfer summaries show matching expected and actual byte counts, zero transfer errors, zero packet errors, zero zero-padded frames, and zero ring-dry events.
+The same capture records two successful 48,000 Hz negotiations where SET_CUR and GET_CUR both reported 48,000 Hz. Both playback sessions reached natural EOF. Transfer summaries show matching expected and actual byte counts, zero transfer errors, zero packet errors, zero zero-padded frames, and zero ring-dry events.
 
-The device path changed from `/dev/bus/usb/001/005` to `/dev/bus/usb/001/006`; Flowery re-probed the 239-byte descriptor set after the change and again selected interface 1 / alternate 1 / endpoint `0x03`. The subsequent 44,100 Hz attempt still read back 48,000 Hz, and a following 48,000 Hz attempt succeeded. All seven native sessions recorded in this log reached the native-drained close path. The log does not contain a kernel-level physical detach event, so the path change supports re-enumeration but does not independently prove the exact unplug timing.
+The device path changed from `/dev/bus/usb/001/005` to `/dev/bus/usb/001/006`; Flowery re-probed the 239-byte descriptor set after the change and again selected interface 1 / alternate 1 / endpoint `0x03`. The subsequent 44,100 Hz attempt still read back 48,000 Hz, and a following 48,000 Hz attempt succeeded. All seven native sessions in this capture reached the native-drained close path. The capture does not contain a kernel-level physical detach event, so the path change supports re-enumeration but does not independently prove the exact unplug timing.
 
 These results establish that 44.1 kHz is not currently usable on this AB13X unit through the tested Flowery path, including after re-enumeration. They do not by themselves distinguish a DAC firmware limitation from a device-specific control implementation quirk. The inspected Flowery request fields match the UAC1 endpoint-control layout, so there is no evidence at present to justify changing the request constants or bypassing readback verification.
 
@@ -1554,7 +1492,7 @@ These results establish that 44.1 kHz is not currently usable on this AB13X unit
 
 ---
 
-## Consolidated reference: UAC2_NATIVE_DSD_INTEGRATION
+## Uac2 Native Dsd Integration
 
 ##### UAC2 Native DSD Android Integration
 
@@ -1686,10 +1624,7 @@ empty. No device is enabled merely by supplying a manifest.
 
 Regression tests cover successful matching resolution, bench-only and missing
 evidence rejection, invalid schema/digest/packing and unknown-field rejection,
-descriptor and live-clock mismatch, and the 16 KiB input bound. CI run
-[#49096820739](https://github.com/Waizusora/Flowery/actions/runs/49096820739)
-passed on branch `try` at commit
-`7d88aafed4c39722c553c52f800c8094eafe649d`.
+descriptor and live-clock mismatch, and the 16 KiB input bound.
 
 ###### Regression coverage
 
@@ -1708,10 +1643,7 @@ Synthetic tests cover:
 - recoverable PCM fallback versus fatal rollback behavior;
 - worker startup/transfer-drain handling and existing USB producer regressions.
 
-CI run [#49085199058](https://github.com/Waizusora/Flowery/actions/runs/49085199058)
-passed on branch `try`: native Rust unit tests, Android-target Clippy,
-Android native compilation, JNI declaration checks, Kotlin/JVM unit tests,
-debug/release APK builds, Android lint, and emulator instrumentation tests.
+These regression cases are included in the automated native, Android-target, Kotlin/JVM, lint, and emulator validation suite.
 
 ###### Remaining validation
 
@@ -1730,7 +1662,7 @@ Host CI and Android emulator tests do not replace these physical USB DAC tests.
 
 ---
 
-## Consolidated reference: USB_BIT_PERFECT_PATH_AUDIT
+## Usb Bit Perfect Path Audit
 
 ##### USB DAC bit-perfect path audit
 
@@ -2107,7 +2039,7 @@ and host-controller stress testing remain separate validation items. See
 `native/tests/fixtures/uac1_dac_001f_0b23.hex`.
 
 
-###### Stage 36 descriptor parser hardening
+###### Descriptor parser hardening regression
 
 The descriptor parser is covered by prefix-truncation checks for UAC1 and UAC2
 fixtures, malformed descriptor-length mutations, and deterministic malformed
@@ -2148,7 +2080,7 @@ been independently validated. See
 
 ---
 
-## Consolidated reference: USB_LIBUSB_LIFECYCLE_VALIDATION
+## Usb Libusb Lifecycle Validation
 
 ##### USB libusb transfer lifecycle validation
 
@@ -2194,7 +2126,7 @@ The `native/src/usb_isochronous.rs` tests cover:
 ###### Not yet established
 
 - Host tests do not execute Android-gated libusb event handling or callback scheduling.
-- The MP-9C physical capture in `PHYSICAL_DEVICE_TESTING.md` records eight USB Direct playback starts (four AB17X UAC1 and four JA11 UAC2, PCM24/48 kHz). All eight sessions reached `SESSION_CLOSE_NATIVE_DRAINED` after active disconnect or route-transition stop; no `SESSION_CLOSE_UNSAFE` or fatal teardown event was logged. Reconnects were followed by successful device re-enumeration and playback starts. This is physical evidence for the exercised close/drain path on these two DACs.
+- The physical validation physical capture in `PHYSICAL_DEVICE_TESTING.md` records eight USB Direct playback starts (four AB17X UAC1 and four JA11 UAC2, PCM24/48 kHz). All eight sessions reached `SESSION_CLOSE_NATIVE_DRAINED` after active disconnect or route-transition stop; no `SESSION_CLOSE_UNSAFE` or fatal teardown event was logged. Reconnects were followed by successful device re-enumeration and playback starts. This is physical evidence for the exercised close/drain path on these two DACs.
 - The capture does not expose per-transfer callback counts or timing, and no USB bus analyzer was used. Measured pause latency and explicit physical Pause/Resume cycle traces remain unverified.
 - The 750 ms pause timeout returns an error rather than claiming that pause completed while audio packets remain queued.
 - The unsafe-teardown state is terminal for that session; a new stream cannot be started on a context with outstanding callbacks.
@@ -2220,7 +2152,7 @@ Host unit tests and Android emulator tests cannot establish physical USB host-co
 
 ---
 
-## Consolidated reference: UI_THEME
+## Ui Theme
 
 ##### UI Theme
 
