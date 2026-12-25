@@ -1,8 +1,9 @@
 //! DSD transport capability checks and wire serializers for USB Audio.
 //!
 //! DoP is carried inside a PCM alternate and is not advertised as a distinct
-//! USB Audio descriptor format. The caller must therefore supply an explicit
-//! user opt-in or a positively identified device quirk before selecting it.
+//! USB Audio descriptor format. The caller supplies authorization only after
+//! the user selects DoP explicitly or Auto reaches its validated DoP fallback
+//! stage; the descriptor and clock tuple must still pass strict validation.
 //! UAC2 RAW_DATA alone is only a candidate marker; legacy packing remains
 //! device-specific. UAC3 RAW_DATA with 8-byte/64-bit subslots is the standard
 //! Native DSD transport tuple.
@@ -84,8 +85,8 @@ pub(super) fn resolve_uac3_native_dsd(
     })
 }
 
-/// Resolve DoP only when the caller has explicit authorization (user opt-in or
-/// a device quirk) and the PCM alternate has the exact negotiated carrier tuple.
+/// Resolve DoP only after the caller's transport policy selects it and the
+/// PCM alternate has the exact descriptor-backed negotiated carrier tuple.
 pub(super) fn resolve_dop_usb(
     format: &UsbAudioFormat,
     dsd_rate: u32,
@@ -93,7 +94,7 @@ pub(super) fn resolve_dop_usb(
     dop_authorized: bool,
 ) -> Result<DopUsbPlan, String> {
     if !dop_authorized {
-        return Err("DoP is not descriptor-advertised; explicit device authorization is required".into());
+        return Err("DoP was not selected by the caller transport policy".into());
     }
     if format.synchronization_type == Some(1) && format.feedback_endpoint_address.is_none() {
         return Err("DoP alternate requires unsupported implicit feedback".into());
@@ -432,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn requires_explicit_dop_authorization_and_exact_pcm_carrier() {
+    fn requires_selected_dop_policy_and_exact_pcm_carrier() {
         let descriptor = format(0x20, 2, 3, 24, false);
         assert!(resolve_dop_usb(&descriptor, 2_822_400, 176_400, false).is_err());
         let plan = resolve_dop_usb(&descriptor, 2_822_400, 176_400, true).unwrap();
