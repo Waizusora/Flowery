@@ -382,10 +382,14 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         Text("%.1f dB".format(java.util.Locale.ROOT, replayGainTrackPreamp),
                             color = muted, style = MaterialTheme.typography.labelMedium)
                     }
-                    Slider(
+                    val trackPreampSliderState = rememberSliderState(
                         value = replayGainTrackPreamp,
+                        trackRange = -12f..12f
+                    )
+                    trackPreampSliderState.value = replayGainTrackPreamp
+                    Slider(
+                        state = trackPreampSliderState,
                         onValueChange = { replayGainTrackPreamp = it },
-                        valueRange = -12f..12f,
                         enabled = replayGainMode == 1
                     )
                 }
@@ -395,10 +399,14 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         Text("%.1f dB".format(java.util.Locale.ROOT, replayGainAlbumPreamp),
                             color = muted, style = MaterialTheme.typography.labelMedium)
                     }
-                    Slider(
+                    val albumPreampSliderState = rememberSliderState(
                         value = replayGainAlbumPreamp,
+                        trackRange = -12f..12f
+                    )
+                    albumPreampSliderState.value = replayGainAlbumPreamp
+                    Slider(
+                        state = albumPreampSliderState,
                         onValueChange = { replayGainAlbumPreamp = it },
-                        valueRange = -12f..12f,
                         enabled = replayGainMode == 2
                     )
                 }
