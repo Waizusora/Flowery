@@ -1159,7 +1159,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
 ) -> jlong {
     unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
         Ok({
-    let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return 0 };
+    let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return Ok(0) };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
         Err(error)=>{let _=crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException",error);0}
