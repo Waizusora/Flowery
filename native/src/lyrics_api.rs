@@ -92,16 +92,6 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics<'l
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::lrclib_http_client;
-
-    #[test]
-    fn reuses_one_configured_http_agent() {
-        assert!(std::ptr::eq(lrclib_http_client(), lrclib_http_client()));
-    }
-}
-
 #[derive(Deserialize)]
 struct LyricsFile {
     plain: Option<String>,
@@ -199,7 +189,12 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsF
 
 #[cfg(test)]
 mod tests {
-    use super::parse_lyrics_file;
+    use super::{lrclib_http_client, parse_lyrics_file};
+
+    #[test]
+    fn reuses_one_configured_http_agent() {
+        assert!(std::ptr::eq(lrclib_http_client(), lrclib_http_client()));
+    }
 
     #[test]
     fn yaml_serde_parses_timed_lyrics_and_sorts_lines_and_words() {
