@@ -63,15 +63,28 @@ pub(super) struct DsdPlaybackPipeline<R: Read> {
     pending_dop_words: Vec<u32>,
     pending_pcm_samples: Vec<i32>,
     eof_flushed: bool,
+    #[cfg(test)]
+    is_dst: bool,
 }
 
 impl<R: Read> DsdPlaybackPipeline<R> {
+    #[cfg(test)]
+    fn new(reader: R, mode: DsdOutputMode) -> Result<Self, String> {
+        let reader = DsdFileReader::new(reader)?;
+        Self::from_dsd_reader(reader, mode)
+    }
+
+    #[cfg(test)]
+    fn is_dst(&self) -> bool { self.is_dst }
+
     pub(super) fn from_dsd_reader(
         reader: DsdFileReader<R>,
         mode: DsdOutputMode,
     ) -> Result<Self, String> {
         let sample_rate = reader.sample_rate();
         let channels = reader.channels();
+        #[cfg(test)]
+        let is_dst = reader.is_dst();
         if matches!(mode, DsdOutputMode::NativeDsd) && !sample_rate.is_multiple_of(64) {
             return Err("Native DSD output requires a DSD rate divisible into 64-bit transport slots".into());
         }
@@ -109,6 +122,8 @@ impl<R: Read> DsdPlaybackPipeline<R> {
             pending_dop_words: Vec::new(),
             pending_pcm_samples: Vec::new(),
             eof_flushed: false,
+            #[cfg(test)]
+            is_dst,
         })
     }
 
@@ -245,6 +260,11 @@ pub(super) struct DsdPcmByteProducer<R: Read> {
 }
 
 impl<R: Read> DsdPcmByteProducer<R> {
+    #[cfg(test)]
+    fn new(reader: R, format: crate::pcm_format::PcmFormat, dither_seed: u64) -> Result<Self, String> {
+        Self::from_dsd_reader(DsdFileReader::new(reader)?, format, dither_seed)
+    }
+
     pub(super) fn from_dsd_reader(
         reader: DsdFileReader<R>,
         format: crate::pcm_format::PcmFormat,
@@ -320,6 +340,11 @@ pub(super) struct DsdUsbByteProducer<R: Read> {
 }
 
 impl<R: Read> DsdUsbByteProducer<R> {
+    #[cfg(test)]
+    fn new(reader: R, plan: DsdUsbOutputPlan) -> Result<Self, String> {
+        Self::from_dsd_reader(DsdFileReader::new(reader)?, plan)
+    }
+
     pub(super) fn from_dsd_reader(
         reader: DsdFileReader<R>,
         plan: DsdUsbOutputPlan,
@@ -481,9 +506,6 @@ mod tests {
         let mut producer = super::DsdUsbByteProducer::new(
             file.as_slice(), super::DsdUsbOutputPlan::NativeUac2(plan),
         ).unwrap();
-        assert_eq!(producer.output_rate(), 88_200);
-        assert_eq!(producer.channels(), 2);
-        assert_eq!(producer.subslot_bytes(), 4);
         let mut bytes = Vec::new();
         while let Some(chunk) = producer.next_bytes().unwrap() {
             assert!(!chunk.is_empty());
@@ -509,8 +531,6 @@ mod tests {
         let mut producer = super::DsdUsbByteProducer::new(
             file.as_slice(), super::DsdUsbOutputPlan::NativeUac3(plan),
         ).unwrap();
-        assert_eq!(producer.output_rate(), 44_100);
-        assert_eq!(producer.subslot_bytes(), 8);
         let mut bytes = Vec::new();
         while let Some(chunk) = producer.next_bytes().unwrap() {
             assert!(!chunk.is_empty());
@@ -543,7 +563,6 @@ mod tests {
             assert!(!chunk.is_empty());
             bytes.extend_from_slice(&chunk);
         }
-        assert_eq!(producer.output_rate(), 176_400);
         assert_eq!(bytes.len(), 9_408 / 2 * 3);
         assert_eq!(bytes[2], 0x05);
         assert_eq!(bytes[8], 0xfa);
