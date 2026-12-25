@@ -76,13 +76,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var replayGainPreventClipping by remember(context) { mutableStateOf(replayGainInitial.preventClipping) }
     val dsdUsbInitial = remember(context) { DsdUsbPreferences.read(context) }
     var dsdUsbMode by remember(context) { mutableStateOf(dsdUsbInitial) }
-    val allowDopInAutoInitial = remember(context) { DsdUsbPreferences.readAllowDopInAuto(context) }
-    var allowDopInAuto by remember(context) { mutableStateOf(allowDopInAutoInitial) }
     LaunchedEffect(page, dsdUsbMode) {
         if (page == SettingsPage.AUDIO) DsdUsbPreferences.save(context, dsdUsbMode)
-    }
-    LaunchedEffect(page, allowDopInAuto) {
-        if (page == SettingsPage.AUDIO) DsdUsbPreferences.saveAllowDopInAuto(context, allowDopInAuto)
     }
     LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping) {
         if (page == SettingsPage.AUDIO) {
@@ -174,7 +169,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(
                         when (dsdUsbMode) {
                             DsdUsbOutputMode.Auto ->
-                                "Prefer verified Native DSD first. If unavailable, use DoP 1.1 for compatible DSD64/128 when Allow DoP in Auto is enabled; otherwise, or when DoP is unavailable (including DSD256), use DSD-to-PCM."
+                                "Automatically prefer verified Native DSD, then descriptor-validated DoP 1.1 for compatible DSD64/128, then DSD-to-PCM."
+                            DsdUsbOutputMode.NativeDsd ->
+                                "Require a verified Native DSD transport. Playback fails rather than silently switching to DoP or PCM when Native DSD is unsupported."
                             DsdUsbOutputMode.Dop ->
                                 "Use DoP 1.1 over an exact 24-bit PCM alternate at DSD/16. This is an explicit opt-in and requires a compatible DAC."
                             DsdUsbOutputMode.Pcm ->
@@ -193,6 +190,11 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             label = { Text("Auto") }
                         )
                         FilterChip(
+                            selected = dsdUsbMode == DsdUsbOutputMode.NativeDsd,
+                            onClick = { dsdUsbMode = DsdUsbOutputMode.NativeDsd },
+                            label = { Text("Native") }
+                        )
+                        FilterChip(
                             selected = dsdUsbMode == DsdUsbOutputMode.Dop,
                             onClick = { dsdUsbMode = DsdUsbOutputMode.Dop },
                             label = { Text("DoP") }
@@ -202,19 +204,6 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             onClick = { dsdUsbMode = DsdUsbOutputMode.Pcm },
                             label = { Text("PCM") }
                         )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Allow DoP in Auto", color = color,
-                                style = MaterialTheme.typography.bodyMedium)
-                            Text("Authorize DoP fallback for compatible DSD64/128 sources only.",
-                                color = muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = allowDopInAuto, onCheckedChange = { allowDopInAuto = it })
                     }
                     Text("Applies to the next USB playback session.", color = muted,
                         style = MaterialTheme.typography.labelSmall)
