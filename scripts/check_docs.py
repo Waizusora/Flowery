@@ -36,12 +36,41 @@ REQUIRED_ADB_COMMANDS = (
     "adb shell dumpsys usb",
 )
 LINK_RE = re.compile(r"\]\(([^)\s]+)")
+HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 OLD_PHYSICAL_PATH = "PHYSICAL_DEVICE_TESTING.md"
 
 
 def fail(message: str) -> None:
     print(f"ERROR: {message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+
+def heading_anchors(content: str) -> set[str]:
+    """Return GitHub-style heading anchors, including duplicate suffixes."""
+    anchors: set[str] = set()
+    counts: dict[str, int] = {}
+    in_fence = False
+    for line in content.splitlines():
+        if line.lstrip().startswith(chr(96) * 3) or line.lstrip().startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = HEADING_RE.match(line)
+        if not match:
+            continue
+        heading = match.group(2)
+        tick = chr(96)
+        heading = re.sub(tick + r"([^" + tick + r"]*)" + tick, r"\1", heading)
+        heading = re.sub(r"<[^>]*>", "", heading)
+        slug = heading.lower()
+        slug = re.sub(r"[^\w\- ]", "", slug, flags=re.UNICODE)
+        slug = re.sub(r"\s+", "-", slug.strip())
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        anchors.add(slug if count == 0 else f"{slug}-{count}")
+    return anchors
 
 
 markdown_files = sorted(
@@ -72,12 +101,18 @@ for rel_path in markdown_files:
     for match in LINK_RE.finditer(content):
         target = unquote(match.group(1))
         parsed = urlsplit(target)
-        if parsed.scheme or target.startswith("#") or not parsed.path:
+        if parsed.scheme:
             continue
-        resolved = (source.parent / parsed.path).resolve()
+        resolved = (source.parent / parsed.path).resolve() if parsed.path else source
         if not resolved.exists():
             line = content.count("\n", 0, match.start()) + 1
             broken.append(f"{rel_path}:{line}: {target}")
+            continue
+        if parsed.fragment:
+            target_content = resolved.read_text(encoding="utf-8") if resolved.is_file() else ""
+            if parsed.fragment not in heading_anchors(target_content):
+                line = content.count("\n", 0, match.start()) + 1
+                broken.append(f"{rel_path}:{line}: unresolved heading #{parsed.fragment} in {parsed.path or rel_path}")
 if broken:
     fail("broken local Markdown references:\n" + "\n".join(broken))
 
@@ -94,9 +129,12 @@ for command in REQUIRED_ADB_COMMANDS:
     if command.lower() not in physical:
         fail(f"physical testing guide missing ADB capture command: {command}")
 
-if re.search(r"^#{1,6} .*?(?:phase|mp-9)", physical, re.MULTILINE):
-    fail("physical testing guide contains a phase/milestone heading")
-if "actions/runs/" in physical or "github.com/waizusora/log" in physical:
+if re.search(r"^#{1,6} .*?(?:phase|stage\s+\d|mp-9|milestone)", physical, re.MULTILINE):
+    fail("physical testing guide contains a phase/stage/milestone heading")
+architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8").lower()
+if re.search(r"^#{1,6} .*?(?:phase|stage\s+\d|mp-9|milestone)", architecture, re.MULTILINE):
+    fail("architecture guide contains a phase/stage/milestone heading")
+if "actions/runs/" in physical or "github.com/waizusora/log" in physical or re.search(r"github actions run\s+\d{6,}", physical):
     fail("physical testing guide must not contain CI run IDs or raw log links")
 
 validation = (ROOT / "docs/VALIDATION.md").read_text(encoding="utf-8")
