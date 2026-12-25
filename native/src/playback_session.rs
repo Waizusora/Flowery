@@ -165,7 +165,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     let route = select_playback_route();
     let output = match env.new_long_array(6) {
         Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
+        Err(_) => return Ok(std::ptr::null_mut()),
     };
     let session_handle = register_session(SessionState {
         epoch: AtomicU64::new(0),
