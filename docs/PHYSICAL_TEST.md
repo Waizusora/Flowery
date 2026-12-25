@@ -212,22 +212,22 @@ These results are device- and Android-version-specific. Do not infer automatic r
 
 ### DSD-to-PCM fallback
 
-**AAudio:** DSD sources decoded to signed PCM24 at 88.2 kHz on the built-in speaker path. Runtime snapshots reported zero callback underruns and zero XRuns during the captured runs.
+**AAudio — 2026-12-15:** DSD sources decoded to signed PCM24 at 88.2 kHz on the built-in speaker path. Runtime snapshots reported zero callback underruns and zero XRuns during the captured runs.
 
-**USB UAC2 / JA11:** DSD128 completed through PCM24/88.2 kHz fallback. The source reached natural EOF with 94,307 completed transfers and 8,308,440 played frames. DSD64 also reached EOF through the PCM fallback. DSD256 playback through this fallback is only a decoder/fallback observation and is outside the device's stated DSD128 capability.
+**USB UAC2 / JA11 — 2026-12-15:** DSD128 completed through PCM24/88.2 kHz fallback. The source reached natural EOF with 94,307 completed transfers and 8,308,440 played frames. Clock readback was verified and feedback locked. Captured summaries had matching expected/actual bytes and zero transfer, packet, padding, and ring-dry errors. DSD64 also reached EOF through PCM fallback. DSD256 playback through this fallback is only a decoder/fallback observation and is outside the device's stated DSD128 capability.
 
-**USB UAC1 / AB17X:** DSD128 completed through PCM24/44.1 kHz fallback on 2026-12-16, with verified UAC1 SET_CUR/GET_CUR and clean EOF.
+**USB UAC1 / AB17X — 2026-12-16:** DSD128 completed through PCM24/44.1 kHz fallback, with verified UAC1 SET_CUR/GET_CUR and clean EOF.
 
 ### DoP and Native DSD
 
-- The JA11 Auto DoP observation is limited functional evidence only. The raw 352.8 kHz Clock Source GET_RANGE response was not preserved, so DoP128 is not qualified.
+- The JA11 Auto DoP observation (2026-12-17 to 2026-12-18) is limited functional evidence only. The raw 352.8 kHz Clock Source GET_RANGE response and exact source-rate detail were not preserved, so DoP128 is not qualified.
 - The production UAC2 Native DSD profile registry is empty and deny-by-default in the current source. A RAW_DATA descriptor alone does not establish packing, bit order, or clock ratio.
 - Current Auto mode evaluates descriptor-validated DoP for DSD64/DSD128 when Native DSD is unavailable, then falls back to PCM if DoP is unsupported. The current settings model has no separate “Allow DoP in Auto” preference.
 - No physical UAC2 Native DSD PASS or independently qualified DoP128 PASS is recorded.
 
 ### DSD fallback qualification still required
 
-The 48 kHz-only fallback path has not been physically tested. To qualify it, use a DAC/alternate whose selected PCM Type I format advertises 48,000 Hz but not 44,100 Hz. Do not use a dual-rate DAC: the planner should prefer 44.1 kHz when both rates are available.
+The USB DSD-to-PCM planner prefers 88.2 kHz when advertised, then 44.1 kHz, then 48 kHz. The 48 kHz-only fallback path has not been physically tested. To qualify it, use a DAC/alternate whose selected PCM Type I format advertises 48,000 Hz but not 44,100 Hz. Do not use a dual-rate DAC: the planner should prefer 44.1 kHz when both rates are available.
 
 1. Record the device identity, UAC version, selected interface/alternate, endpoint attributes, packet capacity, and complete advertised rate list (or Clock Source GET_RANGE response).
 2. Confirm the selected alternate supports stereo PCM24 at 48,000 Hz and does not support 44,100 Hz.
