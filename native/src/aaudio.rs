@@ -695,7 +695,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
             -1
         }
     }
-        })
+        })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
