@@ -1289,8 +1289,8 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     // Save through Lofty's path API. Its generic save_to() API requires an
     // already-open read/write handle; File::create() truncates the source first
     // and opens it write-only, which is not a valid in-place update workflow.
-    tagged.save_to_path(path, WriteOptions::default())
-        .map_err(|e| format!("Lofty could not write tags for this format: {e}"))?;
+    tagged.save_to_path(path, WriteOptions::default().implicit_truncation(false))
+        .map_err(|e| format!("Lofty could not write tags without truncation: {e}"))?;
 
     Ok(())
 }
