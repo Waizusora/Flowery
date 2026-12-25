@@ -23,9 +23,9 @@ use std::io::{Seek, SeekFrom};
 
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong};
+use jni::EnvUnowned;
 #[cfg(target_os = "android")]
 use jni::sys::jstring;
-use jni::JNIEnv;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
@@ -572,7 +572,7 @@ impl StreamDecoder {
         }
         let plan = match data_format {
             4 => {
-                if valid_bits != 64 || subslot_bytes != 8 || self.dsd_rate % 64 != 0
+                if valid_bits != 64 || subslot_bytes != 8 || !self.dsd_rate.is_multiple_of(64)
                     || output_rate != self.dsd_rate / 64
                 {
                     return Err("Native DSD requires the negotiated UAC3 64-bit slot and DSD/64 clock".into());
@@ -590,7 +590,7 @@ impl StreamDecoder {
             }
             5 => {
                 if valid_bits != 24 || !matches!(subslot_bytes, 3 | 4)
-                    || self.dsd_rate % 16 != 0
+                    || !self.dsd_rate.is_multiple_of(16)
                     || output_rate != self.dsd_rate / 16
                 {
                     return Err("DoP requires an authorized 24-bit PCM subslot and DSD/16 carrier clock".into());
@@ -633,7 +633,7 @@ impl StreamDecoder {
             return Err("UAC2 metadata profile does not match the active DSD source or USB transport tuple".into());
         }
         let divisor = u32::from(profile.clock_divisor);
-        if divisor == 0 || self.dsd_rate == 0 || self.dsd_rate % divisor != 0
+        if divisor == 0 || self.dsd_rate == 0 || !self.dsd_rate.is_multiple_of(divisor)
             || output_rate != self.dsd_rate / divisor
         {
             return Err("UAC2 profile clock divisor does not match the DSD source and negotiated transport rate".into());
@@ -972,10 +972,10 @@ impl StreamDecoder {
             bytes.reserve(required);
         }
         if is_float_pcm {
-            crate::pcm_format::encode_usb_float_pcm(&samples, format, bytes)
+            crate::pcm_format::encode_usb_float_pcm(samples, format, bytes)
                 .map_err(str::to_string)?;
         } else {
-            crate::pcm_format::encode_usb_pcm(&samples, format, bytes)
+            crate::pcm_format::encode_usb_pcm(samples, format, bytes)
                 .map_err(str::to_string)?;
         }
         Ok(true)
@@ -1155,19 +1155,24 @@ fn register_decoder(decoder: StreamDecoder) -> jlong {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStreamDecoder(
-    mut env: JNIEnv, _class: JClass, fd: jint, extension: JString
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString
 ) -> jlong {
-    let ext=match env.get_string(&extension) { Ok(v)=>v.to_string_lossy().into_owned(),Err(_)=>return 0 };
+    unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
+        Ok({
+    let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return Ok(0) };
     match StreamDecoder::new(fd,&ext) {
         Ok(decoder)=>register_decoder(decoder),
-        Err(error)=>{let _=env.throw_new("java/lang/IllegalArgumentException",error);0}
+        Err(error)=>{let _=crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException",error);0}
     }
+
+        })
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGainSettings(
-    _env: JNIEnv,
+    _env: EnvUnowned<'_>,
     _class: JClass,
     mode: jint,
     track_preamp_db: f32,
@@ -1178,7 +1183,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGai
         mode,
         track_preamp_db,
         album_preamp_db,
-        prevent_clipping != 0,
+        prevent_clipping,
     ) {
         Ok(settings) => settings,
         Err(_) => return -1,
@@ -1291,21 +1296,26 @@ pub(super) fn process_aaudio_seek(
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSeekStreamDecoder(
-    mut env: JNIEnv, _class: JClass, handle: jlong, position_ms: jlong
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, position_ms: jlong
 ) -> jlong {
+    unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     if position_ms < 0 { return -1; }
     let Some(decoder) = decoder_ref(handle) else { return -1; };
     let result = { let mut guard = decoder.lock().unwrap_or_else(|error| error.into_inner()); guard.seek_to(position_ms as u64) };
     match result {
         Ok(position) => position as jlong,
-        Err(error) => { let _ = env.throw_new("java/lang/IllegalStateException", error); -1 }
+        Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error); -1 }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 #[allow(non_snake_case)]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamDurationMs(
-    _env: JNIEnv, _class: JClass, handle: jlong
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong
 ) -> jlong {
     let Some(decoder) = decoder_ref(handle) else { return 0; };
     let duration = decoder.lock().unwrap_or_else(|error| error.into_inner()).duration_ms as jlong;
@@ -1466,19 +1476,21 @@ fn start_stream_pump_worker(
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegmentedStreamPump(
-    mut env: JNIEnv, _class: JClass, handle: jlong, session_handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, session_handle: jlong,
     max_frames: jint, segment_start_ms: jlong, segment_end_ms: jlong,
 ) -> jint {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     if handle <= 0 || session_handle <= 0 || max_frames <= 0 ||
         segment_start_ms < 0 || segment_end_ms < -1 ||
         (segment_end_ms >= 0 && segment_end_ms < segment_start_ms) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid native stream segment");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid native stream segment");
         return -1;
     }
     let Some(decoder) = decoder_ref(handle) else { return -1; };
     let Some(session) = session_ref(session_handle) else { return -1; };
     if !Arc::ptr_eq(&decoder, &session.decoder) || session.cancelled.load(Ordering::Acquire) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback session does not own an active decoder");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback session does not own an active decoder");
         return -1;
     }
     let (source_rate, duration_ms) = {
@@ -1486,7 +1498,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
         (guard.source_rate, guard.duration_ms)
     };
     if source_rate == 0 {
-        let _ = env.throw_new("java/lang/IllegalStateException", "The stream decoder has not been configured");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "The stream decoder has not been configured");
         return -1;
     }
     let actual_start = {
@@ -1494,7 +1506,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
         match guard.seek_to(segment_start_ms as u64) {
             Ok(position) => position,
             Err(error) => {
-                let _ = env.throw_new("java/lang/IllegalStateException", error);
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
                 return -1;
             }
         }
@@ -1508,10 +1520,13 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
     match start_stream_pump_worker(handle, decoder, session, max_frames as usize, frame_limit) {
         Ok(()) => 0,
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             -1
         }
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 
@@ -1521,24 +1536,26 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartSegment
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStreamPrebuffer(
-    mut env: JNIEnv, _class: JClass, handle: jlong, minimum_frames: jint, timeout_ms: jint,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, minimum_frames: jint, timeout_ms: jint,
 ) -> jint {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
+        Ok((|| -> jint {
     if handle <= 0 || minimum_frames <= 0 || timeout_ms <= 0 {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid AAudio prebuffer wait configuration");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid AAudio prebuffer wait configuration");
         return -2;
     }
     let Some(output_epoch) = crate::aaudio::output_producer_epoch() else {
-        let _ = env.throw_new("java/lang/IllegalStateException", "AAudio output producer disappeared before prebuffer");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio output producer disappeared before prebuffer");
         return -2;
     };
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.min(2_000) as u64);
     loop {
         let Some((queued, output_rate_hz)) = crate::aaudio::output_queue_snapshot(output_epoch) else {
-            let _ = env.throw_new("java/lang/IllegalStateException", "AAudio output producer changed during prebuffer");
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio output producer changed during prebuffer");
             return -2;
         };
         if output_rate_hz == 0 {
-            let _ = env.throw_new("java/lang/IllegalStateException", "AAudio output rate became invalid during prebuffer");
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio output rate became invalid during prebuffer");
             return -2;
         }
         let Some((status, _)) = stream_pump_status(handle) else { return -2; };
@@ -1552,12 +1569,15 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWaitForStrea
         if Instant::now() >= deadline { return -1; }
         thread::sleep(Duration::from_millis(1));
     }
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPumpStatus(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jint {
     stream_pump_workers().lock().unwrap_or_else(|error| error.into_inner())
         .get(&handle).map(|worker| worker.status.load(Ordering::Acquire)).unwrap_or(-1)
@@ -1566,13 +1586,18 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPum
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPumpError(
-    mut env: JNIEnv, _class: JClass, handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jstring {
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok({
     let error = stream_pump_workers().lock().unwrap_or_else(|poison| poison.into_inner())
         .get(&handle)
         .map(|worker| worker.error.lock().unwrap_or_else(|poison| poison.into_inner()).clone())
         .unwrap_or_else(|| "The Rust stream-pump worker is unavailable".to_string());
-    write_text_to_java(&mut env, &error)
+    write_text_to_java(env, &error)
+
+        })
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 fn remove_decoder(handle: jlong) {
@@ -1584,7 +1609,7 @@ fn remove_decoder(handle: jlong) {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCloseStreamDecoder(
-    _env: JNIEnv, _class: JClass, handle: jlong
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong
 ) {
     remove_decoder(handle);
 }
@@ -1770,7 +1795,7 @@ mod tests {
         assert_eq!(dop.len(), 64 * 2 * 3);
         assert_eq!(dop[2], 0x05);
         assert_eq!(dop[8], 0xfa);
-        assert!(dop.chunks_exact(3).all(|word| matches!(word[2], 0x05 | 0xfa)));
+        assert!(dop.as_chunks::<3>().0.iter().all(|word| matches!(word[2], 0x05 | 0xfa)));
 
         let pcm_format = crate::pcm_format::PcmFormat {
             sample_rate: 88_200,
@@ -2157,24 +2182,26 @@ mod tests {
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStreamForBenchmark(
-    mut env: JNIEnv, _class: JClass, fd: jint, extension: JString,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString,
 ) -> jni::sys::jlongArray {
-    let extension = match env.get_string(&extension) {
-        Ok(value) => value.to_string_lossy().into_owned(),
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jlongArray> {
+        Ok((|| -> jni::sys::jlongArray {
+    let extension = match extension.try_to_string(env) {
+        Ok(value) => value.to_string(),
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
             return std::ptr::null_mut();
         }
     };
     let mut decoder = match StreamDecoder::new(fd, &extension) {
         Ok(value) => value,
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
             return std::ptr::null_mut();
         }
     };
     if decoder.is_dsd() {
-        let _ = env.throw_new(
+        let _ = crate::jni_helpers::throw_new(env, 
             "java/lang/IllegalArgumentException",
             "The PCM decoder benchmark accepts PCM codecs, not DSD streams",
         );
@@ -2195,7 +2222,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
             Ok(true) => {
                 decoded_packets = decoded_packets.saturating_add(1);
                 let Some(pending) = decoder.usb_pending.as_mut() else {
-                    let _ = env.throw_new("java/lang/IllegalStateException", "Decoder produced no pending PCM buffer");
+                    let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Decoder produced no pending PCM buffer");
                     return std::ptr::null_mut();
                 };
                 let take = pending.len();
@@ -2203,7 +2230,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
                     continue;
                 }
                 if let Err(error) = pending.drain_into(take, &mut reusable_output) {
-                    let _ = env.throw_new("java/lang/IllegalStateException", error);
+                    let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
                     return std::ptr::null_mut();
                 }
                 if decoded_packets == 1 {
@@ -2215,7 +2242,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
                             data_format = actual_format;
                         }
                         Err(error) => {
-                            let _ = env.throw_new("java/lang/IllegalStateException", error);
+                            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
                             return std::ptr::null_mut();
                         }
                     }
@@ -2227,7 +2254,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
             }
             Ok(false) => break,
             Err(error) => {
-                let _ = env.throw_new("java/lang/IllegalStateException", error);
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
                 return std::ptr::null_mut();
             }
         }
@@ -2244,16 +2271,19 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
         duration_ms.min(i64::MAX as u64) as jni::sys::jlong,
         peak_buffer_capacity.min(i64::MAX as usize) as jni::sys::jlong,
     ];
-    let output = match env.new_long_array(values.len() as i32) {
+    let output = match env.new_long_array(values.len()) {
         Ok(value) => value,
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
             return std::ptr::null_mut();
         }
     };
-    if let Err(error) = env.set_long_array_region(&output, 0, &values) {
-        let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+    if let Err(error) = output.set_region(env, 0, &values) {
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
         return std::ptr::null_mut();
     }
     output.into_raw()
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }

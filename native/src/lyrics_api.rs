@@ -1,75 +1,95 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jlong, jstring};
-use jni::JNIEnv;
+use jni::{Env, EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use std::time::Duration;
 
-const LRCLIB_AGENT: &str = "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)";
+const LRCLIB_USER_AGENT: &str = "Flowery/0.1.0 (https://github.com/Waizusora/Flowery)";
+static LRCLIB_HTTP_CLIENT: OnceLock<ureq::Agent> = OnceLock::new();
 
-fn lrclib_request(url: &str) -> Result<String, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(12))
-        .build();
-    let response = match agent.get(url).set("User-Agent", LRCLIB_AGENT).call() {
-        Ok(response) => response,
-        Err(ureq::Error::Status(code, response)) => {
-            let retry_after = response.header("Retry-After").unwrap_or("not provided").to_owned();
-            let body = response.into_string().unwrap_or_default();
-            return Err(format!("LRCLIB returned HTTP {code} (Retry-After: {retry_after}): {body}"));
-        }
-        Err(error) => return Err(format!("LRCLIB request failed: {error}")),
-    };
-    response.into_string().map_err(|error| format!("Unable to read LRCLIB response: {error}"))
+fn lrclib_http_client() -> &'static ureq::Agent {
+    LRCLIB_HTTP_CLIENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(8)))
+            .timeout_recv_body(Some(Duration::from_secs(12)))
+            .http_status_as_error(false)
+            .build();
+        config.into()
+    })
 }
 
-fn throw_error(env: &mut JNIEnv, message: String) -> jstring {
-    let _ = env.throw_new("java/lang/IllegalStateException", message);
+fn lrclib_request(url: &str) -> Result<String, String> {
+    let mut response = lrclib_http_client().get(url).header("User-Agent", LRCLIB_USER_AGENT).call()
+        .map_err(|error| format!("LRCLIB request failed: {error}"))?;
+    let status = response.status().as_u16();
+    let retry_after = response.headers().get("Retry-After")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("not provided")
+        .to_owned();
+    let body = response.body_mut().read_to_string()
+        .map_err(|error| format!("Unable to read LRCLIB response: {error}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("LRCLIB returned HTTP {status} (Retry-After: {retry_after}): {body}"));
+    }
+    Ok(body)
+}
+
+fn throw_error(env: &mut Env<'_>, message: String) -> jstring {
+    let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", message);
     std::ptr::null_mut()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics(
-    mut env: JNIEnv, _class: JClass, query: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSearchLyrics<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, query: JString<'local>,
 ) -> jstring {
-    let query: String = match env.get_string(&query) {
-        Ok(value) => value.into(),
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
+    let query: String = unowned_env.with_env(|env| -> jni::errors::Result<String> {
+        match query.try_to_string(env) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
+                Ok(String::new())
+            }
+        }
+    }).resolve::<ThrowRuntimeExAndDefault>();
     let query = query.trim();
-    if query.is_empty() {
-        return throw_error(&mut env, "Lyrics search query cannot be empty".to_string());
-    }
+    if query.is_empty() { return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(throw_error(env, "Lyrics search query cannot be empty".to_string()))
+    }).resolve::<ThrowRuntimeExAndDefault>(); }
     let encoded = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("q", query)
-        .finish();
+        .append_pair("q", query).finish();
     let url = format!("https://lrclib.net/api/search?{encoded}");
     let body = match lrclib_request(&url) {
         Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error),
+        Err(error) => return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, error))
+        }).resolve::<ThrowRuntimeExAndDefault>(),
     };
-    match env.new_string(body) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(env.new_string(body).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics(
-    mut env: JNIEnv, _class: JClass, id: jlong,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLyrics<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, id: jlong,
 ) -> jstring {
     if id <= 0 {
-        return throw_error(&mut env, "Invalid LRCLIB track ID".to_string());
+        return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, "Invalid LRCLIB track ID".to_string()))
+        }).resolve::<ThrowRuntimeExAndDefault>();
     }
     let url = format!("https://lrclib.net/api/get/{id}");
     let body = match lrclib_request(&url) {
         Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error),
+        Err(error) => return unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            Ok(throw_error(env, error))
+        }).resolve::<ThrowRuntimeExAndDefault>(),
     };
-    match env.new_string(body) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        Ok(env.new_string(body).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[derive(Deserialize)]
@@ -138,30 +158,43 @@ fn parse_lyrics_file(content: &str) -> Result<Vec<ParsedLine>, yaml_serde::Error
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsFile(
-    mut env: JNIEnv, _class: JClass, content: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeParseLyricsFile<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, content: JString<'local>,
 ) -> jstring {
-    let content: String = match env.get_string(&content) {
-        Ok(value) => value.into(),
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
-    let lines = match parse_lyrics_file(&content) {
-        Ok(value) => value,
-        Err(error) => return throw_error(&mut env, format!("Invalid LRCLIB Lyricsfile YAML: {error}")),
-    };
-    let encoded = match serde_json::to_string(&lines) {
-        Ok(value) => value,
-        Err(error) => return throw_error(&mut env, error.to_string()),
-    };
-    match env.new_string(encoded) {
-        Ok(value) => value.into_raw(),
-        Err(error) => throw_error(&mut env, error.to_string()),
-    }
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let content: String = match content.try_to_string(env) {
+            Ok(value) => value,
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let lines = match parse_lyrics_file(&content) {
+            Ok(value) => value,
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", format!("Invalid LRCLIB Lyricsfile YAML: {error}"))?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let encoded = match serde_json::to_string(&lines) {
+            Ok(value) => value,
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        Ok(env.new_string(encoded).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()))
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_lyrics_file;
+    use super::{lrclib_http_client, parse_lyrics_file};
+
+    #[test]
+    fn reuses_one_configured_http_agent() {
+        assert!(std::ptr::eq(lrclib_http_client(), lrclib_http_client()));
+    }
 
     #[test]
     fn yaml_serde_parses_timed_lyrics_and_sorts_lines_and_words() {

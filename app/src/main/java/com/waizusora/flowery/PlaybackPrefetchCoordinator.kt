@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import android.util.Log
+
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -63,14 +65,24 @@ internal class PlaybackPrefetchCoordinator<T : AutoCloseable>(
                     val report = synchronized(lock) {
                         !closed && generation == targetGeneration && requestSerial == request
                     }
-                    if (report) runCatching { onPreparationFailure(error) }
+                    if (report) {
+                        try {
+                            onPreparationFailure(error)
+                        } catch (callbackError: Throwable) {
+                            Log.w("FloweryPrefetch", "Prefetch failure callback failed", callbackError)
+                        }
+                    }
                     return@submit
                 }
                 val accepted = synchronized(lock) {
                     if (!closed && generation == targetGeneration && requestSerial == request) {
                         slot.publish(targetGeneration, key, prepared)
                     } else {
-                        runCatching { prepared.close() }
+                        try {
+                            prepared.close()
+                        } catch (_: Throwable) {
+                            // Superseded resources are best-effort cleanup; preserve the rejected result.
+                        }
                         false
                     }
                 }

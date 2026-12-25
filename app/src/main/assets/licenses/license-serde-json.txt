@@ -1,0 +1,7 @@
+COMPONENT: serde_json
+VERSION: 1.x
+PURPOSE: JSON serialization
+UPSTREAM COPYRIGHT / ATTRIBUTION: David Tolnay and contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

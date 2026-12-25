@@ -414,11 +414,14 @@ where
 }
 
 #[cfg(target_os = "android")]
+type PcmProducerWorker = (Arc<PcmQueue>, JoinHandle<()>);
+
+#[cfg(target_os = "android")]
 fn start_pcm_producer(
     decoder_handle: i64,
     config: StreamConfig,
     stop: Arc<AtomicBool>,
-) -> Result<Option<(Arc<PcmQueue>, JoinHandle<()>)>, String> {
+) -> Result<Option<PcmProducerWorker>, String> {
     let decoder = crate::streaming::decoder_ref(decoder_handle)
         .ok_or("Unknown stream decoder handle")?;
     let (source_rate, source_channels, source_bits, source_data_format, is_dsd) = {
@@ -449,7 +452,7 @@ fn start_pcm_producer(
         little_endian: true,
     };
     if is_dsd {
-        if matches!(config.data_format, 4 | 5 | 6) {
+        if matches!(config.data_format, 4..=6) {
             {
                 let Some(mut guard) = crate::streaming::lock_decoder_while_running(&decoder, &stop) else {
                     return Ok(None);
@@ -546,7 +549,7 @@ fn start_pcm_producer(
             ).map_err(|error| error.to_string())?;
             return Ok(Some((queue, worker)));
         }
-        if matches!(config.data_format, 4 | 5 | 6) {
+        if matches!(config.data_format, 4..=6) {
             return Err("Native DSD and DoP USB transports require a DSD source".into());
         }
         if config.data_format != 1 {
@@ -775,7 +778,7 @@ fn transfer_status_failed(status: i32) -> bool {
 #[cfg(target_os = "android")]
 fn transfer_packet_metrics(slot: &TransferSlot) -> (u64, u64, u32, i32) {
     unsafe {
-        let transfer_status = (*slot.transfer).status as i32;
+        let transfer_status = (*slot.transfer).status;
         let descriptors = (*slot.transfer).iso_packet_desc.as_ptr();
         let mut expected_bytes = 0u64;
         let mut actual_bytes = 0u64;
@@ -1372,7 +1375,7 @@ fn feedback_sample_belongs_to_clock_epoch(
 #[cfg(target_os = "android")]
 fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
     unsafe {
-        let transfer_status = (*slot.transfer).status as i32;
+        let transfer_status = (*slot.transfer).status;
         let descriptors = (*slot.transfer).iso_packet_desc.as_ptr();
         let mut packet_index = 0usize;
         let packets = std::iter::from_fn(|| {
@@ -1382,7 +1385,7 @@ fn transfer_packets_succeeded(slot: &TransferSlot) -> Result<(), String> {
             let descriptor = &*descriptors.add(packet_index);
             packet_index += 1;
             Some(crate::usb_isochronous::IsochronousPacketCompletion {
-                status: descriptor.status as i32,
+                status: descriptor.status,
                 actual_length: descriptor.actual_length,
                 expected_length: descriptor.length,
             })
@@ -1415,7 +1418,7 @@ impl Drop for WorkerStartupSignal {
 }
 
 #[cfg(target_os = "android")]
-fn run_worker(
+struct WorkerContext {
     session: Arc<crate::usb_libusb::UsbSession>,
     decoder_handle: i64,
     config: StreamConfig,
@@ -1429,7 +1432,15 @@ fn run_worker(
     error: Arc<Mutex<String>>,
     feedback_telemetry: Arc<FeedbackTelemetry>,
     startup_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
-) {
+}
+
+#[cfg(target_os = "android")]
+fn run_worker(context: WorkerContext) {
+    let WorkerContext {
+        session, decoder_handle, config, stop, status, played_frames, paused,
+        pause_drained, pause_request_generation, pause_ack_generation, error,
+        feedback_telemetry, startup_tx,
+    } = context;
     let mut startup_signal = WorkerStartupSignal(Some(startup_tx));
     // Initialize the monotonic callback clock before any transfer can complete.
     let _ = CALLBACK_CLOCK_ORIGIN.get_or_init(Instant::now);
@@ -1729,39 +1740,37 @@ fn run_worker(
                 log_usb_diagnostic("USB_FEEDBACK_REACQUIRE phase=quiescing reason=clock_stale");
             }
         }
-        if stop.load(Ordering::Acquire) || status.load(Ordering::Acquire) < 0 {
-            if !cancelling {
-                cancelling = true;
-                producer_stop.store(true, Ordering::Release);
-                drain_started_at = Some(Instant::now());
-                for (index, slot) in slots.iter().enumerate() {
-                    if slot.submitted {
-                        let result = unsafe { libusb1_sys::libusb_cancel_transfer(slot.transfer) };
-                        // NOT_FOUND means libusb has already removed the transfer
-                        // from its active set; its completion callback still owns
-                        // the slot until the worker observes that callback.
-                        if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
-                            set_error(
-                                &error,
-                                &status,
-                                format!("Unable to cancel USB audio transfer {index}: libusb error {code}; waiting for callback before teardown"),
-                            );
-                        }
+        if (stop.load(Ordering::Acquire) || status.load(Ordering::Acquire) < 0) && !cancelling {
+            cancelling = true;
+            producer_stop.store(true, Ordering::Release);
+            drain_started_at = Some(Instant::now());
+            for (index, slot) in slots.iter().enumerate() {
+                if slot.submitted {
+                    let result = unsafe { libusb1_sys::libusb_cancel_transfer(slot.transfer) };
+                    // NOT_FOUND means libusb has already removed the transfer
+                    // from its active set; its completion callback still owns
+                    // the slot until the worker observes that callback.
+                    if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
+                        set_error(
+                            &error,
+                            &status,
+                            format!("Unable to cancel USB audio transfer {index}: libusb error {code}; waiting for callback before teardown"),
+                        );
                     }
                 }
-                if let Some(feedback) = feedback_slot.as_mut() {
-                    if feedback.submitted {
-                        let result = unsafe { libusb1_sys::libusb_cancel_transfer(feedback.transfer) };
-                        if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
-                            set_error(
-                                &error,
-                                &status,
-                                format!("Unable to cancel USB feedback transfer: libusb error {code}; waiting for callback before teardown"),
-                            );
-                        }
+            }
+            if let Some(feedback) = feedback_slot.as_mut() {
+                if feedback.submitted {
+                    let result = unsafe { libusb1_sys::libusb_cancel_transfer(feedback.transfer) };
+                    if let Some(code) = crate::usb_isochronous::cancellation_request_error(result) {
+                        set_error(
+                            &error,
+                            &status,
+                            format!("Unable to cancel USB feedback transfer: libusb error {code}; waiting for callback before teardown"),
+                        );
                     }
-                    feedback_cancelling = true;
                 }
+                feedback_cancelling = true;
             }
         }
         if eof && crate::usb_isochronous::all_transfer_callbacks_observed(
@@ -1814,21 +1823,22 @@ fn run_worker(
                     recovery_prebuffer_frames
                 ));
             }
-        } else if recovery_transition_allowed && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
-            active_before_refill,
-            completed_transfers,
-            eof,
-            paused_now,
-        ) {
-            if underrun_recovery.begin_rebuffering() {
-                ring_dry_events = ring_dry_events.saturating_add(1);
-                log_usb_diagnostic(&format!(
-                    "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={} recoveryWatermarkFrames={}",
-                    ring_dry_events, completed_transfers,
-                    last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0),
-                    recovery_prebuffer_frames
-                ));
-            }
+        } else if recovery_transition_allowed
+            && crate::usb_isochronous::should_begin_pcm_underrun_recovery(
+                active_before_refill,
+                completed_transfers,
+                eof,
+                paused_now,
+            )
+            && underrun_recovery.begin_rebuffering()
+        {
+            ring_dry_events = ring_dry_events.saturating_add(1);
+            log_usb_diagnostic(&format!(
+                "USB_RING_DRY event={} completedTransfers={} sinceLastSubmitUs={} recoveryWatermarkFrames={}",
+                ring_dry_events, completed_transfers,
+                last_submit_at.map(|t| t.elapsed().as_micros()).unwrap_or(0),
+                recovery_prebuffer_frames
+            ));
         }
         let (queued_for_recovery, producer_eof_for_recovery, _) = pcm_queue.occupancy();
         if producer_eof_for_recovery {
@@ -1971,8 +1981,8 @@ fn run_worker(
                     let transfer_status = unsafe { (*feedback.transfer).status };
                     let descriptor = unsafe { &*(*feedback.transfer).iso_packet_desc.as_ptr() };
                     if let Err(message) = crate::usb_feedback::validate_feedback_completion(
-                        transfer_status as i32,
-                        descriptor.status as i32,
+                        transfer_status,
+                        descriptor.status,
                         descriptor.actual_length,
                         feedback.buffer.len() as u32,
                     ) {
@@ -2336,12 +2346,15 @@ fn spawn_worker(
         .name("flowery-usb-iso-out".into())
         .spawn(move || {
             raise_current_thread_priority("flowery-usb-iso-out", USB_WORKER_THREAD_NICE);
-            run_worker(
-                session, decoder_handle, config, thread_stop, thread_status,
-                thread_played_frames, thread_paused, thread_pause_drained,
-                thread_pause_request_generation, thread_pause_ack_generation, thread_error,
-                thread_feedback_telemetry, startup_tx,
-            )
+            run_worker(WorkerContext {
+                session, decoder_handle, config, stop: thread_stop, status: thread_status,
+                played_frames: thread_played_frames, paused: thread_paused,
+                pause_drained: thread_pause_drained,
+                pause_request_generation: thread_pause_request_generation,
+                pause_ack_generation: thread_pause_ack_generation,
+                error: thread_error, feedback_telemetry: thread_feedback_telemetry,
+                startup_tx,
+            })
         })
         .map_err(|e| e.to_string())?;
     match startup_rx.recv_timeout(Duration::from_secs(5)) {
@@ -2375,25 +2388,50 @@ fn spawn_worker(
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn start(
-    session_handle: i64,
-    decoder_handle: i64,
-    endpoint: u8,
-    raw_max_packet_size: u16,
-    interval: u8,
-    sample_rate: u32,
-    channels: u8,
-    valid_bits: u8,
-    subslot_bytes: u8,
-    data_format: u8,
-    uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
-    feedback_endpoint: u8,
-    feedback_max_packet_size: u16,
-    feedback_interval: u8,
-    feedback_interval_mode: u8,
-    initial_position_ms: u64,
-) -> Result<(), String> {
+pub(super) struct StreamFormatRequest {
+    pub(super) endpoint: u8,
+    pub(super) raw_max_packet_size: u16,
+    pub(super) interval: u8,
+    pub(super) sample_rate: u32,
+    pub(super) channels: u8,
+    pub(super) valid_bits: u8,
+    pub(super) subslot_bytes: u8,
+    pub(super) data_format: u8,
+    pub(super) uac2_profile: Option<crate::dsd_uac2_profiles::Uac2NativeDsdProfile>,
+}
+
+#[cfg(target_os = "android")]
+pub(super) struct FeedbackEndpointRequest {
+    pub(super) endpoint: u8,
+    pub(super) max_packet_size: u16,
+    pub(super) interval: u8,
+    pub(super) interval_mode: u8,
+}
+
+#[cfg(target_os = "android")]
+pub(super) struct StreamStartRequest {
+    pub(super) session_handle: i64,
+    pub(super) decoder_handle: i64,
+    pub(super) format: StreamFormatRequest,
+    pub(super) feedback: FeedbackEndpointRequest,
+    pub(super) initial_position_ms: u64,
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn start(request: StreamStartRequest) -> Result<(), String> {
     use crate::usb_isochronous::{max_isochronous_payload, UsbBusSpeed};
+
+    let StreamStartRequest {
+        session_handle, decoder_handle, format, feedback, initial_position_ms,
+    } = request;
+    let StreamFormatRequest {
+        endpoint, raw_max_packet_size, interval, sample_rate, channels, valid_bits,
+        subslot_bytes, data_format, uac2_profile,
+    } = format;
+    let FeedbackEndpointRequest {
+        endpoint: feedback_endpoint, max_packet_size: feedback_max_packet_size,
+        interval: feedback_interval, interval_mode: feedback_interval_mode,
+    } = feedback;
 
     if endpoint & 0x80 != 0 || endpoint & 0x0f == 0 {
         return Err("USB playback endpoint must be a non-zero OUT endpoint".into());
@@ -2658,27 +2696,55 @@ fn feedback_stale_for_status(feedback_configured: bool, tracker_stale: bool) -> 
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn status(
-    session: i64,
-) -> (i32, String, u64, bool, Option<f64>, Option<f64>, Option<u64>, u64, u64, bool, bool) {
+pub(super) struct UsbStreamStatus {
+    pub(super) status: i32,
+    pub(super) error: String,
+    pub(super) position_frames: u64,
+    pub(super) paused: bool,
+    pub(super) feedback_rate_hz: Option<f64>,
+    pub(super) feedback_last_rate_hz: Option<f64>,
+    pub(super) feedback_age_ms: Option<u64>,
+    pub(super) feedback_sample_count: u64,
+    pub(super) feedback_rejected_samples: u64,
+    pub(super) feedback_stale: bool,
+    pub(super) feedback_configured: bool,
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn status(session: i64) -> UsbStreamStatus {
     let map = workers().lock().unwrap_or_else(|e| e.into_inner());
     match map.get(&session) {
         Some(worker) => {
             let (rate, last_rate, age_ms, samples, rejected, tracker_stale) =
                 worker.feedback_telemetry.snapshot();
             let feedback_configured = worker.config.feedback_endpoint.is_some();
-            (
-                worker.status.load(Ordering::Acquire),
-                worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                worker.played_frames.load(Ordering::Acquire),
-                worker.pause_drained.load(Ordering::Acquire),
-                rate, last_rate, age_ms, samples, rejected,
-                feedback_stale_for_status(feedback_configured, tracker_stale),
+            UsbStreamStatus {
+                status: worker.status.load(Ordering::Acquire),
+                error: worker.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                position_frames: worker.played_frames.load(Ordering::Acquire),
+                paused: worker.pause_drained.load(Ordering::Acquire),
+                feedback_rate_hz: rate,
+                feedback_last_rate_hz: last_rate,
+                feedback_age_ms: age_ms,
+                feedback_sample_count: samples,
+                feedback_rejected_samples: rejected,
+                feedback_stale: feedback_stale_for_status(feedback_configured, tracker_stale),
                 feedback_configured,
-            )
+            }
         }
-        None => (-1, "USB stream worker is not running".into(), 0, false,
-            None, None, None, 0, 0, true, false),
+        None => UsbStreamStatus {
+            status: -1,
+            error: "USB stream worker is not running".into(),
+            position_frames: 0,
+            paused: false,
+            feedback_rate_hz: None,
+            feedback_last_rate_hz: None,
+            feedback_age_ms: None,
+            feedback_sample_count: 0,
+            feedback_rejected_samples: 0,
+            feedback_stale: true,
+            feedback_configured: false,
+        },
     }
 }
 
@@ -3152,7 +3218,7 @@ mod pcm_queue_tests {
             &mut active, &mut completed, &mut feedback, &mut tracker, &mut scheduler,
         );
         let tail = submit_simulated_transfer(
-            &queue, &mut feedback, &tracker, &mut scheduler, &mut underrun, &mut active,
+            &queue, &mut feedback, &tracker, &mut scheduler, &underrun, &mut active,
         ).unwrap();
         assert!(tail.iter().all(|byte| *byte == 0x5a));
         complete_simulated_transfer(
@@ -3270,8 +3336,8 @@ mod pcm_queue_tests {
             }
             let bytes = queue.take_frames(requested_frames, false).unwrap();
             assert_eq!(bytes.len(), requested_frames * 4);
-            for frame in bytes.chunks_exact(4) {
-                let marker = u32::from_le_bytes(frame.try_into().unwrap());
+            for frame in bytes.as_chunks::<4>().0.iter() {
+                let marker = u32::from_le_bytes(*frame);
                 assert_eq!(marker, next_marker, "PCM order changed with callbacks pending");
                 next_marker += 1;
             }
@@ -3325,11 +3391,11 @@ mod pcm_queue_tests {
         assert_eq!(requested_frames, 49);
         let resumed = queue.take_frames(requested_frames, false).unwrap();
         assert_eq!(resumed.len(), requested_frames * 4);
-        for (index, frame) in resumed.chunks_exact(4).enumerate() {
+        for (index, frame) in resumed.as_chunks::<4>().0.iter().enumerate() {
             if index < 15 {
-                assert_eq!(u32::from_le_bytes(frame.try_into().unwrap()), 145 + index as u32);
+                assert_eq!(u32::from_le_bytes(*frame), 145 + index as u32);
             } else {
-                assert_eq!(frame, [0x7b; 4]);
+                assert_eq!(*frame, [0x7b; 4]);
             }
         }
 
@@ -3408,8 +3474,8 @@ mod pcm_queue_tests {
                 let pcm = queue.take_frames(requested_frames, false)
                     .expect("watermark must contain at least two complete transfers");
                 assert_eq!(pcm.len(), requested_frames * 4);
-                for frame in pcm.chunks_exact(4) {
-                    let marker = u32::from_le_bytes(frame.try_into().unwrap());
+                for frame in pcm.as_chunks::<4>().0.iter() {
+                    let marker = u32::from_le_bytes(*frame);
                     assert!(marker >= last_frame_marker,
                         "PCM FIFO marker regressed at cycle {cycle}");
                     last_frame_marker = marker;
@@ -3680,7 +3746,7 @@ mod pcm_queue_tests {
         assert_eq!(queue.occupancy().0, PCM_QUEUE_CAPACITY_FRAMES);
         stop.store(true, Ordering::Release);
 
-        assert_eq!(worker.join().unwrap().unwrap(), false);
+        assert!(!worker.join().unwrap().unwrap());
         assert_eq!(queue.occupancy().0, PCM_QUEUE_CAPACITY_FRAMES);
     }
 
@@ -3702,10 +3768,7 @@ mod pcm_queue_tests {
             |worker| {
                 // Model Builder::spawn returning an OS thread-creation error.
                 drop(worker);
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "simulated thread creation failure",
-                ))
+                Err(std::io::Error::other("simulated thread creation failure"))
             },
             move || drop(capture),
         );

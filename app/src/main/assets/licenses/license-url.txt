@@ -1,0 +1,7 @@
+COMPONENT: url
+VERSION: 2.x
+PURPOSE: URL parsing and form encoding
+UPSTREAM COPYRIGHT / ATTRIBUTION: Servo Project Developers and contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

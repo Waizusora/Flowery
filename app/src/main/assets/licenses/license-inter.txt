@@ -1,0 +1,7 @@
+COMPONENT: Inter
+VERSION: Bundled variable font
+PURPOSE: Application typography
+UPSTREAM COPYRIGHT / ATTRIBUTION: 2020 The Inter Project Authors
+SPDX LICENSE: OFL-1.1
+
+The full license text is displayed from the corresponding shared SPDX license asset.

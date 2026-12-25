@@ -9,7 +9,7 @@ import org.junit.Test
 class UsbNativePlaybackSessionTest {
     @Test
     fun automaticDoPEligibilityDoesNotChangeManualDoPOrPcmTupleContracts() {
-        assertTrue(isAutoDopEligible(2_822_400, true))
+        assertTrue(isAutoDopEligible(2_822_400))
         assertTrue(usbTransportPlanMatchesCompatibility(
             dopCompatibilityPlan(),
             transportPlan(
@@ -23,18 +23,51 @@ class UsbNativePlaybackSessionTest {
             transportPlan(rate = 88_200, format = "pcm"),
             "pcm"
         ))
-        assertFalse(isAutoDopEligible(11_289_600, true))
+        assertFalse(isAutoDopEligible(11_289_600))
     }
 
     @Test
-    fun automaticDoPRequiresExplicitAuthorizationAndOnlySupportsDsd64And128() {
-        assertTrue(isAutoDopEligible(2_822_400, true))
-        assertTrue(isAutoDopEligible(5_644_800, true))
-        assertFalse(isAutoDopEligible(2_822_400, false))
-        assertFalse(isAutoDopEligible(5_644_800, false))
-        assertFalse(isAutoDopEligible(11_289_600, true))
-        assertFalse(isAutoDopEligible(22_579_200, true))
-        assertFalse(isAutoDopEligible(null, true))
+    fun automaticDoPEligibilityIsLimitedToDsd64And128() {
+        assertTrue(isAutoDopEligible(2_822_400))
+        assertTrue(isAutoDopEligible(5_644_800))
+        assertFalse(isAutoDopEligible(11_289_600))
+        assertFalse(isAutoDopEligible(22_579_200))
+        assertFalse(isAutoDopEligible(null))
+    }
+
+    @Test
+    fun autoDoPFallsBackToPcmWhenExactCarrierClockIsUnavailable() {
+        assertTrue(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, null, 176_400
+        ))
+        assertTrue(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, 192_000, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Dop, 176_400, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Dop, DsdUsbTransportMode.Dop, null, 176_400
+        ))
+        assertFalse(shouldFallbackFromAutoDopToPcm(
+            DsdUsbTransportMode.Auto, DsdUsbTransportMode.Pcm, null, 176_400
+        ))
+    }
+
+    @Test
+    fun autoOutputPriorityIsNativeThenDopThenPcm() {
+        assertEquals(
+            DsdUsbTransportMode.NativeDsd,
+            selectAutoDsdOutputMode(nativeSupported = true, dopSupported = true)
+        )
+        assertEquals(
+            DsdUsbTransportMode.Dop,
+            selectAutoDsdOutputMode(nativeSupported = false, dopSupported = true)
+        )
+        assertEquals(
+            DsdUsbTransportMode.Pcm,
+            selectAutoDsdOutputMode(nativeSupported = false, dopSupported = false)
+        )
     }
     private fun compatibilityPlan(
         rate: Int = 48_000,

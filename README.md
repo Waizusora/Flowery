@@ -15,7 +15,7 @@ Flowery is an Android music player for local audio libraries. It provides music 
 - Search and save lyrics from LRCLIB.
 - Light and dark themes with the Noto Sans typeface.
 
-USB Direct is an experimental output mode. Compatibility depends on the Android device and USB DAC; successful software tests do not replace testing with physical hardware.
+USB Direct is an experimental output mode. Compatibility depends on the Android device and USB DAC; software tests do not replace physical hardware testing.
 
 ## Requirements
 
@@ -25,18 +25,17 @@ USB Direct is an experimental output mode. Compatibility depends on the Android 
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Library, metadata, artwork, and lyrics](docs/LIBRARY_AND_METADATA.md)
-- [USB Direct implementation and diagnostics](docs/USB_BIT_PERFECT_PATH_AUDIT.md)
-- [USB audio implementation and limitations](docs/USB_BIT_PERFECT_PATH_AUDIT.md)
-- [Physical device testing](docs/PHYSICAL_DEVICE_TESTING.md)
-- [DSD physical qualification and testing](docs/DSD_PHYSICAL_TEST_PLAN.md)
-- [Build instructions](docs/BUILDING.md)
-- [UI theme](docs/UI_THEME.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+Start with the document that matches the task:
+
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — application components, playback pipelines, Android output, USB Audio Class, DAC compatibility, DSD, lyrics, library, and UI.
+- [BUILDING.md](docs/BUILDING.md) — local prerequisites, Android CLI SDK setup, native builds, APK builds, and signing.
+- [PHYSICAL_TEST.md](docs/PHYSICAL_TEST.md) — physical test results, device/route coverage, test procedures, and ADB capture commands.
+- [VALIDATION.md](docs/VALIDATION.md) — automated tests, CI workflow, emulator configuration, toolchain checks, and validation boundaries.
+
+The four documents above are the maintained technical guides. Release and legal policy documents remain at the repository root: [CHANGELOG.md](CHANGELOG.md), [VERSIONING.md](VERSIONING.md), [RELEASING.md](RELEASING.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Project
 
 - Application ID: `com.waizusora.flowery`
 - License: [Apache-2.0](LICENSE)
-- USB host library: [libusb 1.0.30](https://github.com/libusb/libusb/releases/tag/v1.0.30) ([LGPL-2.1](LICENSES/LGPL-2.1.txt)), linked as a shared object — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- USB host library: [libusb 1.0.30](https://github.com/libusb/libusb/releases/tag/v1.0.30) ([LGPL-2.1](LICENSES/LGPL-2.1.txt)), linked as a shared object — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

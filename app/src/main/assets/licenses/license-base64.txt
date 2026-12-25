@@ -1,0 +1,7 @@
+COMPONENT: base64
+VERSION: 0.23.1
+PURPOSE: Embedded artwork encoding
+UPSTREAM COPYRIGHT / ATTRIBUTION: Copyright (c) 2015 Alice Maz
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

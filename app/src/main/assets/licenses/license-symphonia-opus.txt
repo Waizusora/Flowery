@@ -1,0 +1,7 @@
+COMPONENT: Symphonia Opus
+VERSION: 0.1.1
+PURPOSE: Pure-Rust Opus decoding
+UPSTREAM COPYRIGHT / ATTRIBUTION: The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution
+SPDX LICENSE: MPL-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

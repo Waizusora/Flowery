@@ -1,6 +1,6 @@
 use jni::objects::JClass;
 use jni::sys::{jint, jlong};
-use jni::JNIEnv;
+use jni::EnvUnowned;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -89,28 +89,28 @@ fn destroy_controller(handle: jlong) {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreatePlaybackController(
-    _env: JNIEnv, _class: JClass,
+    _env: EnvUnowned<'_>, _class: JClass,
 ) -> jlong {
     create_controller()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeTransitionPlaybackController(
-    _env: JNIEnv, _class: JClass, handle: jlong, event: jint,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, event: jint,
 ) -> jint {
     transition_handle(handle, event)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackControllerState(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jint {
     state_for_handle(handle)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDestroyPlaybackController(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) {
     destroy_controller(handle)
 }

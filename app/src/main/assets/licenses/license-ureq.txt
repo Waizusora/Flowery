@@ -1,0 +1,7 @@
+COMPONENT: ureq
+VERSION: 3.6.0
+PURPOSE: HTTPS client for lyrics lookup
+UPSTREAM COPYRIGHT / ATTRIBUTION: Sean McArthur and ureq contributors
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

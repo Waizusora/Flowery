@@ -1,0 +1,7 @@
+COMPONENT: yaml_serde
+VERSION: 0.10
+PURPOSE: Serde-compatible YAML parsing for lyrics
+UPSTREAM COPYRIGHT / ATTRIBUTION: YAML Organization; original serde_yaml work by David Tolnay
+SPDX LICENSE: MIT OR Apache-2.0
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

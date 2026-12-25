@@ -31,8 +31,27 @@ internal data class UsbDeviceIdentity(
     val productId: Int
 )
 
-internal fun isAutoDopEligible(dsdRateHz: Int?, dopAuthorized: Boolean): Boolean =
-    dopAuthorized && (dsdRateHz == 2_822_400 || dsdRateHz == 5_644_800)
+internal fun isAutoDopEligible(dsdRateHz: Int?): Boolean =
+    dsdRateHz == 2_822_400 || dsdRateHz == 5_644_800
+
+internal fun selectAutoDsdOutputMode(
+    nativeSupported: Boolean,
+    dopSupported: Boolean
+): DsdUsbTransportMode = when {
+    nativeSupported -> DsdUsbTransportMode.NativeDsd
+    dopSupported -> DsdUsbTransportMode.Dop
+    else -> DsdUsbTransportMode.Pcm
+}
+
+internal fun shouldFallbackFromAutoDopToPcm(
+    requestedMode: DsdUsbTransportMode,
+    selectedMode: DsdUsbTransportMode,
+    confirmedRateHz: Int?,
+    expectedCarrierRateHz: Int
+): Boolean =
+    requestedMode == DsdUsbTransportMode.Auto &&
+        selectedMode == DsdUsbTransportMode.Dop &&
+        confirmedRateHz != expectedCarrierRateHz
 
 internal fun isHardwareVolumeAvailableForTransport(dataFormat: Int): Boolean =
     dataFormat !in 4..6
@@ -765,7 +784,11 @@ internal class UsbNativePlaybackSession private constructor(
                 )
                 return callbackReceived && granted && hasPermission
             } finally {
-                runCatching { context.unregisterReceiver(receiver) }
+                try {
+                    context.unregisterReceiver(receiver)
+                } catch (_: Throwable) {
+                    // Permission receiver cleanup is best-effort after the result is determined.
+                }
             }
         }
 
@@ -777,18 +800,12 @@ internal class UsbNativePlaybackSession private constructor(
             sourceBits: Int,
             sourceDataFormat: Int,
             dsdTransportMode: DsdUsbTransportMode = DsdUsbTransportMode.Auto,
-            allowDop: Boolean = false,
             forcedUac2OutputRateHz: Int? = null
         ): Result<UsbNativePlaybackSession> {
             if (decoderHandle <= 0L || sampleRate <= 0 || channels !in 1..8 ||
                 sourceBits !in 1..32 || sourceDataFormat !in 1..3 ||
-                forcedUac2OutputRateHz?.let { it <= 0 } == true ||
-                (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)) {
-                return Result.failure(IllegalArgumentException(
-                    if (dsdTransportMode == DsdUsbTransportMode.Dop && !allowDop)
-                        "DoP requires explicit user authorization"
-                    else "Invalid USB playback source format"
-                ))
+                forcedUac2OutputRateHz?.let { it <= 0 } == true) {
+                return Result.failure(IllegalArgumentException("Invalid USB playback source format"))
             }
             val dsdSourceInfo = NativeAudio.nativeGetDsdSourceInfo(decoderHandle)
             if (dsdSourceInfo == null) {
@@ -999,7 +1016,7 @@ internal class UsbNativePlaybackSession private constructor(
                                 )
                                 Log.i(
                                     "FloweryUsbNative",
-                                    "USB_DSD_PCM_PLAN sourceDsdRateHz=${dsdSourceInfo?.getOrNull(0) ?: -1} " +
+                                    "USB_DSD_PCM_PLAN sourceDsdRateHz=${dsdSourceInfo.getOrNull(0)} " +
                                         "plannedOutputRateHz=$outputRate actualDecimatorRateHz=$decimatorRate " +
                                         "pcmResampler=${if (requiresPcmResampling) "$decimatorRate->$outputRate" else "none"}"
                                 )
@@ -1069,7 +1086,7 @@ internal class UsbNativePlaybackSession private constructor(
                     }
                     fun dopPlan(rate: Int): JSONObject {
                         val plan = JSONObject(
-                            NativeAudio.nativePlanUsbDop(rawDescriptors, device.vendorId, device.productId, rate, channels, allowDop)
+                            NativeAudio.nativePlanUsbDop(rawDescriptors, device.vendorId, device.productId, rate, channels, true)
                         )
                         if (plan.optBoolean("ok")) {
                             val outputRate = plan.optInt("output_sample_rate", -1)
@@ -1120,37 +1137,34 @@ internal class UsbNativePlaybackSession private constructor(
                             dopPlan(rate)
                         }
                         DsdUsbTransportMode.Auto -> {
-                            if (dsdRate != null && dsdRate % 64 == 0) {
-                                val nativePlan = JSONObject(
-                                    NativeAudio.nativePlanUsbNativeDsd(rawDescriptors, device.vendorId, device.productId, dsdRate, channels)
-                                )
-                                if (nativePlan.optBoolean("ok") &&
-                                    validateUac2NativeDsdCandidate(nativePlan)
-                                ) {
-                                    selectedDsdMode = DsdUsbTransportMode.NativeDsd
-                                    nativePlan
-                                } else {
-                                    val automaticDopPlan = if (isAutoDopEligible(dsdRate, allowDop)) {
-                                        runCatching { dopPlan(dsdRate!!) }.getOrNull()
-                                    } else null
-                                    if (automaticDopPlan?.optBoolean("ok") == true) {
-                                        selectedDsdMode = DsdUsbTransportMode.Dop
-                                        Log.i("FloweryUsbNative", "USB_DSD_AUTO_SELECTION mode=dop originalDsdRateHz=$dsdRate authorized=$allowDop")
-                                        automaticDopPlan
-                                    } else {
-                                        selectedDsdMode = DsdUsbTransportMode.Pcm
-                                        Log.i(
-                                            "FloweryUsbNative",
-                                            "USB_DSD_AUTO_SELECTION mode=pcm originalDsdRateHz=${dsdRate ?: -1} " +
-                                                "dopEligible=${isAutoDopEligible(dsdRate, allowDop)} " +
-                                                "dopAvailable=${automaticDopPlan?.optBoolean("ok") == true}"
-                                        )
-                                        planBestDsdPcm()
+                            val nativePlan = if (dsdRate != null && dsdRate % 64 == 0) {
+                                JSONObject(
+                                    NativeAudio.nativePlanUsbNativeDsd(
+                                        rawDescriptors, device.vendorId, device.productId, dsdRate, channels
+                                    )
+                                ).also { candidate ->
+                                    if (candidate.optBoolean("ok")) {
+                                        validateUac2NativeDsdCandidate(candidate)
                                     }
                                 }
-                            } else {
-                                selectedDsdMode = DsdUsbTransportMode.Pcm
-                                planBestDsdPcm()
+                            } else null
+                            val nativeSupported = nativePlan?.optBoolean("ok") == true
+                            val automaticDopPlan = if (!nativeSupported && isAutoDopEligible(dsdRate)) {
+                                runCatching { dopPlan(dsdRate!!) }.getOrNull()
+                            } else null
+                            val dopSupported = automaticDopPlan?.optBoolean("ok") == true
+                            selectedDsdMode = selectAutoDsdOutputMode(nativeSupported, dopSupported)
+                            Log.i(
+                                "FloweryUsbNative",
+                                "USB_DSD_AUTO_SELECTION mode=${selectedDsdMode.name.lowercase()} " +
+                                    "originalDsdRateHz=${dsdRate ?: -1} nativeAvailable=$nativeSupported " +
+                                    "dopEligible=${isAutoDopEligible(dsdRate)} dopAvailable=$dopSupported"
+                            )
+                            when (selectedDsdMode) {
+                                DsdUsbTransportMode.NativeDsd -> nativePlan!!
+                                DsdUsbTransportMode.Dop -> automaticDopPlan!!
+                                DsdUsbTransportMode.Pcm -> planBestDsdPcm()
+                                DsdUsbTransportMode.Auto -> error("Auto DSD mode must resolve to a concrete output")
                             }
                         }
                     }
@@ -1530,6 +1544,21 @@ internal class UsbNativePlaybackSession private constructor(
                         native.close()
                         lastError = probedRate.exceptionOrNull()
                             ?: IllegalStateException("Unable to probe the active UAC2 clock path")
+                        if (shouldFallbackFromAutoDopToPcm(
+                                dsdTransportMode, selectedDsdMode, null, outputRate
+                            )
+                        ) {
+                            Log.w(
+                                "FloweryUsbNative",
+                                "USB_DSD_AUTO_SELECTION mode=pcm reason=dop-clock-probe-failed " +
+                                    "requiredCarrierRateHz=$outputRate",
+                                lastError
+                            )
+                            return open(
+                                context, decoderHandle, sampleRate, channels, sourceBits,
+                                sourceDataFormat, DsdUsbTransportMode.Pcm
+                            )
+                        }
                         Log.w(
                             "FloweryUsbNative",
                             "UAC2_CLOCK_PROBE_REJECTED device=${device.deviceName} requestedOutputRate=$outputRate",
@@ -1538,6 +1567,21 @@ internal class UsbNativePlaybackSession private constructor(
                         continue
                     }
                     val confirmedRate = probedRate.getOrThrow()
+                    if (shouldFallbackFromAutoDopToPcm(
+                            dsdTransportMode, selectedDsdMode, confirmedRate, outputRate
+                        )
+                    ) {
+                        native.close()
+                        Log.w(
+                            "FloweryUsbNative",
+                            "USB_DSD_AUTO_SELECTION mode=pcm reason=dop-carrier-clock-unavailable " +
+                                "requiredCarrierRateHz=$outputRate confirmedClockRateHz=$confirmedRate"
+                        )
+                        return open(
+                            context, decoderHandle, sampleRate, channels, sourceBits,
+                            sourceDataFormat, DsdUsbTransportMode.Pcm
+                        )
+                    }
                     if (forcedUac2OutputRateHz == null) {
                         // This first transport plan resolves the active clock topology.
                         // Re-enter planning so the final PCM and transport plans are
@@ -1555,7 +1599,6 @@ internal class UsbNativePlaybackSession private constructor(
                             sourceBits,
                             sourceDataFormat,
                             dsdTransportMode,
-                            allowDop,
                             confirmedRate
                         )
                         if (rebuilt.isSuccess) return rebuilt

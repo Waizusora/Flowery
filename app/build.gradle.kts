@@ -1,9 +1,8 @@
+import com.waizusora.flowery.build.DownloadInterFont
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.net.URL
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -11,42 +10,44 @@ val signingStorePath = System.getenv("FLOWERY_KEYSTORE_PATH")
 val signingStorePassword = System.getenv("KEYSTORE_PASSWORD")
 val signingKeyAlias = System.getenv("KEY_ALIAS")
 val signingKeyPassword = System.getenv("KEY_PASSWORD")
+val appVersion = System.getenv("APP_VERSION")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val appVersionMatch = Regex(
+    """^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9]))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"""
+).matchEntire(appVersion) ?: error("APP_VERSION must be a valid Flowery SemVer version")
+val versionMajor = appVersionMatch.groupValues[1].toLong()
+val versionMinor = appVersionMatch.groupValues[2].toLong()
+val versionPatch = appVersionMatch.groupValues[3].toLong()
+val preReleaseStage = appVersionMatch.groupValues[4]
+val preReleaseNumber = appVersionMatch.groupValues[5].toLongOrNull() ?: 0L
+require(versionMajor <= 20 && versionMinor <= 999 && versionPatch <= 999) {
+    "APP_VERSION exceeds Flowery's supported Android versionCode range"
+}
+val versionCodeBase = versionMajor * 100_000_000L + versionMinor * 100_000L + versionPatch * 100L
+val floweryVersionCode = when (preReleaseStage) {
+    "alpha" -> versionCodeBase + preReleaseNumber
+    "beta" -> versionCodeBase + 10L + preReleaseNumber
+    "rc" -> versionCodeBase + 20L + preReleaseNumber
+    else -> versionCodeBase + 99L
+}
+require(floweryVersionCode in 1..2_100_000_000L) { "APP_VERSION produces an invalid Android versionCode" }
 
-// Pin the upstream font source to an immutable Google Fonts commit.
-val interRevision = "dbfdcd6cf817c18d0ea706577a40d9c490f2d821"
-val generatedInterRes = layout.buildDirectory.dir("generated/inter-res/main")
-val interFile = generatedInterRes.map { it.file("font/inter.ttf") }
-
-val downloadInter by tasks.registering {
-    val outputFile = interFile
-    outputs.file(outputFile)
-    outputs.upToDateWhen { outputFile.get().asFile.isFile && outputFile.get().asFile.length() > 100_000 }
-    doLast {
-        val destination = outputFile.get().asFile
-        if (!destination.isFile || destination.length() <= 100_000) {
-            destination.parentFile.mkdirs()
-            val source = URL("https://raw.githubusercontent.com/google/fonts/$interRevision/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf")
-            val temporary = destination.resolveSibling(destination.name + ".download")
-            source.openStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-            require(temporary.length() > 100_000) { "Downloaded Inter font is unexpectedly small." }
-            check(temporary.renameTo(destination)) { "Unable to install the Inter font resource." }
-        }
-    }
+val downloadInter = tasks.register<DownloadInterFont>("downloadInterFont") {
+    outputDirectory.set(layout.buildDirectory.dir("generated/inter-res/main"))
 }
 
 android {
     namespace = "com.waizusora.flowery"
-    compileSdk = 35
-    ndkVersion = "27.2.12479018"
-
-    sourceSets.getByName("main").res.srcDir(generatedInterRes)
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "36.0.0"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.waizusora.flowery"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = floweryVersionCode.toInt()
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -82,24 +83,32 @@ android {
     packaging { jniLibs.useLegacyPackaging = false }
 }
 
-tasks.named("preBuild").configure { dependsOn(downloadInter) }
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(
+            downloadInter,
+            DownloadInterFont::getOutputDirectory
+        )
+    }
+}
 
 dependencies {
-    // Keep Kotlin stdlib platform artifacts aligned with the Kotlin 2.4.21 compiler.
-    // Older transitive metadata (for example coroutines 1.7.x) may request 1.8.20.
+    // Keep legacy Kotlin stdlib platform artifacts aligned with the Kotlin compiler.
+    // Older transitive metadata may request an earlier stdlib version.
     constraints {
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.4.21")
-        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.5.0")
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0")
     }
 
-    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.documentfile:documentfile:1.1.0")
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core:1.20.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.14.2")

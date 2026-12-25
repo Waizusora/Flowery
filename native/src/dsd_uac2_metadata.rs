@@ -47,7 +47,7 @@ impl Uac2NativeDsdMetadata {
         let word_bytes = match self.packing.as_str() { "ByteInterleaved" => 1, "Word16Le" => 2, "Word32Le" | "Word32Be" => 4, _ => return Err("Unsupported UAC2 Native DSD packing identifier".into()) };
         if usize::from(self.subslot_bytes) % word_bytes != 0 { return Err("UAC2 subslot size is incompatible with packing word size".into()); }
         if !matches!(self.bit_order.as_str(), "MostSignificantBitFirst" | "LeastSignificantBitFirst") { return Err("Unsupported UAC2 Native DSD bit-order identifier".into()); }
-        if self.clock_divisor == 0 || self.dsd_rate == 0 || self.transport_rate == 0 || self.dsd_rate % u32::from(self.clock_divisor) != 0 || self.dsd_rate / u32::from(self.clock_divisor) != self.transport_rate { return Err("UAC2 DSD and transport rates do not match the declared clock divisor".into()); }
+        if self.clock_divisor == 0 || self.dsd_rate == 0 || self.transport_rate == 0 || !self.dsd_rate.is_multiple_of(u32::from(self.clock_divisor)) || self.dsd_rate / u32::from(self.clock_divisor) != self.transport_rate { return Err("UAC2 DSD and transport rates do not match the declared clock divisor".into()); }
         if self.clock_source_entity_id == 0 || !matches!(self.clock_source_controls & 0x03, 1 | 3) { return Err("UAC2 Clock Source frequency control is absent or has an invalid entity ID".into()); }
         if self.clock_path_entities.is_empty() || self.clock_path_entities.len() > 16 || self.clock_path_entities.last() != Some(&self.clock_source_entity_id) || self.clock_path_entities.contains(&0) { return Err("UAC2 clock path is empty, oversized, or does not terminate at its Clock Source".into()); }
         let mut unique = self.clock_path_entities.clone(); unique.sort_unstable(); unique.dedup();
@@ -166,6 +166,7 @@ fn profile_matches_metadata(
 
 /// Revalidate the versioned contract at the native transfer boundary and
 /// authorize its packing only through the exact production VID/PID profile.
+#[cfg(target_os = "android")]
 pub(crate) fn resolve_profile_for_transfer(
     json: &str,
     descriptors: &[u8],

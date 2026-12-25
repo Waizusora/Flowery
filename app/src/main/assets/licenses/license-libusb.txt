@@ -1,0 +1,7 @@
+COMPONENT: libusb
+VERSION: 1.0.30
+PURPOSE: Shared native USB host library
+UPSTREAM COPYRIGHT / ATTRIBUTION: libusb project contributors
+SPDX LICENSE: LGPL-2.1-or-later
+
+The full license text is displayed from the corresponding shared SPDX license asset.

@@ -1,43 +1,74 @@
 # Building Flowery
 
-## Prerequisites
+## Requirements
 
-Install the following tools:
+Use the pinned toolchain below for reproducible local builds:
 
-- JDK 17
-- Gradle 8.14.8
-- Android SDK Platform 35
-- Android Build Tools 35.0.0
-- Android NDK 27.2.12479018
-- CMake 3.22.1
-- Rust stable toolchain with rustc 1.87 or newer
-- Rust Android targets:
-  - `aarch64-linux-android` (Android ABI `arm64-v8a`)
-  - `x86_64-linux-android` (Android ABI `x86_64`)
-- `cargo-ndk`
-- `pkg-config` and the host libusb 1.0 development package for native host tests (for example, `libusb-1.0-0-dev` on Ubuntu)
-- Host C build tools (`make`, a C compiler, `curl`, `tar`, and `file`) for the Android libusb build script
+| Tool | Version |
+|---|---|
+| JDK | 17 |
+| Gradle | 9.9.4 |
+| Android Gradle Plugin | 9.5.2 |
+| Kotlin Compose Compiler Plugin | 2.5.0 |
+| Android compile SDK | 37.2 (API 37, minor API 2) |
+| Android Build Tools | 36.0.0 |
+| Android NDK | 30.0.16248370 |
+| Rust | stable, rustc 1.95 or newer |
+| cargo-ndk | current locked installation |
 
-Flowery builds native Android libraries only for 64-bit ARM and 64-bit x86 devices. The 32-bit ARM ABI (`armeabi-v7a`) is not supported.
+Install Rust targets for the supported 64-bit ABIs:
 
-The Android Gradle configuration sets minSdk 26, targetSdk 35, and Java/Kotlin target 17.
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk --locked
+```
 
-## Test Rust and build Android native libraries
+Flowery supports `arm64-v8a` and `x86_64`. The 32-bit `armeabi-v7a` ABI is not built.
 
-Run host tests first; they link against the host libusb development package:
+The Android Gradle configuration uses `minSdk 26`, `targetSdk 36`, and Java/Kotlin target 17. Android Gradle Plugin 9 provides built-in Kotlin support.
+
+## Android SDK installation
+
+The CI workflow uses the official Android CLI installer and package manager. It does not use the legacy `android-actions/setup-android` action or call `sdkmanager` directly.
+
+On Linux, install the CLI and required SDK packages:
+
+```bash
+curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+export PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+mkdir -p "$ANDROID_HOME"
+
+android --sdk="$ANDROID_HOME" sdk install \
+  platform-tools \
+  platforms/android-37.2 \
+  platforms/android-36 \
+  build-tools/36.0.0 \
+  ndk/30.0.16248370
+```
+
+Set `ANDROID_HOME` and `ANDROID_SDK_ROOT` to the SDK location used by your machine. Confirm `android`, `adb`, and the pinned NDK compiler are available before building.
+
+## Build native Android libraries
+
+Install the host libusb development package and standard C build tools first. On Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y libusb-1.0-0-dev pkg-config build-essential curl tar file
+```
+
+Run native host tests, build the pinned shared libusb library, and cross-compile both Android ABIs:
 
 ```bash
 cd native
 cargo test --locked
 cd ..
-```
 
-Build the shared Android libusb 1.0.30 libraries, then compile each ABI with
-its matching `pkg-config` metadata. The ABI-specific loop is required because
-`libusb1-sys` must resolve the correct target library for each cross-build:
-
-```bash
 bash scripts/build_android_libusb_shared.sh
+
 cd native
 for abi in arm64-v8a x86_64; do
   export PKG_CONFIG_PATH="$PWD/prebuilt/libusb/$abi/lib/pkgconfig"
@@ -46,7 +77,9 @@ done
 cd ..
 ```
 
-If `Cargo.lock` is not present or is intentionally being refreshed, generate it before using `--locked`:
+The libusb build script validates the pinned NDK package metadata before invoking the NDK toolchain. Do not substitute an arbitrary installed NDK version.
+
+If the native lockfile is intentionally absent or needs refreshing, generate it before running locked tests:
 
 ```bash
 cd native
@@ -54,59 +87,40 @@ cargo generate-lockfile
 cargo test --locked
 ```
 
-## Build Android APKs
-
-With Android SDK, NDK, and CMake installed:
+## Build and test Android
 
 ```bash
-gradle --no-daemon assembleDebug assembleRelease
+gradle --no-daemon --warning-mode all \
+  testDebugUnitTest \
+  compileDebugAndroidTestKotlin \
+  assembleDebug \
+  assembleRelease \
+  lintDebug
 ```
 
-Typical output locations:
+Typical APK output directories:
 
-- Debug APK: `app/build/outputs/apk/debug/`
-- Release APK: `app/build/outputs/apk/release/`
+- Debug: `app/build/outputs/apk/debug/`
+- Release: `app/build/outputs/apk/release/`
 
-A release build is unsigned unless signing is configured.
+A release APK is unsigned unless signing is configured.
 
-## Configure release signing
+## Release signing
 
 The Gradle build reads these environment variables:
 
-- `FLOWERY_KEYSTORE_PATH`: filesystem path to a JKS or PKCS12 keystore.
+- `FLOWERY_KEYSTORE_PATH`: JKS or PKCS12 keystore path.
 - `KEYSTORE_PASSWORD`: keystore password.
 - `KEY_ALIAS`: signing key alias.
 - `KEY_PASSWORD`: signing key password.
 
-Do not place signing material in source control. Keep keystore files and passwords in a secure secret store.
+Never commit signing material. Store keystores and credentials in a secure secret manager.
 
-## GitHub Actions
-
-The workflow at `.github/workflows/build.yml` runs for:
-
-- Pushes to `main` and `try`.
-- Pull requests.
-- Tags matching `v*`.
-- Manual workflow dispatch.
-
-The build job configures JDK 17 and Gradle 8.14.8, installs Android SDK Platform 35, Build Tools 35.0.0, and NDK 27.2.12479018, then installs Rust stable with the `aarch64-linux-android` and `x86_64-linux-android` targets. It generates the native Cargo lockfile, runs native Rust unit tests and lyric-fixture checks, verifies the Kotlin/native JNI contract, builds the shared libusb 1.0.30 libraries, runs Android-target Clippy and native test-target compilation for both ABIs, runs Android JVM tests and lint, assembles debug and release APKs, and runs connected Android instrumentation tests on an API 35 x86_64 emulator. It validates and uploads the `flowery-audio-benchmark` and `flowery-sqlite-benchmark` CSV artifacts. These CI checks do not replace physical USB DAC validation.
-
-The workflow uploads APKs as the `flowery-apks` artifact. A tag matching `v*` also publishes the release APK through GitHub Releases.
-
-Configure these repository secrets for signed CI releases:
-
-- `KEYSTORE_BASE64`: Base64-encoded keystore contents.
-- `KEYSTORE_PASSWORD`: keystore password.
-- `KEY_ALIAS`: signing key alias.
-- `KEY_PASSWORD`: signing key password.
-
-If the secrets are absent, CI still assembles the release variant but does not sign it.
+CI uses `KEYSTORE_BASE64` to provide the keystore and the same password/alias variables. Without the secrets, CI still assembles the release variant but leaves it unsigned.
 
 ## Troubleshooting
 
-### Rust target is missing
-
-Install the supported Android targets with rustup:
+### Rust Android target is missing
 
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -114,16 +128,20 @@ rustup target add aarch64-linux-android x86_64-linux-android
 
 ### cargo-ndk is unavailable
 
-Install it with:
-
 ```bash
 cargo install cargo-ndk --locked
 ```
 
-### Native build cannot find the Android NDK
+### Gradle cannot find the Android SDK or NDK
 
-Confirm that Android Studio/SDK Manager installed NDK version `27.2.12479018` and that the Android Gradle Plugin can locate the SDK.
+Confirm that `ANDROID_HOME` and `ANDROID_SDK_ROOT` point to the same SDK installation and that `ndk/30.0.16248370/package.xml` exists.
 
 ### Release APK is unsigned
 
-This is expected unless a keystore path and all signing credentials are configured. Never commit credentials to resolve this warning.
+This is expected when signing credentials are not configured. Do not add credentials to source control to remove the warning.
+
+## Related documentation
+
+- [Architecture](ARCHITECTURE.md) explains the application and native audio implementation.
+- [Physical testing](PHYSICAL_TEST.md) contains device test procedures and ADB capture commands.
+- [Validation](VALIDATION.md) describes automated tests, CI gates, emulator configuration, and quality requirements.

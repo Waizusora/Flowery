@@ -2,7 +2,7 @@ use crate::streaming::{decoder_ref, StreamDecoder};
 use crate::playback_policy::select_playback_route;
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint, jlong, jlongArray, JNI_FALSE, JNI_TRUE};
-use jni::JNIEnv;
+use jni::EnvUnowned;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -70,7 +70,7 @@ pub(crate) fn has_other_active_aaudio_session(handle: jlong) -> bool {
             *other_handle != handle
                 && session.route == 0
                 && !session.cancelled.load(Ordering::Acquire)
-                && !matches!(session.phase.load(Ordering::Acquire) as i32, 5 | 6 | 7)
+                && !matches!(session.phase.load(Ordering::Acquire) as i32, 5..=7)
         })
 }
 
@@ -98,12 +98,12 @@ fn is_completed_stop_noop(current: i32, command: i32) -> bool {
 fn valid_phase_transition(current: i32, next: i32) -> bool {
     if current == next { return true; }
     match current {
-        0 => matches!(next, 1 | 6 | 7),
-        1 => matches!(next, 2 | 6 | 7),
-        2 => matches!(next, 3 | 4 | 5 | 6 | 7),
-        3 => matches!(next, 2 | 6 | 7),
-        4 => matches!(next, 5 | 6 | 7),
-        5 | 6 | 7 => false,
+        0 => matches!(next, 1 | 6..=7),
+        1 => matches!(next, 2 | 6..=7),
+        2 => matches!(next, 3..=7),
+        3 => matches!(next, 2 | 6..=7),
+        4 => matches!(next, 5..=7),
+        5..=7 => false,
         _ => false,
     }
 }
@@ -144,26 +144,28 @@ pub(super) fn transition_session_phase(session: &SessionState, next: i32) -> boo
 /// Creates a native playback session and selects its output route from decoder metadata.
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlaybackSession(
-    mut env: JNIEnv, _class: JClass, decoder_handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, decoder_handle: jlong,
 ) -> jlongArray {
+    unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
+        Ok({
     let Some(decoder) = decoder_ref(decoder_handle) else {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid stream decoder handle");
-        return std::ptr::null_mut();
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid stream decoder handle");
+        return Ok(std::ptr::null_mut());
     };
     let (source_rate, channels, source_bits, source_data_format) = {
         #[allow(unused_mut)]
         let mut guard = decoder.lock().unwrap_or_else(|error| error.into_inner());
         #[cfg(target_os = "android")]
         if let Err(error) = guard.prime_output_format() {
-            let _ = env.throw_new("java/lang/IllegalStateException", error);
-            return std::ptr::null_mut();
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
+            return Ok(std::ptr::null_mut());
         }
         guard.playback_metadata()
     };
     let route = select_playback_route();
     let output = match env.new_long_array(6) {
         Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
+        Err(_) => return Ok(std::ptr::null_mut()),
     };
     let session_handle = register_session(SessionState {
         epoch: AtomicU64::new(0),
@@ -179,8 +181,8 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         last_seek_position_ms: AtomicI64::new(-1),
     });
     if session_handle == 0 {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Unable to allocate playback session handle");
-        return std::ptr::null_mut();
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Unable to allocate playback session handle");
+        return Ok(std::ptr::null_mut());
     }
     let values: [jlong; 6] = [
         session_handle,
@@ -190,34 +192,39 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         source_bits as jlong,
         source_data_format as jlong,
     ];
-    if env.set_long_array_region(&output, 0, &values).is_err() {
+    if output.set_region(env, 0, &values).is_err() {
         registry().lock().unwrap_or_else(|error| error.into_inner()).remove(&session_handle);
-        return std::ptr::null_mut();
+        return Ok(std::ptr::null_mut());
     }
     output.into_raw()
+
+        })
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 /// Applies a playback lifecycle command under the session gate. Commands 0..=7
 /// are lifecycle phases; command 8 advances the seek epoch without changing phase.
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionCommand(
-    mut env: JNIEnv, _class: JClass, handle: jlong, command: jint,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, command: jint,
 ) -> jlong {
+    unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     let Some(session) = session_ref(handle) else {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback session is no longer valid");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback session is no longer valid");
         return -1;
     };
     let _gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
     if command == 8 {
         if session.route == 0 {
-            let _ = env.throw_new("java/lang/IllegalStateException", "AAudio seeks must be submitted as native seek requests");
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio seeks must be submitted as native seek requests");
             return -1;
         }
         return advance_epoch(&session.epoch, &session.cancelled)
             .map(|epoch| epoch as jlong).unwrap_or(-1);
     }
     if !(0..=7).contains(&command) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid playback session command");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid playback session command");
         return -1;
     }
     if session.cancelled.load(Ordering::Acquire) && command != SessionPhase::Cancelled as jint {
@@ -230,7 +237,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSess
         return 0;
     }
     if !valid_phase_transition(current, command) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid playback session command transition");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Invalid playback session command transition");
         return -1;
     }
     store_session_phase(&session.phase, &session.cancelled, command);
@@ -257,7 +264,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSess
                 session.phase.store(current as i64, Ordering::Release);
             }
             drop(rollback_gate);
-            let _ = env.throw_new(
+            let _ = crate::jni_helpers::throw_new(env, 
                 "java/lang/IllegalStateException",
                 format!("Unable to apply AAudio session command (error {result})"),
             );
@@ -269,34 +276,39 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSess
         crate::aaudio::stop_output_for_session(handle);
     }
     0
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRequestPlaybackSessionSeek(
-    mut env: JNIEnv, _class: JClass, handle: jlong, position_ms: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong, position_ms: jlong,
     max_frames: jint, segment_start_ms: jlong, segment_end_ms: jlong,
 ) -> jlong {
+    unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
+        Ok((|| -> jlong {
     if position_ms < 0 || max_frames <= 0 || segment_start_ms < 0 ||
         segment_end_ms < -1 || (segment_end_ms >= 0 && segment_end_ms < segment_start_ms) {
-        let _ = env.throw_new("java/lang/IllegalArgumentException", "Invalid AAudio seek request");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid AAudio seek request");
         return -1;
     }
     let Some(session) = session_ref(handle) else {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback session is no longer valid");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback session is no longer valid");
         return -1;
     };
     if session.route != 0 {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Seek requests are only accepted by AAudio sessions");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Seek requests are only accepted by AAudio sessions");
         return -1;
     }
     let gate = session.gate.lock().unwrap_or_else(|error| error.into_inner());
     let phase = session.phase.load(Ordering::Acquire) as i32;
     if session.cancelled.load(Ordering::Acquire) || !matches!(phase, 2 | 3) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "AAudio session is not seekable in its current state");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio session is not seekable in its current state");
         return -1;
     }
     let Some(epoch) = advance_epoch(&session.epoch, &session.cancelled) else {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Playback seek epoch is exhausted or cancelled");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback seek epoch is exhausted or cancelled");
         return -1;
     };
     *session.seek_error.lock().unwrap_or_else(|error| error.into_inner()) = String::new();
@@ -316,7 +328,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRequestPlayb
             Some(error) => {
                 session.error_code.store(error, Ordering::Release);
                 transition_session_phase(&session, SessionPhase::Failed as i32);
-                let _ = env.throw_new(
+                let _ = crate::jni_helpers::throw_new(env, 
                     "java/lang/IllegalStateException",
                     format!("Unable to pause AAudio output for seek (error {error})"),
                 );
@@ -325,17 +337,20 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRequestPlayb
             None => {
                 session.error_code.store(-904, Ordering::Release);
                 transition_session_phase(&session, SessionPhase::Failed as i32);
-                let _ = env.throw_new("java/lang/IllegalStateException", "AAudio output is unavailable during seek");
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio output is unavailable during seek");
                 return -1;
             }
         }
     }
     epoch as jlong
+
+        })())
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackSessionSeekPosition(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jlong {
     session_ref(handle)
         .map(|session| session.last_seek_position_ms.load(Ordering::Acquire) as jlong)
@@ -344,7 +359,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSessionIsCancelled(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jboolean {
     if session_ref(handle).map(|session| session.cancelled.load(Ordering::Acquire)).unwrap_or(true) {
         JNI_TRUE
@@ -353,24 +368,29 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackSess
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackSessionError(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jint {
     session_ref(handle).map(|session| session.error_code.load(Ordering::Acquire)).unwrap_or(-1)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackSessionSeekError(
-    env: JNIEnv, _class: JClass, handle: jlong,
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jni::sys::jstring {
+    unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jstring> {
+        Ok({
     let detail = session_ref(handle)
         .map(|session| session.seek_error.lock().unwrap_or_else(|error| error.into_inner()).clone())
         .unwrap_or_else(|| "Playback session is no longer valid".to_string());
     env.new_string(detail).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
+
+        })
+    }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeClosePlaybackSession(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) {
     if handle > 0 {
         let session = registry()

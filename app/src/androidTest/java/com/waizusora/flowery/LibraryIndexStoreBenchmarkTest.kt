@@ -164,7 +164,7 @@ class LibraryIndexStoreBenchmarkTest {
                 if (parts.size != 2) null else parts[0].trim() to parts[1].trim().toLong()
             }.toMap()
         }.getOrDefault(emptyMap())
-        return ProcessSnapshot(Process.getElapsedCpuTime(), Debug.getPss().toLong(), io)
+        return ProcessSnapshot(Process.getElapsedCpuTime(), Debug.getPss(), io)
     }
 
     private fun ioDelta(after: ProcessSnapshot, before: ProcessSnapshot, key: String): Long =

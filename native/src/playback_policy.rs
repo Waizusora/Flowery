@@ -1,6 +1,6 @@
 use jni::objects::JClass;
 use jni::sys::jint;
-use jni::JNIEnv;
+use jni::EnvUnowned;
 
 const MIN_OUTPUT_RING_CAPACITY_FRAMES: u64 = 32_768;
 const MIN_AAUDIO_QUEUE_TARGET_FRAMES: u64 = 8_192;
@@ -51,14 +51,14 @@ fn low_watermark_frames(sample_rate: i32, capacity_frames: i32) -> i32 {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeRingCapacityFrames(
-    _env: JNIEnv, _class: JClass, sample_rate: jint,
+    _env: EnvUnowned<'_>, _class: JClass, sample_rate: jint,
 ) -> jint {
     ring_capacity_frames(sample_rate)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackLowWatermarkFrames(
-    _env: JNIEnv, _class: JClass, sample_rate: jint, capacity_frames: jint,
+    _env: EnvUnowned<'_>, _class: JClass, sample_rate: jint, capacity_frames: jint,
 ) -> jint {
     low_watermark_frames(sample_rate, capacity_frames)
 }

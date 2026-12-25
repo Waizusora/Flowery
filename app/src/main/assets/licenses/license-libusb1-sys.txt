@@ -1,0 +1,7 @@
+COMPONENT: libusb1-sys
+VERSION: 0.7.x
+PURPOSE: Rust bindings for USB host transport
+UPSTREAM COPYRIGHT / ATTRIBUTION: Copyright (c) 2015 David Cuddeback; 2019 Ilya Averyanov
+SPDX LICENSE: MIT
+
+Retain all upstream notices and the complete license text supplied by the applicable license document.

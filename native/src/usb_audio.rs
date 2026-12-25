@@ -142,11 +142,10 @@ fn valid_feedback_association(
         // and is not treated as explicit feedback here.
         (0x20 | 0x30, Some(1), Some(data_address)) => {
             synchronization_address.is_none()
-                && match feedback_endpoints {
-                    [(candidate, _, _)]
-                        if (candidate & 0x80) != (data_address & 0x80) => true,
-                    _ => false,
-                }
+                && matches!(
+                    feedback_endpoints,
+                    [(candidate, _, _)] if (candidate & 0x80) != (data_address & 0x80)
+                )
         }
         (0x20 | 0x30, Some(0 | 2 | 3), Some(_)) => {
             synchronization_address.is_none() && feedback_endpoints.is_empty()
@@ -1235,6 +1234,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn rejects_feedback_endpoint_with_nonzero_synchronization_type() {
         let descriptors = [
             9, 4, 1, 0, 0, 1, 2, 0, 0,
@@ -1248,7 +1248,9 @@ mod tests {
         let parsed = parse_configuration_descriptors(&descriptors);
         assert!(parsed.formats.is_empty());
         assert!(parsed.warnings.iter().any(|warning| warning.contains("Invalid USB Audio feedback association")));
-        assert!(!parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+        assert!(parsed.warnings.iter().any(|warning| warning.contains("Ignored invalid isochronous endpoint")));
+        // The feedback endpoint itself is malformed (nonzero synchronization type),
+        // so the parser reports it as ignored in addition to rejecting the association.
     }
 
     #[test]
@@ -2111,7 +2113,7 @@ mod tests {
         assert_eq!(compact.len(), 590, "captured descriptor must remain byte-exact");
         let descriptors: Vec<u8> = compact
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| {
                 u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
                     .expect("valid descriptor hex")
@@ -2224,7 +2226,7 @@ mod tests {
         assert_eq!(compact.len(), 478, "AB13X descriptor must remain byte-exact");
         let descriptors: Vec<u8> = compact
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| {
                 u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
                     .expect("valid descriptor hex")

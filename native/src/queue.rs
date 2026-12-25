@@ -1,6 +1,6 @@
 use jni::objects::JClass;
 use jni::sys::{jboolean, jint};
-use jni::JNIEnv;
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const ACTION_NEXT: jint = 0;
@@ -178,21 +178,21 @@ fn destroy_queue_state(handle: jlong) {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreatePlaybackQueueState(
-    _env: JNIEnv, _class: JClass,
+    _env: EnvUnowned<'_>, _class: JClass,
 ) -> jlong {
     create_queue_state()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDestroyPlaybackQueueState(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) {
     destroy_queue_state(handle);
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueSelect(
-    _env: JNIEnv, _class: JClass, handle: jlong, index: jint, size: jint,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, index: jint, size: jint,
 ) -> jint {
     let Some(state) = queue_state(handle) else { return -1; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -204,7 +204,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueSetRepeatMode(
-    _env: JNIEnv, _class: JClass, handle: jlong, mode: jint,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, mode: jint,
 ) -> jint {
     if !(0..=2).contains(&mode) { return -1; }
     let Some(state) = queue_state(handle) else { return -1; };
@@ -216,7 +216,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueCycleRepeatMode(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jint {
     let Some(state) = queue_state(handle) else { return -1; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -227,24 +227,24 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueSetShuffle(
-    _env: JNIEnv, _class: JClass, handle: jlong, enabled: jboolean,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, enabled: jboolean,
 ) -> jboolean {
-    let Some(state) = queue_state(handle) else { return 0; };
+    let Some(state) = queue_state(handle) else { return false; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
-    state.shuffle_enabled = enabled != 0;
+    state.shuffle_enabled = enabled;
     state.planned_next = None;
-    if state.shuffle_enabled { 1 } else { 0 }
+    state.shuffle_enabled
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueToggleShuffle(
-    _env: JNIEnv, _class: JClass, handle: jlong,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jboolean {
-    let Some(state) = queue_state(handle) else { return 0; };
+    let Some(state) = queue_state(handle) else { return false; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
     state.shuffle_enabled = !state.shuffle_enabled;
     state.planned_next = None;
-    if state.shuffle_enabled { 1 } else { 0 }
+    state.shuffle_enabled
 }
 
 fn peek_next(state: &mut QueueSnapshot) -> i32 {
@@ -270,7 +270,7 @@ fn peek_next(state: &mut QueueSnapshot) -> i32 {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueuePeekNext(
-    _env: JNIEnv, _class: JClass, handle: jlong, size: jint,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, size: jint,
 ) -> jint {
     let Some(state) = queue_state(handle) else { return -1; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -280,7 +280,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueueTransition(
-    _env: JNIEnv, _class: JClass, handle: jlong, size: jint, action: jint,
+    _env: EnvUnowned<'_>, _class: JClass, handle: jlong, size: jint, action: jint,
 ) -> jint {
     let Some(state) = queue_state(handle) else { return -1; };
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -288,9 +288,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
     if state.queue_size == 0 || state.current_index < 0 || state.current_index >= state.queue_size {
         return -1;
     }
-    let next = if action == ACTION_NEXT {
-        peek_next(&mut state)
-    } else if action == ACTION_COMPLETION && state.repeat_mode != REPEAT_ONE {
+    let next = if action == ACTION_NEXT || (action == ACTION_COMPLETION && state.repeat_mode != REPEAT_ONE) {
         peek_next(&mut state)
     } else {
         transition(state.current_index, state.queue_size, state.shuffle_enabled, state.repeat_mode, action)
@@ -303,20 +301,23 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlaybackQueu
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackQueueSnapshot(
-    env: JNIEnv, _class: JClass, handle: jlong,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackQueueSnapshot<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, handle: jlong,
 ) -> jlongArray {
-    let Some(state) = queue_state(handle) else { return std::ptr::null_mut(); };
-    let state = state.lock().unwrap_or_else(|error| error.into_inner());
-    let values = [state.current_index as i64, state.repeat_mode as i64, if state.shuffle_enabled { 1 } else { 0 }];
-    let output = match env.new_long_array(values.len() as i32) {
-        Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    if env.set_long_array_region(&output, 0, &values).is_err() { return std::ptr::null_mut(); }
-    output.into_raw()
+    unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
+        let Some(state) = queue_state(handle) else { return Ok(std::ptr::null_mut()); };
+        let state = state.lock().unwrap_or_else(|error| error.into_inner());
+        let values = [state.current_index as i64, state.repeat_mode as i64, if state.shuffle_enabled { 1 } else { 0 }];
+        let output = match env.new_long_array(values.len()) {
+            Ok(value) => value,
+            Err(_) => return Ok(std::ptr::null_mut()),
+        };
+        if output.set_region(env, 0, &values).is_err() {
+            return Ok(std::ptr::null_mut());
+        }
+        Ok(output.into_raw())
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
-
 
 #[cfg(test)]
 mod handle_tests {

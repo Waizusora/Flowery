@@ -259,7 +259,11 @@ internal class UsbDacHardwareVolume(context: Context) {
             .map { device.getInterface(it) }
             .firstOrNull { it.id == interfaceNumber }
             ?: return
-        runCatching { connection.releaseInterface(usbInterface) }
+        try {
+            connection.releaseInterface(usbInterface)
+        } catch (_: Throwable) {
+            // The interface may already be released or the USB device may be detached.
+        }
     }
 
     private fun connectionAsTransfer(connection: UsbDeviceConnection): UsbControlTransfer =

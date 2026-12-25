@@ -78,6 +78,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -637,13 +638,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         folders.remove(folder)
-        runCatching {
+        try {
             val uri = Uri.parse(folder.uri)
             val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
             var flags = 0
             if (grant?.isReadPermission == true) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
             if (grant?.isWritePermission == true) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             if (flags != 0) contentResolver.releasePersistableUriPermission(uri, flags)
+        } catch (error: Throwable) {
+            Log.w("FloweryLibrary", "Unable to release persisted folder permission", error)
         }
         persistFolders()
         tracks.removeAll { it.folder == folder.name || it.folder.startsWith("${folder.name}/") }
@@ -1584,10 +1587,14 @@ private fun FloweryApp(
                 ) {
                     if (playbackDurationMs > 0L) {
                         val safeDuration = playbackDurationMs.coerceAtLeast(1L)
-                        Slider(
+                        val seekSliderState = rememberSliderState(
                             value = playbackPositionMs.coerceIn(0L, safeDuration).toFloat(),
+                            trackRange = 0f..safeDuration.toFloat()
+                        )
+                        seekSliderState.value = playbackPositionMs.coerceIn(0L, safeDuration).toFloat()
+                        Slider(
+                            state = seekSliderState,
                             onValueChange = { onSeek(it.toLong()) },
-                            valueRange = 0f..safeDuration.toFloat(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
@@ -1678,7 +1685,9 @@ private fun FloweryApp(
                     }
                 }
                 Text("OUTPUT VOLUME", color = Color.White)
-                Slider(value = volume, onValueChange = onVolume)
+                val volumeSliderState = rememberSliderState(value = volume, trackRange = 0f..1f)
+                volumeSliderState.value = volume
+                Slider(state = volumeSliderState, onValueChange = onVolume)
             }
         }
     }

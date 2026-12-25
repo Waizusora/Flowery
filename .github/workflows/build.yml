@@ -3,7 +3,6 @@ name: Build Flowery
 on:
   push:
     branches: [main, try]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -18,13 +17,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      KEYSTORE_BASE64: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.KEYSTORE_BASE64 || '' }}
-      KEYSTORE_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.KEYSTORE_PASSWORD || '' }}
-      KEY_ALIAS: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.KEY_ALIAS || '' }}
-      KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.KEY_PASSWORD || '' }}
+      APP_VERSION: ${{ vars.APP_VERSION || '0.1.0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Validate app version and changelog
+        run: python3 scripts/validate_versioning.py
+
+      - name: Validate documentation structure and references
+        run: python3 scripts/check_docs.py
+
+      - name: Validate bundled Open Source license assets
+        run: python3 scripts/check_licenses.py
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -35,7 +40,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.14.8"
+          gradle-version: "9.9.4"
 
       - name: Set up Android SDK
         shell: bash
@@ -47,8 +52,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-35 build-tools/35.0.0 ndk/27.2.12479018
-          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          android --sdk="$SDK_ROOT" sdk install platform-tools platforms/android-37.2 platforms/android-36 build-tools/36.0.0 ndk/30.0.16248370
+          NDK_ROOT="$SDK_ROOT/ndk/30.0.16248370"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
@@ -61,7 +67,8 @@ jobs:
       - name: Install host libusb for native unit tests
         run: |
           sudo apt-get update
-          sudo apt-get install -y libusb-1.0-0-dev pkg-config
+          sudo apt-get install -y libusb-1.0-0-dev libpulse0 pkg-config
+          ldconfig -p | grep -F 'libpulse.so.0'
 
       - name: Generate native dependency lockfile
         working-directory: native
@@ -76,7 +83,6 @@ jobs:
 
       - name: Verify Kotlin and native JNI declarations
         run: python3 scripts/check_jni_contract.py
-
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -111,17 +117,9 @@ jobs:
           NDK_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in aarch64-linux-android x86_64-linux-android; do
             case "$target" in
-              aarch64-linux-android)
-                abi=arm64-v8a
-                ;;
-              x86_64-linux-android)
-                abi=x86_64
-                ;;
+              aarch64-linux-android) abi=arm64-v8a ;;
+              x86_64-linux-android) abi=x86_64 ;;
             esac
-            # cc-rs (used by ring) needs an explicit NDK compiler for each
-            # target; the NDK's API-suffixed clang wrappers target Android 26.
-            # Each target is checked separately, so cc-rs can use its generic
-            # CC/AR variables without target-specific environment names.
             export CC="${NDK_BIN}/${target}26-clang"
             export AR="${NDK_BIN}/llvm-ar"
             test -x "$CC"
@@ -151,30 +149,25 @@ jobs:
             cargo ndk --platform 26 -t "$abi" -o ../app/src/main/jniLibs build --release
           done
 
-      - name: Configure release signing
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          if [[ -n "$KEYSTORE_BASE64" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/flowery-release.jks"
-            echo "FLOWERY_KEYSTORE_PATH=$RUNNER_TEMP/flowery-release.jks" >> "$GITHUB_ENV"
-          else
-            echo "Signing secrets are not configured; the release APK will be unsigned."
-          fi
-
-      - name: Inspect Android SDK metadata versions
+      - name: Verify Android CLI SDK tools
         shell: bash
         run: |
           set -euo pipefail
-          find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name source.properties -print -exec grep -E '^(Pkg.Desc|Pkg.Revision)=' {} \; || true
+          command -v android
+          command -v adb
+          adb version
+          for tool in aapt aapt2 apksigner zipalign d8; do
+            test -x "$ANDROID_HOME/build-tools/36.0.0/$tool"
+          done
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           for metadata in \
-            "$ANDROID_HOME/platforms/android-35/package.xml" \
-            "$ANDROID_HOME/build-tools/35.0.0/package.xml" \
-            "$ANDROID_HOME/ndk/27.2.12479018/package.xml"; do
-            if [[ -f "$metadata" ]]; then
-              echo "--- $metadata"
-              sed -n '1,8p' "$metadata"
-            fi
+            "$ANDROID_HOME/platforms/android-37.2/package.xml" \
+            "$ANDROID_HOME/platforms/android-36/package.xml" \
+            "$ANDROID_HOME/build-tools/36.0.0/package.xml" \
+            "$ANDROID_NDK_HOME/package.xml"; do
+            test -s "$metadata"
+            echo "Verified SDK package metadata: $metadata"
           done
 
       - name: Run Android JVM unit tests, build APKs, and run lint
@@ -186,29 +179,175 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install emulator packages with Android CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          android --sdk="$ANDROID_HOME" sdk install \
+            platforms/android-36 \
+            emulator \
+            system-images/android-36/google_apis/x86_64
+          test -x "$ANDROID_HOME/emulator/emulator"
+
+          SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
+          test -s "$SYSTEM_IMAGE/system.img"
+          test -s "$SYSTEM_IMAGE/package.xml"
+          if [[ -s "$SYSTEM_IMAGE/devices.xml" ]]; then
+            python3 -c 'import sys,xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$SYSTEM_IMAGE/devices.xml"
+            echo "System-image devices.xml is present and valid."
+          else
+            echo "System-image devices.xml is absent; this optional device-profile file is not required."
+          fi
+
+          # QEMU and the emulator ship private shared libraries outside the
+          # runner's system library paths. Add every bundled library directory
+          # before checking QEMU or launching the emulator in the next step.
+          EMULATOR_LIBRARY_PATH="$(find "$ANDROID_HOME/emulator" -type f \
+            \( -name '*.so' -o -name '*.so.*' \) -printf '%h\n' | sort -u | paste -sd: -)"
+          test -n "$EMULATOR_LIBRARY_PATH"
+          export LD_LIBRARY_PATH="$EMULATOR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+
+          QEMU="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          test -x "$QEMU"
+          ldd "$QEMU" | tee "$RUNNER_TEMP/flowery-qemu-ldd.log"
+          if grep -F 'not found' "$RUNNER_TEMP/flowery-qemu-ldd.log"; then
+            echo "QEMU has unresolved shared-library dependencies." >&2
+            exit 1
+          fi
+
       - name: Run SQLite instrumentation tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        shell: bash
+        run: |
+          set -euo pipefail
+          AVD_NAME="medium_phone"
+          android --sdk="$ANDROID_HOME" emulator create "$AVD_NAME"
+          AVD_LIST="$(android --sdk="$ANDROID_HOME" emulator list)"
+          printf '%s\n' "$AVD_LIST"
+          grep -F "$AVD_NAME" <<< "$AVD_LIST"
+
+          # Android CLI creates a hardware profile but selects its own default
+          # system image. Pin the AVD to the API 36 Google APIs image installed
+          # above so CI does not silently boot a newer Play Store image.
+          SYSTEM_IMAGE_REL="system-images/android-36/google_apis/x86_64/"
+          SYSTEM_IMAGE="$ANDROID_HOME/$SYSTEM_IMAGE_REL"
+          AVD_CONFIG="$HOME/.android/avd/$AVD_NAME.avd/config.ini"
+          test -s "$SYSTEM_IMAGE/system.img"
+          test -s "$SYSTEM_IMAGE/source.properties"
+          test -s "$AVD_CONFIG"
+          python3 - "$SYSTEM_IMAGE/source.properties" "$AVD_CONFIG" "$SYSTEM_IMAGE_REL" <<'PY'
+          import configparser
+          import pathlib
+          import sys
+
+          source = {}
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key, value = line.split("=", 1)
+                  source[key.strip()] = value.strip()
+          if source.get("AndroidVersion.ApiLevel") != "36":
+              raise SystemExit("Expected Android API 36 system image")
+          if source.get("SystemImage.TagId") != "google_apis":
+              raise SystemExit("Expected Google APIs system image")
+          config_path = pathlib.Path(sys.argv[2])
+          parser = configparser.ConfigParser()
+          parser.optionxform = str
+          parser.read_string("[avd]\n" + config_path.read_text())
+          values = dict(parser["avd"])
+          values.update({
+              "image.sysdir.1": sys.argv[3],
+              "target": "android-36",
+              "tag.id": "google_apis",
+              "tag.display": source.get("SystemImage.TagDisplay", "Google APIs"),
+              "hw.gpu.enabled": "yes",
+              "hw.gpu.mode": "swiftshader",
+              "hw.audioInput": "no",
+              "hw.audioOutput": "no",
+          })
+          config_path.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
+          PY
+          grep -E '^(image.sysdir.1|target|tag.id|hw.gpu.mode)=' "$AVD_CONFIG"
+          DIAGNOSTICS_DIR="$GITHUB_WORKSPACE/app/build/reports/emulator-diagnostics"
+          mkdir -p "$DIAGNOSTICS_DIR"
+          cp "$AVD_CONFIG" "$DIAGNOSTICS_DIR/avd-config.ini"
+          "$ANDROID_HOME/emulator/emulator" -version > "$DIAGNOSTICS_DIR/emulator-version.txt" 2>&1
+          "$ANDROID_HOME/emulator/emulator" -accel-check > "$DIAGNOSTICS_DIR/accel-check.txt" 2>&1 || true
+
+          cleanup_emulator() {
+            local status=$?
+            if [[ "$status" -ne 0 ]]; then
+              echo "Emulator startup/test failed; collecting AVD, QEMU, and adb diagnostics."
+              cat "$AVD_CONFIG" > "$DIAGNOSTICS_DIR/avd-config-on-failure.ini" || true
+              cp "$HOME/.android/medium_phone/emulator.log" "$DIAGNOSTICS_DIR/emulator.log" || true
+              adb devices -l > "$DIAGNOSTICS_DIR/adb-devices.txt" 2>&1 || true
+              adb logcat -b all -d > "$DIAGNOSTICS_DIR/logcat-all.txt" 2>&1 || true
+              cp "$RUNNER_TEMP/flowery-qemu-ldd.log" "$DIAGNOSTICS_DIR/qemu-ldd.txt" || true
+              find /tmp/android-runner -maxdepth 1 -type f -name 'emu-crash-*.db' -exec cp {} "$DIAGNOSTICS_DIR/" \; 2>/dev/null || true
+              tail -n 250 "$HOME/.android/medium_phone/emulator.log" || true
+              adb devices -l || true
+            fi
+            SERIAL="$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+            if [[ -n "$SERIAL" ]]; then
+              android --sdk="$ANDROID_HOME" emulator stop "$SERIAL" || adb -s "$SERIAL" emu kill || true
+            fi
+            return "$status"
+          }
+          trap cleanup_emulator EXIT
+
+          # Keep explicit device-property checks so the selected profile cannot
+          # silently change the API level or ABI used by instrumentation.
+          # Use the Android CLI's supported flags to explicitly isolate GUI and
+          # snapshot behavior. Keep the AVD's SwiftShader GPU setting unchanged
+          # in this run so a successful boot can be attributed to headless/cold.
+          QT_QPA_PLATFORM=offscreen timeout 600 android --sdk="$ANDROID_HOME" emulator start --cold --headless "$AVD_NAME"
+          adb wait-for-device
+          BOOTED=false
+          for attempt in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+              BOOTED=true
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$BOOTED" != "true" ]]; then
+            echo "Android CLI emulator did not finish booting within 10 minutes." >&2
+            adb devices -l
+            exit 1
+          fi
+
+          API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+          test "$API_LEVEL" = "36"
+          test "$ABI" = "x86_64"
+          echo "Android CLI emulator ready: API $API_LEVEL, ABI $ABI"
+
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          gradle --no-daemon connectedDebugAndroidTest
+
+          mkdir -p app/build/reports/sqlite-benchmark
+          adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
+          test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
+          test -s app/build/reports/sqlite-benchmark/catalog.csv
+          mkdir -p app/build/reports/flowery-audio-benchmark
+          printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\n' > app/build/reports/flowery-audio-benchmark/audio.csv
+          adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
+          test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
+          test -s app/build/reports/flowery-audio-benchmark/audio.csv
+
+      - name: Upload emulator startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            gradle --no-daemon connectedDebugAndroidTest
-            mkdir -p app/build/reports/sqlite-benchmark
-            adb logcat -d -s FlowerySQLiteBench:I "*:S" | sed -n 's/^.*SQLITE_CATALOG_CSV,//p' > app/build/reports/sqlite-benchmark/catalog.csv
-            test "$(wc -l < app/build/reports/sqlite-benchmark/catalog.csv)" -eq 4
-            test -s app/build/reports/sqlite-benchmark/catalog.csv
-            mkdir -p app/build/reports/flowery-audio-benchmark
-            printf 'duration_seconds,repeat,file_bytes,wall_ms,cpu_ms,pss_before_kb,pss_after_kb,pss_delta_kb,rchar_delta_bytes,read_bytes_delta,decoded_frames,decoded_packets,peak_typed_buffer_samples\n' > app/build/reports/flowery-audio-benchmark/audio.csv
-            adb logcat -d -s FloweryAudioBench:I "*:S" | sed -n "s/^.*FLOWERY_AUDIO_BENCHMARK,//p" >> app/build/reports/flowery-audio-benchmark/audio.csv
-            test "$(wc -l < app/build/reports/flowery-audio-benchmark/audio.csv)" -eq 10
-            test -s app/build/reports/flowery-audio-benchmark/audio.csv
+          name: flowery-emulator-diagnostics
+          path: app/build/reports/emulator-diagnostics/
+          if-no-files-found: warn
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
-          name: flowery-apks
+          name: flowery-apks-${{ env.APP_VERSION }}
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
@@ -226,20 +365,3 @@ jobs:
           path: app/build/reports/sqlite-benchmark/catalog.csv
           if-no-files-found: error
 
-  publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download APKs
-        uses: actions/download-artifact@v7
-        with:
-          name: flowery-apks
-          path: release-apks
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: release-apks/**/*.apk

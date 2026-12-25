@@ -1,6 +1,6 @@
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use jni::JNIEnv;
+use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use crate::library::{is_supported_audio_extension, normalize_playlist_path, normalized_stem};
@@ -22,6 +22,7 @@ struct Track {
     uri: String, title: String, folder: String, mime_type: Option<String>,
     sidecar_lyrics_uri: Option<String>, cue_start_ms: Option<i64>, cue_end_ms: Option<i64>,
     cue_playlist: Option<String>, playlist_name: Option<String>, playlist_order: Option<usize>,
+    artist: Option<String>,
 }
 #[derive(Serialize)]
 struct Catalog { tracks: Vec<Track> }
@@ -32,7 +33,7 @@ fn key(path: &str) -> Option<String> {
     for part in normalized.split('/') {
         match part.trim() {
             "" | "." => {},
-            ".." => { if parts.pop().is_none() { return None; } },
+            ".." => { parts.pop()?; },
             value => parts.push(value),
         }
     }
@@ -119,7 +120,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                 folder: folder_for(&root.name, &item.path), mime_type: item.mime_type.clone(),
                 sidecar_lyrics_uri: sidecars.get(&item.uri).cloned(),
                 cue_start_ms: None, cue_end_ms: None, cue_playlist: None,
-                playlist_name: None, playlist_order: None,
+                playlist_name: None, playlist_order: None, artist: None,
             });
         }
     }
@@ -142,6 +143,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                     cue_start_ms: Some(cue_start_frame_to_ms(cue.start_frame)),
                     cue_end_ms: cue.end_frame.map(cue_end_frame_to_ms),
                     cue_playlist: Some(label.clone()), playlist_name: None, playlist_order: None,
+                    artist: cue.performer.clone(),
                 });
             }
         } else if ["m3u", "m3u8", "pls"].contains(&extension.as_str()) {
@@ -159,7 +161,7 @@ fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) 
                     folder: folder_for(&root.name, &item.path), mime_type: item.mime_type.clone(),
                     sidecar_lyrics_uri: sidecars.get(&item.uri).cloned(), cue_start_ms: None,
                     cue_end_ms: None, cue_playlist: None, playlist_name: Some(label.clone()),
-                    playlist_order: Some(index),
+                    playlist_order: Some(index), artist: None,
                 });
             }
         }
@@ -174,27 +176,29 @@ fn build(snapshot: Snapshot) -> Catalog {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibraryCatalog(
-    mut env: JNIEnv, _class: JClass, input: JString,
+pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeBuildLibraryCatalog<'local>(
+    mut unowned_env: EnvUnowned<'local>, _class: JClass<'local>, input: JString<'local>,
 ) -> jstring {
-    let input: String = match env.get_string(&input) {
-        Ok(value) => value.into(),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            return std::ptr::null_mut();
+    unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+        let input: String = match input.try_to_string(env) {
+            Ok(value) => value,
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
+                return Ok(std::ptr::null_mut());
+            }
+        };
+        let result = match serde_json::from_str::<Snapshot>(&input) {
+            Ok(snapshot) => serde_json::to_string(&build(snapshot)).map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        match result {
+            Ok(value) => Ok(env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())),
+            Err(error) => {
+                crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error)?;
+                Ok(std::ptr::null_mut())
+            }
         }
-    };
-    let result = match serde_json::from_str::<Snapshot>(&input) {
-        Ok(snapshot) => serde_json::to_string(&build(snapshot)).map_err(|error| error.to_string()),
-        Err(error) => Err(error.to_string()),
-    };
-    match result {
-        Ok(value) => env.new_string(value).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            std::ptr::null_mut()
-        }
-    }
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
@@ -264,5 +268,18 @@ mod tests {
         assert_eq!(catalog.tracks[2].cue_end_ms, Some(60_000));
         assert_eq!(catalog.tracks[3].cue_start_ms, Some(60_000));
         assert_eq!(catalog.tracks[4].title, "First");
+    }
+
+    #[test]
+    fn preserves_cue_performer_on_virtual_catalog_tracks() {
+        let input = r#"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/disc.cue","name":"disc.cue","uri":"content://cue","mimeType":null,"directory":false,"text":"PERFORMER \"Aiyo\"\nTITLE \"Yeah\"\nFILE \"disc.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Day\"\nINDEX 01 00:00:00\n"},
+            {"path":"Album/disc.flac","name":"disc.flac","uri":"content://disc","mimeType":"audio/flac","directory":false,"text":null}
+        ]}]}"#;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+        let cue_track = catalog.tracks.iter().find(|track| track.cue_playlist.is_some()).unwrap();
+        assert_eq!(cue_track.title, "Day");
+        assert_eq!(cue_track.artist.as_deref(), Some("Aiyo"));
+        assert_eq!(cue_track.uri, "content://disc");
     }
 }

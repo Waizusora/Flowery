@@ -1,0 +1,7 @@
+COMPONENT: Symphonia
+VERSION: 0.6.1
+PURPOSE: Audio demuxing and decoding
+UPSTREAM COPYRIGHT / ATTRIBUTION: The Project Symphonia Developers
+SPDX LICENSE: MPL-2.0
+
+The full license text is displayed from the corresponding shared SPDX license asset.

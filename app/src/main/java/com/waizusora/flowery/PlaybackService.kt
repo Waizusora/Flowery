@@ -187,8 +187,8 @@ class PlaybackService : Service() {
                 val previousPositionMs = player.positionMs()
                 val segmentStartMs = queueCueStarts.getOrNull(queueIndex) ?: 0L
                 val segmentEndMs = queueCueEnds.getOrNull(queueIndex)?.takeIf { it > 0L }
-                // USB attach always starts from the track's beginning. AAudio-to-AAudio
-                // changes (and USB removal back to AAudio) preserve the elapsed position.
+                // Every detected output-device change restarts at the track beginning.
+                // The replacement session stays paused until the user resumes.
                 val transition = OutputRouteTransitionPolicy.forDeviceChange()
                 val restartPositionMs = transition.positionMs
                 recoveryPositionMs = restartPositionMs
@@ -275,7 +275,11 @@ class PlaybackService : Service() {
                 // reflects DAC attach/detach without requiring USB Direct playback.
                 if (nowMs - lastStandaloneVolumeProbeMs >= 5_000L) {
                     lastStandaloneVolumeProbeMs = nowMs
-                    runCatching { player.refreshStandaloneUsbVolumeDetection() }
+                    try {
+                        player.refreshStandaloneUsbVolumeDetection()
+                    } catch (_: Throwable) {
+                        // Volume probing is opportunistic and must not interrupt playback diagnostics.
+                    }
                 }
                 if (playbackState == PlaybackState.STATE_PLAYING &&
                     nowMs - lastAudioDiagnosticMs >= 5_000L) {
@@ -759,7 +763,11 @@ class PlaybackService : Service() {
         val focusAccepted = requestFocus()
         Log.i("FloweryDiagnostics", "PLAY_PHASE phase=focus_request_done accepted=$focusAccepted index=$selectedIndex")
         if (!focusAccepted) {
-            runCatching { preparedCurrent?.close() }
+            try {
+                preparedCurrent?.close()
+            } catch (_: Throwable) {
+                // Cleanup must not prevent reporting the audio-focus rejection.
+            }
             publishState("Playback could not start because audio focus was denied")
             return
         }
@@ -779,13 +787,21 @@ class PlaybackService : Service() {
         // next decoder/output producer at a track boundary.
         playbackDispatch.execute {
             if (requestGeneration != playRequestGeneration) {
-                runCatching { preparedCurrent?.close() }
+                try {
+                    preparedCurrent?.close()
+                } catch (_: Throwable) {
+                    // Stale prefetched resources are best-effort cleanup.
+                }
                 return@execute
             }
             try {
                 if (callInterruptionPolicy.isInterrupted) {
                     Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_blocked reason=call_interruption index=$selectedIndex")
-                    runCatching { preparedCurrent?.close() }
+                    try {
+                        preparedCurrent?.close()
+                    } catch (_: Throwable) {
+                        // Cleanup must not interrupt the call-interruption guard.
+                    }
                     return@execute
                 }
                 Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_start index=$selectedIndex")
@@ -795,7 +811,11 @@ class PlaybackService : Service() {
                 playbackState = PlaybackState.STATE_CONNECTING
                 publishSessionState()
             } catch (error: Throwable) {
-                runCatching { preparedCurrent?.close() }
+                try {
+                    preparedCurrent?.close()
+                } catch (_: Throwable) {
+                    // Preserve the original playback-start exception.
+                }
                 if (requestGeneration == playRequestGeneration) {
                     Log.e("FloweryDiagnostics", "PLAYBACK_START_FAILURE index=$selectedIndex queueSize=${queue.size} title=$currentTitle", error)
                     publishState("Unable to load file: ${error.message}")
@@ -1142,7 +1162,12 @@ class PlaybackService : Service() {
 
     private fun publishState(message: String) {
         val effectiveMessage = if (message.startsWith("Playing") && callInterruptionPolicy.isInterrupted) {
-            io.execute { runCatching { player.pause() } }
+            io.execute {
+                runCatching { player.pause() }.fold(
+                    onSuccess = {},
+                    onFailure = { Log.w("FloweryDiagnostics", "Unable to pause playback during call interruption", it) }
+                )
+            }
             "Paused · phone or app call · press Play after call"
         } else message
         playbackState = when {
@@ -1292,9 +1317,21 @@ class PlaybackService : Service() {
         hasAudioFocus = false
         focusRequest = null
         focusListener = null
-        runCatching { unregisterReceiver(noisyReceiver) }
-        runCatching { unregisterReceiver(usbHotplugReceiver) }
-        runCatching { audioManager.unregisterAudioDeviceCallback(outputDeviceCallback) }
+        try {
+            unregisterReceiver(noisyReceiver)
+        } catch (_: Throwable) {
+            // Receiver may already be unregistered during service teardown.
+        }
+        try {
+            unregisterReceiver(usbHotplugReceiver)
+        } catch (_: Throwable) {
+            // Receiver may already be unregistered during service teardown.
+        }
+        try {
+            audioManager.unregisterAudioDeviceCallback(outputDeviceCallback)
+        } catch (_: Throwable) {
+            // Callback may already be unregistered during service teardown.
+        }
         mainHandler.removeCallbacks(outputRouteCheck)
         session.isActive = false
         session.release()

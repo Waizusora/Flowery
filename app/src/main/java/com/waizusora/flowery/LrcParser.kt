@@ -222,12 +222,12 @@ object LrcParser {
         return runCatching {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
-                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
-                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
+                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }.fold(onSuccess = {}, onFailure = {})
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }.fold(onSuccess = {}, onFailure = {})
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }.fold(onSuccess = {}, onFailure = {})
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }.fold(onSuccess = {}, onFailure = {})
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }.fold(onSuccess = {}, onFailure = {})
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }.fold(onSuccess = {}, onFailure = {})
             }
             val document = factory.newDocumentBuilder().parse(InputSource(StringReader(content.removePrefix("\uFEFF"))))
             val root = document.documentElement
