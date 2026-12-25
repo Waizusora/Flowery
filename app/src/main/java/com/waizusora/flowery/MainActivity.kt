@@ -78,6 +78,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -1586,10 +1587,14 @@ private fun FloweryApp(
                 ) {
                     if (playbackDurationMs > 0L) {
                         val safeDuration = playbackDurationMs.coerceAtLeast(1L)
-                        Slider(
+                        val seekSliderState = rememberSliderState(
                             value = playbackPositionMs.coerceIn(0L, safeDuration).toFloat(),
+                            trackRange = 0f..safeDuration.toFloat()
+                        )
+                        seekSliderState.value = playbackPositionMs.coerceIn(0L, safeDuration).toFloat()
+                        Slider(
+                            state = seekSliderState,
                             onValueChange = { onSeek(it.toLong()) },
-                            valueRange = 0f..safeDuration.toFloat(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
@@ -1680,7 +1685,9 @@ private fun FloweryApp(
                     }
                 }
                 Text("OUTPUT VOLUME", color = Color.White)
-                Slider(value = volume, onValueChange = onVolume)
+                val volumeSliderState = rememberSliderState(value = volume, trackRange = 0f..1f)
+                volumeSliderState.value = volume
+                Slider(state = volumeSliderState, onValueChange = onVolume)
             }
         }
     }
