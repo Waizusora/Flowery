@@ -198,7 +198,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     }
     output.into_raw()
 
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -378,7 +378,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetPlaybackS
     mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jni::sys::jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jni::sys::jstring> {
-        Ok((|| -> jni::sys::jstring {
+        Ok({
     let detail = session_ref(handle)
         .map(|session| session.seek_error.lock().unwrap_or_else(|error| error.into_inner()).clone())
         .unwrap_or_else(|| "Playback session is no longer valid".to_string());
