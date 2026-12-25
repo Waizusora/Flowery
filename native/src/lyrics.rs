@@ -173,7 +173,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentL
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         let length = match timestamps.len(env) {
-            Ok(value) => value as usize,
+            Ok(value) => value,
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(-1);
@@ -194,7 +194,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeFindCurrentL
 ) -> jint {
     unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         let length = match timestamps.len(env) {
-            Ok(value) => value as usize,
+            Ok(value) => value,
             Err(error) => {
                 crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string())?;
                 return Ok(-1);
