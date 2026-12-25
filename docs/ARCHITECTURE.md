@@ -2,6 +2,30 @@
 
 This document describes the current application structure, runtime data flow, and implementation contracts. Start with Components and Data flow for an overview; use the feature references below when changing a specific subsystem. Physical test outcomes and their limits are recorded in [PHYSICAL_TEST.md](PHYSICAL_TEST.md), while automated checks are described in [VALIDATION.md](VALIDATION.md).
 
+## Contents
+
+- [Components](#components)
+- [Data flow](#data-flow)
+- [PCM transport ownership](#pcm-transport-ownership)
+- [Android media-session controls](#android-media-session-controls)
+- [Output routing](#output-routing)
+- [USB audio discovery and configuration](#usb-audio-discovery-and-configuration)
+- [Direct USB transfer worker](#direct-usb-transfer-worker)
+- [USB lifecycle and failure containment](#usb-lifecycle-and-failure-containment)
+- [Validation status and limitations](#validation-status-and-limitations)
+- [PCM boundary](#pcm-boundary)
+- [Adaptive DAC compatibility](#adaptive-dac-compatibility)
+- [Android PCM output contract](#android-pcm-output-contract)
+- [DSD audio pipeline](#dsd-audio-pipeline)
+- [Gapless playback](#gapless-playback)
+- [Library and metadata](#library-and-metadata)
+- [ReplayGain](#replaygain)
+- [UAC1 clock control audit](#uac1-ab13x-clock-control-audit)
+- [UAC2 Native DSD integration](#uac2-native-dsd-android-integration)
+- [USB bit-perfect path](#usb-bit-perfect-path-audit)
+- [USB libusb lifecycle](#usb-libusb-lifecycle-validation)
+- [UI theme](#ui-theme)
+
 ## Components
 
 | Component | Responsibility |
