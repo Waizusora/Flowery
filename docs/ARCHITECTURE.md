@@ -98,7 +98,7 @@ The following sections preserve the implementation contracts and historical engi
 
 ---
 
-## Migrated source: `docs/ADAPTIVE_DAC_COMPATIBILITY.md`
+## Consolidated reference: ADAPTIVE_DAC_COMPATIBILITY
 
 ##### Adaptive DAC Compatibility
 
@@ -368,7 +368,7 @@ association rather than being accepted as feedback.
 
 ---
 
-## Migrated source: `docs/ANDROID_PCM_OUTPUT_CONTRACT.md`
+## Consolidated reference: ANDROID_PCM_OUTPUT_CONTRACT
 
 ##### Android-managed PCM output contract
 
@@ -425,7 +425,7 @@ and must not be confused with integer PCM preservation.
 
 ---
 
-## Migrated source: `docs/DSD_AUDIO_PIPELINE.md`
+## Consolidated reference: DSD_AUDIO_PIPELINE
 
 ##### Flowery DSD Audio Pipeline
 
@@ -852,7 +852,7 @@ DSD-to-PCM USB rate selection prefers 88.2 kHz when the DAC advertises it, then 
 
 ---
 
-## Migrated source: `docs/GAPLESS_PLAYBACK.md`
+## Consolidated reference: GAPLESS_PLAYBACK
 
 ##### Gapless Playback — implementation contract
 
@@ -1159,7 +1159,7 @@ When reviewing a device log:
 
 ---
 
-## Migrated source: `docs/LIBRARY_AND_METADATA.md`
+## Consolidated reference: LIBRARY_AND_METADATA
 
 ##### Library, Metadata, and Lyrics
 
@@ -1454,7 +1454,7 @@ pending until these records are collected and reviewed.
 
 ---
 
-## Migrated source: `docs/REPLAYGAIN.md`
+## Consolidated reference: REPLAYGAIN
 
 ##### ReplayGain processing contract
 
@@ -1484,7 +1484,7 @@ CI tests validate configuration and deterministic processing. They do not replac
 
 ---
 
-## Migrated source: `docs/UAC1_AB13X_CLOCK_CONTROL_AUDIT.md`
+## Consolidated reference: UAC1_AB13X_CLOCK_CONTROL_AUDIT
 
 ##### UAC1 AB13X endpoint clock-control audit
 
@@ -1554,7 +1554,7 @@ These results establish that 44.1 kHz is not currently usable on this AB13X unit
 
 ---
 
-## Migrated source: `docs/UAC2_NATIVE_DSD_INTEGRATION.md`
+## Consolidated reference: UAC2_NATIVE_DSD_INTEGRATION
 
 ##### UAC2 Native DSD Android Integration
 
@@ -1730,7 +1730,7 @@ Host CI and Android emulator tests do not replace these physical USB DAC tests.
 
 ---
 
-## Migrated source: `docs/USB_BIT_PERFECT_PATH_AUDIT.md`
+## Consolidated reference: USB_BIT_PERFECT_PATH_AUDIT
 
 ##### USB DAC bit-perfect path audit
 
@@ -2148,7 +2148,7 @@ been independently validated. See
 
 ---
 
-## Migrated source: `docs/USB_LIBUSB_LIFECYCLE_VALIDATION.md`
+## Consolidated reference: USB_LIBUSB_LIFECYCLE_VALIDATION
 
 ##### USB libusb transfer lifecycle validation
 
@@ -2220,7 +2220,7 @@ Host unit tests and Android emulator tests cannot establish physical USB host-co
 
 ---
 
-## Migrated source: `docs/UI_THEME.md`
+## Consolidated reference: UI_THEME
 
 ##### UI Theme
 
