@@ -38,8 +38,18 @@ to track artist; album grouping includes album artist to avoid combining
 same-named albums by different artists. Genre, album, and artist entries are
 derived from indexed metadata. Selecting a virtual group displays its tracks
 and creates a queue scoped to that group. These virtual views do not replace
-or reorder the physical folder list. CUE and playlist entries remain available
-in their existing separate virtual view.
+or reorder the physical folder list. All successfully parsed CUE, M3U, M3U8, and PLS sources are exposed through
+one Library destination named **Playlist**. The destination first lists the
+originating playlist filenames with their format and resolved track count;
+opening a source shows its virtual tracks with title and artist. CUE tracks are
+ordered by INDEX 01 and retain their source-file reference and time range, so
+multiple tracks in one FLAC remain separate virtual entries without copying or
+splitting the audio. M3U/M3U8 entries retain source order, and PLS entries retain
+their numeric FileN order. CUE performer metadata is preferred for CUE track
+artist display; otherwise virtual playlist rows use the referenced audio
+file's indexed artist metadata. M3U8 is decoded as UTF-8. Only sources that
+produce at least one resolved audio entry appear in this list; unresolved
+playlist references are currently omitted by catalog construction.
 
 Catalog restore and persistence run on the library I/O executor rather than
 blocking the UI thread. Normal folder navigation reads the persisted index
