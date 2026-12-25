@@ -78,13 +78,11 @@ Both alternates advertise UAC1 sampling-frequency control and have no explicit f
 
 | Date | Test | Result |
 |---|---|---|
-| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |\n| 2026-12-19 and 2026-12-20 | Complete-track PCM16/24 matrix at 44.1/48 kHz; 2026-12-20 repeated the 2026-12-19 tuples | PASS on both dates; clock readback was verified. The 2026-12-19 capture did not preserve per-track transfer-error counters. |
-| 2026-12-19 | Complete-track PCM matrix | PASS; PCM16 and PCM24 at 44.1 and 48 kHz reached natural EOF. Clock readback was verified. |
-| 2026-12-20 | Repeat of the four complete-track tuples | PASS; same four tuples remained successful. |
+| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
+| 2026-12-19 and 2026-12-20 | Complete-track PCM16/24 matrix at 44.1/48 kHz; 2026-12-20 repeated the 2026-12-19 tuples | PASS on both dates; clock readback was verified. The 2026-12-19 capture did not preserve per-track transfer-error counters. |
 
 The 2026-12-16 DSD128 result is specifically a 44.1 kHz output PASS. The descriptor advertises both 44.1 and 48 kHz, and the planner prefers 44.1 kHz when available. It does not test the 48 kHz-only fallback path.
 
-The 2026-12-19 complete-track record establishes four native output tuples. Its captured summary does not preserve per-track transfer-error counters, so do not add a zero-transfer-error claim to that particular run.
 
 ### UAC2 — JadeAudio JA11
 
@@ -103,8 +101,7 @@ The asynchronous data OUT endpoint is 0x04; the explicit feedback IN endpoint is
 | Date | Test | Result |
 |---|---|---|
 | 2026-12-15 | PCM16/24/32 at 44.1, 48, 96, and 192 kHz | PASS for all twelve advertised tuples. The 60,000-transfer long runs were specifically preserved for PCM16/96 and PCM16/192; do not generalize that duration to every tuple. |
-| 2026-12-20 | Complete-track PCM24 matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status, with no resampling or bit-depth/sample-format conversion. |
-| 2026-12-20 | Feedback/callback cadence during the six PCM24 sessions | All six acquired feedback and reached natural EOF. Startup zero-length feedback packets used the non-terminal retry path; one stale 88.2 kHz estimate was rejected before convergence. |
+| 2026-12-20 | Complete-track PCM24 and feedback/callback cadence matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status, with no resampling or bit-depth/sample-format conversion. |
 
 The two preserved 60,000-transfer long runs were:
 - PCM16 / 96 kHz: 5,760,000 frames and 23,040,000 expected/actual bytes.
@@ -143,7 +140,6 @@ The 2026-12-24 capture covered AB17X UAC1 at PCM24/48 kHz and JA11 UAC2 at PCM24
 | AB17X UAC1 | PCM24/48 kHz | Volume readback succeeded on both writable channels; a 96 kHz source was resampled to 48 kHz. |
 | JA11 UAC2 | PCM24/96 kHz | Volume readback succeeded on both writable channels; one later feedback transfer ended with status 5. |
 
-- Volume writes were read back successfully on both writable channels for both DACs.
 - Across 25 transfer-summary observations (12 UAC1 and 13 UAC2), transfer
 errors, packet errors, zero-padded frames, and ring-dry events were zero;
 expected and actual byte counts matched in every observed summary. PCM queue
