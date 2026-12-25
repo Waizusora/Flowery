@@ -199,7 +199,7 @@ These migrated records retain the Android CLI migration decisions, phase validat
 
 ---
 
-## Migrated source: `docs/CI_ANDROID_SDK_MIGRATION.md`
+## Consolidated reference: CI_ANDROID_SDK_MIGRATION
 
 ##### Android SDK and emulator CI migration
 
@@ -300,7 +300,7 @@ Each phase must pass emulator boot, SQLite instrumentation, both benchmark CSV v
 
 ---
 
-## Migrated source: `docs/CI_RUST_LINT_POLICY.md`
+## Consolidated reference: CI_RUST_LINT_POLICY
 
 ##### Rust Clippy CI policy
 
