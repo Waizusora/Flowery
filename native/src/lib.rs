@@ -48,7 +48,7 @@ use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
-use jni::{Env, EnvUnowned};
+use jni::EnvUnowned;
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
@@ -57,7 +57,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
 ) -> jstring {
     unowned_env.with_env(|mut env| -> jni::errors::Result<jstring> {
         Ok((|| -> jstring {
-    let json = match env.get_string(&metadata_json) {
+    let json = match metadata_json.try_to_string(env) {
         Ok(value) => value.to_string(),
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
@@ -369,7 +369,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
             );
             return -1;
         }
-        let json = match env.get_string(&metadata_json) {
+        let json = match metadata_json.try_to_string(env) {
             Ok(value) => value.to_string(),
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", error.to_string());
@@ -706,7 +706,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetDsdSource
     ];
     match env.new_long_array(values.len()) {
         Ok(array) => {
-            if let Err(error) = env.set_long_array_region(&array, 0, &values) {
+            if let Err(error) = array.set_region(env, 0, &values) {
                 let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
                 return std::ptr::null_mut();
             }
@@ -1186,14 +1186,14 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
 }
 
 fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
-    let len = env.get_array_length(input).map_err(|e| e.to_string())? as usize;
+    let len = input.len(env).map_err(|e| e.to_string())? as usize;
     let mut signed = vec![0_i8; len];
-    env.get_byte_array_region(input, 0, &mut signed).map_err(|e| e.to_string())?;
+    input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
     Ok(signed.into_iter().map(|v| v as u8).collect())
 }
 
 fn java_text(env: &mut Env<'_>, value: &JString) -> Result<String, String> {
-    env.get_string(value).map(|s| s.to_string()).map_err(|e| e.to_string())
+    value.try_to_string(env).map(|s| s.to_string()).map_err(|e| e.to_string())
 }
 
 fn write_text_to_java(env: &mut Env<'_>, value: &str) -> jstring {
