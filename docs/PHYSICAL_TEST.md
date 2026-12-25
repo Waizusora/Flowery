@@ -32,6 +32,26 @@
 
 Physical-device results updated through 2026-12-24. Results are grouped by output path and feature; the scope and limitations of each test remain explicit.
 
+## Consolidated test results
+
+Use this matrix as the current index. Detailed observations below retain distinct test dates only where they add new coverage or change the interpretation of a result.
+
+| Category | Device / path | Latest recorded result | Coverage and limits |
+|---|---|---|---|
+| AAudio speaker | Built-in Android speaker | PASS — 2026-12-15 | PCM playback, track changes, ReplayGain, gapless, DSD-to-PCM; no analog loopback measurement |
+| Wired audio | AUX / wired headset | PASS — date not preserved | Playback, pause/resume, ReplayGain, gapless; functional result only |
+| Bluetooth | Android-managed Bluetooth route | PASS — date not preserved | Playback, pause/resume, ReplayGain, gapless; device-specific |
+| Synchronized lyrics | LRC and timed formats | Software PASS | Parsing and playback synchronization regressions; physical timing-error bound not measured |
+| Plain lyrics | Untimed text | Software PASS | Parsing and display; no timing-accuracy claim |
+| USB Direct UAC1 | AB17X, VID:PID 0x001f:0x0b23 | PASS — 2026-12-24 | PCM16/24 at 44.1/48 kHz, 96 kHz source conversion to 48 kHz, clock readback, volume and interactive controls; one separate transport-error termination is retained below |
+| USB Direct UAC1 DSD fallback | AB17X | PASS — 2026-12-16 | DSD128 to PCM24/44.1 kHz, natural EOF and verified SET_CUR/GET_CUR; does not test 48 kHz-only fallback |
+| USB Direct UAC2 | JA11, VID:PID 0x2972:0x0102 | PASS — 2026-12-24 with diagnostic exception | PCM rates and bit depths, clock/feedback, volume, pause/resume, reconnect; one feedback transfer ended with status 5 |
+| USB DAC lifecycle | AB17X and JA11 | PASS — 2026-12-21 | Active disconnect, native transfer drain and reconnect; disconnect errors are expected and not clean EOF |
+| DSD-to-PCM | AAudio and USB PCM fallback | PASS — 2026-12-18 | Tested source/device combinations only; Native DSD and DoP128 are not generally qualified |
+| Native DSD / SuperSpeed / UAC3 | No production-qualified physical profile | NOT TESTED | Hardware/profile qualification remains required |
+
+A PASS applies only to the named route, device, format and evidence level. A later diagnostic exception does not erase an earlier successful test, and an audible pass does not convert a non-zero transport termination into a clean transport pass.
+
 ### Speaker
 
 - Playback: PASS
@@ -92,7 +112,7 @@ The extract also covers multiple stream sample rates, including 44.1 kHz, 96 kHz
 - A zero error count in the captured interval does not prove the absence of every possible race, underrun, or device-specific failure outside that interval.
 - These are physical-device functional and runtime-diagnostic results, not a USB bus analyzer capture or an electrical/analog loopback measurement.
 
-#### UAC2 PCM transport transport review — 2026-12-15
+#### UAC2 PCM transport review — 2026-12-15
 
 Evidence sources:
 - the UAC2 test capture
@@ -224,6 +244,12 @@ The Android `dumpsys usb` command raised `IllegalArgumentException` inside the f
 
 The result closes physical UAC1 validation only for this captured descriptor and DAC configuration. The exact product model, Android build, USB bus-analyzer capture, electrical/analog loopback, and measured audio quality were not recorded. It does not certify all UAC1 DACs or all host controllers.
 
+### Seek and playback position
+
+The existing USB Direct feature matrix records functional seek coverage as PASS, but the original test date, repetition count, and measured position error were not preserved. The 2026-12-07 Next/Previous record is track-navigation evidence, not a measured seek-accuracy test. The 2026-12-24 interactive-control capture does not establish a seek-specific event count or position-accuracy result.
+
+Therefore, retain seek as **functional PASS (reported; precision unmeasured)** rather than claiming frame-accurate seek. The procedure below is the current repeatable qualification method. When a new dated seek test is run, update this single record with the latest date, device/route, number of seeks, requested and decoder-returned positions, and measured error; keep older dates only when they add distinct coverage or document a regression.
+
 ### Output transitions
 
 Output-transition behavior was tested across Speaker, Wired (AUX), Bluetooth, and USB Direct:
@@ -325,9 +351,10 @@ not a Native DSD or DoP result.
 **Auto DoP observation:** On the JadeAudio JA11, Auto selected a stable DoP carrier when the
 clock range advertised 352.8 kHz / 176.4 kHz. Playback completed with locked
 feedback and zero transfer errors. At the time of this historical run, the
-legacy **Allow DoP in Auto** setting had to be enabled. That separate control
-has since been removed: current Auto mode attempts descriptor-validated DoP
-after Native DSD capability detection fails for DSD64/128. This remains a
+the then-current Auto authorization preference was enabled. That historical
+preference is no longer part of the current settings model: current Auto mode
+evaluates descriptor-validated DoP after Native DSD capability detection fails
+for DSD64/128. This remains a
 functional Auto DoP PASS for this DAC/configuration only; it does not expand
 the empty Native DSD profile
 registry. The raw Clock Source GET_RANGE response and exact source-rate detail
@@ -750,8 +777,9 @@ live range excludes 352.8 kHz; do not force a lower carrier rate.
 
 
 Auto mode evaluates Native DSD first. If no usable Native DSD candidate is
-available, it evaluates DoP only for DSD64/DSD128 and only when **Allow DoP in
-Auto** is enabled (disabled by default); otherwise it selects DSD-to-PCM. If a
+available, current Auto mode evaluates descriptor-validated DoP for DSD64/DSD128
+before selecting DSD-to-PCM. The current settings model has no separate
+Allow DoP in Auto preference; explicit DoP remains a separate output mode. If a
 Native DSD candidate passes planning but its runtime startup later fails
 recoverably, the current fallback retries through PCM rather than re-running
 DoP selection. The 2026-12-15 DSD128 fallback capture reports the PCM path and contains no
@@ -818,7 +846,7 @@ After the exact Native UAC2 profile is implemented and CI passes:
    DSD rate, the profile-derived transport rate, and verified clock state.
 4. Listen for continuity and artifacts; do not change sample rate, route, or
    output mode during the run.
-5. Capture the log with the command from Stage 1. Stop playback normally and
+5. Capture the log with the command from Step 1. Stop playback normally and
    confirm `USB_STREAM_END status=0 error=none`, no transfer/packet errors,
    no zero-padded frames, and no ring-dry events.
 6. Repeat with a longer uninterrupted run only after the short run passes.
@@ -902,7 +930,7 @@ The Rust regression suite covers DSD64/128/256 decimation to 44,100 Hz,
 and the USB byte-producer boundary. The 48 kHz integration test verifies
 stereo 24-bit subslot alignment, the exact intermediate/output rates, and
 output frame count against the DSD source duration for all three DSD rates.
-These tests do not replace Stage 5B physical validation.
+These tests do not replace the dedicated physical 48 kHz-only fallback validation.
 
 
 
@@ -1363,8 +1391,8 @@ SuperSpeed is not treated as High-Speed. Its isochronous payload budget depends
 on the SuperSpeed Endpoint Companion Descriptor, including
 `wBytesPerInterval`; the USB 2.0 `wMaxPacketSize` calculation alone is
 insufficient. SuperSpeed companion-descriptor parsing and runtime admission validation are now
-implemented (Stage 37). This does not by itself establish end-to-end SuperSpeed
-isochronous scheduling or physical controller/DAC behavior.
+implemented. This does not by itself establish end-to-end SuperSpeed isochronous
+scheduling or physical controller/DAC behavior.
 
 ###### Compatibility and finalized transport tuple identity
 
@@ -1642,16 +1670,16 @@ This companion gate is not a claim that SuperSpeed scheduling or physical DAC
 playback has been validated.
 
 
-###### Regression verification: CI
+###### Automated regression coverage
 
-The current software baseline on branch `try` is commit
-`87f509a3414033cb422879f3e81c359b098eeb7a`. GitHub Actions run
-`46608756783` completed successfully: native unit tests, Kotlin/JNI contract
-validation, Android native target compilation, Android unit tests, and debug /
-release APK builds all passed. This result does not substitute for physical
-UAC1/UAC2 DAC testing or USB payload capture. At this Stage 35 baseline,
-SuperSpeed companion handling had not yet been implemented; Stage 37 below
-records the subsequent implementation and its current hardware-validation limits.
+Native descriptor, planner, packet-capacity, and lifecycle regression tests
+are software checks. Their current CI status is maintained in
+[VALIDATION.md](VALIDATION.md). They do not substitute for physical UAC1/UAC2
+DAC testing or USB payload capture.
+
+The current parser and runtime admission checks include SuperSpeed companion
+descriptors; end-to-end SuperSpeed scheduling and physical controller/DAC
+behavior remain unverified.
 
 
 ###### Malformed descriptor regression
@@ -1774,16 +1802,12 @@ alternate, endpoint, rate, channels, bit depth, subslot, and wire format).
 Final startup probes the clock again and rejects a changed rate rather than
 starting a transport/resampler mismatch.
 
-GitHub Actions run 49224469210 completed successfully on commit
-`a3541471a52fd5bb89e67dc3e672cd78e6a7f9db`. Native unit tests, Android JVM
-unit tests, Rust Clippy diagnostics, Android native compilation, debug/release
-APK builds, lint, and SQLite emulator instrumentation tests passed.
-
-This verifies the software planner, resampler output framing, runtime planning
-guards, and Android build/test integration. It does not verify a physical DAC's
-clock transition, actual endpoint timing, analog output, or USB bus payload.
-Physical tests with a 48 kHz-only DAC and a multi-rate DAC, plus a USB bus
-capture, remain required before declaring USB Direct hardware-ready.
+The software planner, resampler output framing, runtime planning guards,
+and Android build/test integration are covered by automated checks; current
+results are recorded in [VALIDATION.md](VALIDATION.md). These checks do not
+verify a physical DAC's clock transition, endpoint timing, analog output, or
+USB bus payload. Physical tests with a 48 kHz-only DAC and a multi-rate DAC,
+plus a USB bus capture, remain required before making those hardware claims.
 
 ###### USB PCM startup prebuffer
 
