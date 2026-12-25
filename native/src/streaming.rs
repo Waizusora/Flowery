@@ -1165,7 +1165,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStream
         Err(error)=>{let _=crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException",error);0}
     }
 
-        })())
+        })
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
@@ -1589,7 +1589,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetStreamPum
     mut unowned_env: EnvUnowned<'_>, _class: JClass, handle: jlong,
 ) -> jstring {
     unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
-        Ok((|| -> jstring {
+        Ok({
     let error = stream_pump_workers().lock().unwrap_or_else(|poison| poison.into_inner())
         .get(&handle)
         .map(|worker| worker.error.lock().unwrap_or_else(|poison| poison.into_inner()).clone())
