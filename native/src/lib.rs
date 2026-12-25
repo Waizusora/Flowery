@@ -48,7 +48,7 @@ use base64::Engine;
 
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
-use jni::EnvUnowned;
+use jni::{Env, EnvUnowned};
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2NativeDsdMetadata(
