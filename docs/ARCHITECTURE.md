@@ -1620,9 +1620,9 @@ to PCM path after the source position is restored. A fatal clock rollback
 failure never falls back. Explicit Native DSD selection and explicit DoP
 selection do not silently change transport modes.
 
-###### Device-specific profile qualification manifest (Stage 38)
+###### Device-specific profile qualification manifest
 
-Stage 38 adds a strict JSON manifest contract in
+The implementation adds a strict JSON manifest contract in
 `schemas/uac2-native-dsd-profile-v1.schema.json` and the Rust validator in
 `native/src/dsd_uac2_profile_manifest.rs`. The manifest records the exact
 VID/PID, AudioStreaming interface and alternate, channel/subslot/bit geometry,
