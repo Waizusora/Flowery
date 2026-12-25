@@ -150,7 +150,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         Ok({
     let Some(decoder) = decoder_ref(decoder_handle) else {
         let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid stream decoder handle");
-        return std::ptr::null_mut();
+        return Ok(std::ptr::null_mut());
     };
     let (source_rate, channels, source_bits, source_data_format) = {
         #[allow(unused_mut)]
@@ -158,7 +158,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
         #[cfg(target_os = "android")]
         if let Err(error) = guard.prime_output_format() {
             let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);
-            return std::ptr::null_mut();
+            return Ok(std::ptr::null_mut());
         }
         guard.playback_metadata()
     };
@@ -182,7 +182,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     });
     if session_handle == 0 {
         let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Unable to allocate playback session handle");
-        return std::ptr::null_mut();
+        return Ok(std::ptr::null_mut());
     }
     let values: [jlong; 6] = [
         session_handle,
@@ -194,7 +194,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePreparePlayb
     ];
     if output.set_region(env, 0, &values).is_err() {
         registry().lock().unwrap_or_else(|error| error.into_inner()).remove(&session_handle);
-        return std::ptr::null_mut();
+        return Ok(std::ptr::null_mut());
     }
     output.into_raw()
 
