@@ -78,7 +78,7 @@ Both alternates advertise UAC1 sampling-frequency control and have no explicit f
 
 | Date | Test | Result |
 |---|---|---|
-| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. 87 transfer-summary observations reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
+| 2026-12-15 | Initial playback at 44.1/48 kHz, including PCM24 | PASS; seven playback starts. Of 87 transfer-summary observations, 56 were at 44.1 kHz and 31 at 48 kHz; all reported zero transfer errors, packet errors, zero-padded frames, and ring-dry events. |
 | 2026-12-16 | DSD128 decoded to PCM24/44.1 kHz | PASS; natural EOF, UAC1 SET_CUR/GET_CUR verified, and zero transfer, packet, padding, or ring-dry errors. |
 | 2026-12-19 | Complete-track PCM matrix | PASS; PCM16 and PCM24 at 44.1 and 48 kHz reached natural EOF. Clock readback was verified. |
 | 2026-12-20 | Repeat of the four complete-track tuples | PASS; same four tuples remained successful. |
@@ -107,7 +107,7 @@ The asynchronous data OUT endpoint is 0x04; the explicit feedback IN endpoint is
 | 2026-12-15 | PCM16/24/32 at 44.1, 48, 96, and 192 kHz | PASS for all twelve advertised tuples. The 60,000-transfer long runs were specifically preserved for PCM16/96 and PCM16/192; do not generalize that duration to every tuple. |
 | 2026-12-15 | DSD128-to-PCM fallback | PASS at stereo PCM24/88.2 kHz; clock readback verified, feedback locked, natural EOF, 94,307 completed transfers and 8,308,440 played frames. Captured summaries had matching expected/actual bytes and zero transfer, packet, padding, and ring-dry errors. |
 | 2026-12-17 to 2026-12-18 | Auto DoP observation | Limited functional PASS on this JA11 configuration. The raw 352.8 kHz Clock Source GET_RANGE response and exact source-rate detail were not preserved; this is not independent DoP128 qualification. |
-| 2026-12-20 | Complete-track PCM24 matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status. |
+| 2026-12-20 | Complete-track PCM24 matrix | PASS at 44.1, 48, 88.2, 96, 176.4, and 192 kHz. All six sessions reached natural EOF with successful stream-end status, with no resampling or bit-depth/sample-format conversion. |
 | 2026-12-20 | Feedback/callback cadence during the six PCM24 sessions | All six acquired feedback and reached natural EOF. Startup zero-length feedback packets used the non-terminal retry path; one stale 88.2 kHz estimate was rejected before convergence. |
 | 2026-12-24 | Interactive controls and hardware volume | Functional PASS with a transport exception: one later feedback transfer ended with status 5 after 6,257 transfers. The tester reported no audible interruption, but this is not a clean stream-end PASS. |
 
@@ -119,6 +119,12 @@ A separate clean PCM16 / 44.1 kHz retest ran for about 71 seconds and 70,017
 transfers with exact byte accounting and zero transfer, packet, padding, and
 ring-dry errors. Do not treat these long-run counts as coverage for every
 bit-depth/rate combination.
+
+The transfer summaries for the six 2026-12-20 sessions reported zero transfer
+errors, packet errors, ring-dry events, PCM queue waits, and zero-padded frames.
+Observed expected/actual byte counters matched, and minimum PCM queue occupancy
+remained positive. These were periodic snapshots, not per-session final byte
+counters.
 
 The 2026-12-20 feedback observations reported these maximum callback intervals:
 
@@ -240,27 +246,27 @@ Run from a host with Android Platform Tools installed and the device authorized.
 ```bash
 mkdir -p flowery-capture
 adb devices -l
-adb shell getprop ro.product.manufacturer
-adb shell getprop ro.product.model
-adb shell getprop ro.build.fingerprint
-adb shell getprop ro.build.version.release
-adb shell getprop ro.build.version.sdk
-adb shell dumpsys package com.waizusora.flowery
+adb shell getprop ro.product.manufacturer > flowery-capture/device-manufacturer
+adb shell getprop ro.product.model > flowery-capture/device-model
+adb shell getprop ro.build.fingerprint > flowery-capture/build-fingerprint
+adb shell getprop ro.build.version.release > flowery-capture/android-release
+adb shell getprop ro.build.version.sdk > flowery-capture/android-api
+adb shell dumpsys package com.waizusora.flowery > flowery-capture/package-info
 adb logcat -c
 
 # Reproduce one test case now; allow playback to reach natural EOF where applicable.
-adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager
-adb shell dumpsys audio
-adb shell dumpsys media_session
-adb shell dumpsys activity services com.waizusora.flowery
-adb shell dumpsys power
-adb shell dumpsys usb
+adb logcat -d -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > flowery-capture/diagnostics
+adb shell dumpsys audio > flowery-capture/audio-state
+adb shell dumpsys media_session > flowery-capture/media-session
+adb shell dumpsys activity services com.waizusora.flowery > flowery-capture/flowery-service
+adb shell dumpsys power > flowery-capture/power-state
+adb shell dumpsys usb > flowery-capture/usb-state 2>&1 || true
 ```
 
 For a live playback capture, run this in a separate host terminal and stop it only after the test completes:
 
 ```bash
-adb logcat -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager
+adb logcat -v threadtime -s FloweryDiagnostics FloweryUsbNative FloweryPlayer AAudio AndroidRuntime ActivityManager > flowery-capture/live-playback
 ```
 
 Some Android builds throw an exception while dumping USB descriptors. If dumpsys usb fails, retain the failure as a limitation of the Android diagnostic command; do not classify it as a Flowery playback failure.
