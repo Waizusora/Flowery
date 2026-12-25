@@ -236,7 +236,7 @@ fn encode<T: Serialize>(value: &T) -> Result<String, String> {
 }
 
 fn input_text(env: &mut Env<'_>, value: &JString<'_>) -> Result<String, String> {
-    value.try_to_string(env).map(|text| text).map_err(|error| error.to_string())
+    value.try_to_string(env).map_err(|error| error.to_string())
 }
 
 fn return_json(env: &mut Env<'_>, encoded: Result<String, String>) -> jstring {
