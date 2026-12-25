@@ -412,7 +412,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                 }
                 Text(
-                    "ReplayGain affects Android AAudio playback only. USB Direct bypasses ReplayGain; DAC compatibility may still require sample-rate or format conversion.",
+                    "ReplayGain affects Android AAudio playback only. USB Direct bypasses ReplayGain; DAC compatibility may still require sample-rate, bit-depth, or sample-format conversion.",
                     color = muted, style = MaterialTheme.typography.bodySmall
                 )
             }
