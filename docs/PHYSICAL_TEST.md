@@ -1,6 +1,34 @@
 # Physical Device Test
 
-## Test results
+## Quick status
+
+| Area | Result | Scope |
+|---|---|---|
+| AAudio speaker | PASS | Playback, pause/resume, ReplayGain, gapless, and tested PCM/DSD-to-PCM paths |
+| Wired audio (AUX) | PASS | Playback, pause/resume, ReplayGain, and gapless |
+| Bluetooth | PASS | Playback, pause/resume, ReplayGain, and gapless |
+| Synchronized lyrics | Functional PASS | Parsing and synchronization regression coverage; no measured physical timing-error bound |
+| Plain lyrics | Functional PASS | Plain-text parsing and display; no timing claim |
+| USB Direct — UAC1 | PASS | Captured AB17X/AB13X descriptor and tested PCM configurations only |
+| USB Direct — UAC2 | PASS | Captured JA11 descriptor and tested PCM configurations only |
+| USB DAC lifecycle | PASS | Tested pause/resume, route changes, disconnect, teardown, and reconnect; device-specific |
+| DSD-to-PCM | PASS | Tested AAudio and USB fallback paths |
+| Native DSD | NOT TESTED / profile-gated | No production UAC2 Native DSD profile is enabled |
+| SuperSpeed / UAC3 | NOT TESTED | Compatible physical hardware unavailable |
+
+## Contents
+
+- [Test results](#test-results)
+- [USB Direct validation matrix](#usb-direct-validation-matrix-2026-12-14--2026-12-18)
+- [Physical test procedures](#physical-test-procedures-and-technical-acceptance-criteria)
+- [DSD test plan](#dsd-physical-test-plan)
+- [Gapless playback](#gapless-device-validation)
+- [Lyrics and typography](#lyrics-and-typography-validation)
+- [SQLite lyrics index](#sqlite-lyrics-index)
+- [USB PCM validation](#usb-pcm-validation)
+- [AAudio and USB lifecycle](#usb-pcm-aaudio-hardware-validation)
+- [ADB capture procedure](#standard-adb-capture-procedure)
+- [Coverage index](#physical-test-category-coverage-index)
 
 Physical-device results updated through 2026-12-24. Results are grouped by output path and feature; the scope and limitations of each test remain explicit.
 
