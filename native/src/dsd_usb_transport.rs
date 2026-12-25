@@ -181,9 +181,6 @@ impl DopUsbSerializer {
         Ok(())
     }
 
-    pub(super) fn reset(&mut self) {
-        self.next_marker = 0x05;
-    }
 }
 
 /// Stateful UAC3 Native DSD slot packer. Reader bytes are channel-interleaved
@@ -232,9 +229,6 @@ impl NativeDsdUac3Serializer {
         }
     }
 
-    pub(super) fn reset(&mut self) {
-        self.pending.clear();
-    }
 }
 
 
@@ -322,7 +316,6 @@ impl NativeDsdUac2Serializer {
         }
     }
 
-    pub(super) fn reset(&mut self) { self.pending.clear(); }
 }
 
 #[cfg(test)]
