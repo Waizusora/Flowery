@@ -555,18 +555,18 @@ fn output_scheduler_tick(low_watermark: u64, phase: i32, start_requested: &mut b
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputScheduler(
     mut unowned_env: EnvUnowned<'_>, _class: JClass, session_handle: jlong, low_watermark: jint,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     if session_handle <= 0 || low_watermark <= 0 {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Invalid AAudio output scheduler configuration");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid AAudio output scheduler configuration");
         return -1;
     }
     let Some(session) = crate::playback_session::session_ref(session_handle) else {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Invalid playback session handle");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid playback session handle");
         return -1;
     };
     if session.route != 0 || session.cancelled.load(Ordering::Acquire) {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Playback session is not an active AAudio route");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback session is not an active AAudio route");
         return -1;
     }
     // Serialize replacement through registry insertion so concurrent starts
@@ -682,7 +682,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
                 drop(session_gate);
                 stop.store(true, Ordering::Release);
                 let _ = thread.join();
-                let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Playback session ended while the AAudio scheduler was starting");
+                let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Playback session ended while the AAudio scheduler was starting");
                 return -1;
             }
             output_schedulers().lock().unwrap_or_else(|p| p.into_inner())
@@ -691,7 +691,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartOutputS
             0
         }
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", error.to_string());
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error.to_string());
             -1
         }
     }
@@ -753,31 +753,31 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeAttachStream
     mut unowned_env: EnvUnowned<'_>, _class: JClass, expected_rate: jint, expected_channels: jint, expected_format: jint,
     expected_device_id: jint, expected_sharing_mode: jint,
 ) -> jint {
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jint> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jint> {
         Ok((|| -> jint {
     if !valid_output_format(expected_rate, expected_channels, expected_format) {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalArgumentException", "Invalid expected PCM signature for producer handoff");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Invalid expected PCM signature for producer handoff");
         return INVALID_FORMAT;
     }
     if !OUTPUT_PERSISTENT.load(Ordering::Acquire) {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Persistent AAudio output lease is not enabled");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Persistent AAudio output lease is not enabled");
         return INVALID_STATE;
     }
     stop_output_scheduler();
     let mut e = engine().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if e.stream.is_null() || e.output.is_none() {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Persistent AAudio output is not open");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Persistent AAudio output is not open");
         return INVALID_STATE;
     }
     let (actual_device_id, actual_sharing_mode, state) = unsafe {
         (AAudioStream_getDeviceId(e.stream), AAudioStream_getSharingMode(e.stream), AAudioStream_getState(e.stream))
     };
     if !output_identity_matches(actual_device_id, actual_sharing_mode, expected_device_id, expected_sharing_mode) {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Persistent AAudio device or sharing mode does not match the requested queue output");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Persistent AAudio device or sharing mode does not match the requested queue output");
         return DEVICE_MISMATCH;
     }
     if state == STATE_DISCONNECTED {
-        let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "AAudio output disconnected before producer handoff");
+        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "AAudio output disconnected before producer handoff");
         return INVALID_STATE;
     }
     match attach_output_producer_for_next_track(
@@ -786,7 +786,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeAttachStream
     ) {
         Ok(_) => OK,
         Err(error) => {
-            let _ = crate::jni_helpers::throw_new(&mut env, "java/lang/IllegalStateException", "Unable to attach the next AAudio producer");
+            let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", "Unable to attach the next AAudio producer");
             error
         }
     }
@@ -909,13 +909,13 @@ fn stop_output_completely() {
     stop_output_completely();
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetLastOutputOpenDiagnostics(mut unowned_env: EnvUnowned<'_>,_:JClass)->jlongArray{
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jlongArray> {
-        Ok((|| -> jlongArray {let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=a.set_region(&mut env,0,&e.last_open);a.into_raw()
+    unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
+        Ok((|| -> jlongArray {let e=engine().lock().unwrap_or_else(|p|p.into_inner());let a=env.new_long_array(11).unwrap();let _=a.set_region(env,0,&e.last_open);a.into_raw()
         })())
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 #[no_mangle] pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeGetOutputDiagnostics(mut unowned_env: EnvUnowned<'_>,_:JClass)->jlongArray{
-    unowned_env.with_env(|mut env| -> jni::errors::Result<jlongArray> {
+    unowned_env.with_env(|env| -> jni::errors::Result<jlongArray> {
         Ok((|| -> jlongArray {let e=engine().lock().unwrap_or_else(|p|p.into_inner());let mut v=[0i64;39];if let Some(o)=e.output.as_ref(){v[0]=o.underruns.load(Ordering::Acquire) as i64;v[2]=e.producer.as_ref().map(|p|{o.channels.checked_mul(o.bytes_per_sample).and_then(|bpf|p.slots().checked_div(bpf)).map(|queued|o.capacity.saturating_sub(queued as u64) as i64).unwrap_or(0)}).unwrap_or(0);v[3]=o.capacity as i64;v[19]=e.last_open[4];v[23]=o.rate as i64;v[31]=e.last_open[1];v[32]=e.last_open[6];v[33]=e.last_open[0];}
 if !e.stream.is_null(){unsafe{v[1]=AAudioStream_getXRunCount(e.stream) as i64;v[4]=AAudioStream_getBufferSizeInFrames(e.stream) as i64;v[5]=AAudioStream_getFramesPerBurst(e.stream) as i64;v[6]=AAudioStream_getState(e.stream) as i64;v[7]=AAudioStream_getSampleRate(e.stream) as i64;v[8]=AAudioStream_getDeviceId(e.stream) as i64;v[9]=AAudioStream_getSharingMode(e.stream) as i64;v[10]=AAudioStream_getFormat(e.stream) as i64;v[11]=AAudioStream_getChannelCount(e.stream) as i64;v[12]=AAudioStream_getPerformanceMode(e.stream) as i64;v[26]=AAudioStream_getBufferCapacityInFrames(e.stream) as i64;}}let growth=crate::streaming::aaudio_buffer_growth_diagnostics();v[34]=growth[0] as i64;v[35]=growth[1] as i64;v[36]=growth[2] as i64;v[37]=growth[3] as i64;v[38]=growth[4] as i64;let a=env.new_long_array(39).unwrap();let _=a.set_region(env, 0, &v);a.into_raw()
         })())
