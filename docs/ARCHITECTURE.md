@@ -1974,10 +1974,9 @@ only transports the already encoded output buffers.
 This is not yet a complete end-to-end bit-perfect certification. Remaining
 work includes:
 
-- Software CI is green on commit `87f509a3414033cb422879f3e81c359b098eeb7a`
-  (GitHub Actions run `46608756783`): native Rust tests, Kotlin/JNI contract
-  validation, Android native target compilation, Android unit tests, and debug /
-  release APK builds all passed.
+- Automated validation status and the exact checks executed by CI are
+  maintained in [VALIDATION.md](VALIDATION.md). CI success does not replace
+  physical DAC and USB payload validation.
 - Exercise real UAC1/UAC2 DACs at multiple rates and bit depths, including
   asynchronous feedback, and capture/compare USB payloads against source PCM.
 - Confirm the DAC's negotiated clock, accepted format, and downstream DSP
