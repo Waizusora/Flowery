@@ -189,15 +189,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_TOOLS="$ANDROID_HOME/cmdline-tools/22.0/bin"
-          test -x "$SDK_TOOLS/avdmanager"
           android --sdk="$ANDROID_HOME" sdk install \
             platforms/android-35 \
             emulator \
             system-images/android-35/google_apis/x86_64
-          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
-          ln -s "22.0" "$ANDROID_HOME/cmdline-tools/latest"
-          echo "$SDK_TOOLS" >> "$GITHUB_PATH"
 
           SYSTEM_IMAGE="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
           test -s "$SYSTEM_IMAGE/system.img"
@@ -230,24 +225,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          AVD_NAME="flowery-ci"
-          AVD_MANAGER="$ANDROID_HOME/cmdline-tools/22.0/bin/avdmanager"
-          # Do not request a device profile: older avdmanager versions scan
-          # optional system-image devices.xml files and emit spurious load errors.
-          printf 'no\n' | "$AVD_MANAGER" create avd --force -n "$AVD_NAME" -k "system-images;android-35;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
+          AVD_NAME="medium_phone"
+          android --sdk="$ANDROID_HOME" emulator create --profile="$AVD_NAME"
+          AVD_LIST="$(android --sdk="$ANDROID_HOME" emulator list)"
+          printf '%s\n' "$AVD_LIST"
+          grep -F "$AVD_NAME" <<< "$AVD_LIST"
 
-          "$ANDROID_HOME/emulator/emulator" -version
-          "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" \
-            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio \
-            -no-boot-anim -accel on > "$RUNNER_TEMP/flowery-emulator.log" 2>&1 &
-          EMULATOR_PID=$!
-          cleanup_emulator() {
-            adb emu kill >/dev/null 2>&1 || true
-            wait "$EMULATOR_PID" 2>/dev/null || true
-          }
-          trap cleanup_emulator EXIT
-
+          # Android CLI owns AVD creation, launch, readiness, and shutdown.
+          # Keep explicit device-property checks so the selected profile cannot
+          # silently change the API level or ABI used by instrumentation.
+          android --sdk="$ANDROID_HOME" emulator start "$AVD_NAME"
           adb wait-for-device
           BOOTED=false
           for attempt in $(seq 1 120); do
@@ -255,17 +242,27 @@ jobs:
               BOOTED=true
               break
             fi
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              cat "$RUNNER_TEMP/flowery-emulator.log"
-              exit 1
-            fi
             sleep 5
           done
           if [[ "$BOOTED" != "true" ]]; then
-            cat "$RUNNER_TEMP/flowery-emulator.log"
-            echo "Android emulator did not finish booting within 10 minutes." >&2
+            echo "Android CLI emulator did not finish booting within 10 minutes." >&2
+            adb devices -l
             exit 1
           fi
+
+          API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+          test "$API_LEVEL" = "35"
+          test "$ABI" = "x86_64"
+          echo "Android CLI emulator ready: API $API_LEVEL, ABI $ABI"
+
+          cleanup_emulator() {
+            SERIAL="$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+            if [[ -n "$SERIAL" ]]; then
+              android --sdk="$ANDROID_HOME" emulator stop "$SERIAL" || adb -s "$SERIAL" emu kill || true
+            fi
+          }
+          trap cleanup_emulator EXIT
 
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
