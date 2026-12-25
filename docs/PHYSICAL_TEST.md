@@ -229,7 +229,7 @@ record does not establish a separately measured synchronization error bound.
 
 ### Plain lyrics
 
-Plain-text lyric parsing and display are covered by parser and UI tests. The
+Plain-text lyric (`.txt`) parsing and display are covered by parser and UI tests. The
 physical procedure checks loading, scrolling, and track changes. No timing
 accuracy claim applies to untimed lyrics.
 
