@@ -1146,9 +1146,9 @@ internal class UsbNativePlaybackSession private constructor(
                             selectedDsdMode = selectAutoDsdOutputMode(nativeSupported, dopSupported)
                             Log.i(
                                 "FloweryUsbNative",
-                                "USB_DSD_AUTO_SELECTION mode=\${selectedDsdMode.name.lowercase()} " +
-                                    "originalDsdRateHz=\${dsdRate ?: -1} nativeAvailable=$nativeSupported " +
-                                    "dopEligible=\${isAutoDopEligible(dsdRate)} dopAvailable=$dopSupported"
+                                "USB_DSD_AUTO_SELECTION mode=${selectedDsdMode.name.lowercase()} " +
+                                    "originalDsdRateHz=${dsdRate ?: -1} nativeAvailable=$nativeSupported " +
+                                    "dopEligible=${isAutoDopEligible(dsdRate)} dopAvailable=$dopSupported"
                             )
                             when (selectedDsdMode) {
                                 DsdUsbTransportMode.NativeDsd -> nativePlan!!
