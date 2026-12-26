@@ -81,6 +81,21 @@ The libusb build script validates the pinned NDK package metadata before invokin
 
 `native/Cargo.lock` is committed and is the dependency-resolution source of truth for native builds. Keep `--locked` on CI and reproducible local commands; update the lockfile deliberately when changing dependencies rather than regenerating it during every build.
 
+### Audit native dependencies and features
+
+Inspect the resolved graph without changing the lockfile:
+
+```bash
+cd native
+cargo tree --locked --all-targets
+cargo tree --locked --duplicates
+cargo tree --locked --target aarch64-linux-android -e features
+cargo tree --locked --target x86_64-linux-android -e features
+cd ..
+```
+
+Multiple versions of a transitive crate are not automatically a conflict. Review the dependency paths and feature sets; retain them when upstream compatibility requires distinct major versions. CI runs this audit for the host graph and both supported Android targets.
+
 ## Build and test Android
 
 ```bash
