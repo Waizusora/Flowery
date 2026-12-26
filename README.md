@@ -1,6 +1,6 @@
 # Flowery
 
-Flowery is an Android music player for local audio libraries. It provides music browsing and playback, audio tag and album-art editing, synchronized lyrics, and configurable audio output.
+Flowery is an Android music player for local audio libraries.
 
 ## Features
 
@@ -13,7 +13,6 @@ Flowery is an Android music player for local audio libraries. It provides music 
 - Find album artwork through MusicBrainz and Cover Art Archive.
 - Read embedded lyrics and same-folder lyric files, including LRC, SRT, VTT, ASS, SSA, TTML, SAMI, and plain text.
 - Search and save lyrics from LRCLIB.
-- Light and dark themes with the Noto Sans typeface.
 
 USB Direct is an experimental output mode. Compatibility depends on the Android device and USB DAC; software tests do not replace physical hardware testing.
 
