@@ -97,6 +97,27 @@ pub(super) fn bus_speed(session: i64) -> i32 {
     crate::usb_stream::bus_speed(session)
 }
 
+/// Claim an AudioStreaming interface before selecting its alternate setting.
+/// The closure boundary keeps this ordering testable without a physical USB device.
+fn claim_interface_then_select_alternate<C, A>(
+    claim_interface: C,
+    select_alternate: A,
+) -> Result<(), (bool, i32)>
+where
+    C: FnOnce() -> i32,
+    A: FnOnce() -> i32,
+{
+    let claimed = claim_interface();
+    if claimed != 0 {
+        return Err((false, claimed));
+    }
+    let selected = select_alternate();
+    if selected != 0 {
+        return Err((true, selected));
+    }
+    Ok(())
+}
+
 /// Wrap an already permission-authorized Android USB fd. The fd remains owned
 /// by UsbDeviceConnection and must outlive this session.
 #[cfg(target_os = "android")]
@@ -155,54 +176,61 @@ pub fn open_android_fd(fd: i32, interface_number: u8, alternate_setting: u8) -> 
     // libusb auto-detach is deliberately NOT enabled: libusb implements it with
     // USBDEVFS_DISCONNECT_CLAIM excluding the "usbfs" driver, which fails with
     // EBUSY (LIBUSB_ERROR_BUSY) when the interface is already owned by usbfs.
-    let mut claimed =
-        unsafe { libusb1_sys::libusb_claim_interface(handle, i32::from(interface_number)) };
-    if claimed == LIBUSB_ERROR_BUSY {
-        // Fallback: explicitly detach an active kernel driver, then retry once.
-        let active =
-            unsafe { libusb1_sys::libusb_kernel_driver_active(handle, i32::from(interface_number)) };
-        if active == 1 {
-            let detached = unsafe {
-                libusb1_sys::libusb_detach_kernel_driver(handle, i32::from(interface_number))
+    let mut detach_error = None;
+    let open_result = claim_interface_then_select_alternate(
+        || {
+            let mut claimed = unsafe {
+                libusb1_sys::libusb_claim_interface(handle, i32::from(interface_number))
             };
-            if detached != 0 {
-                unsafe {
-                    libusb1_sys::libusb_close(handle);
-                    libusb1_sys::libusb_exit(context);
+            if claimed == LIBUSB_ERROR_BUSY {
+                // Fallback: explicitly detach an active kernel driver, then retry once.
+                let active = unsafe {
+                    libusb1_sys::libusb_kernel_driver_active(handle, i32::from(interface_number))
+                };
+                if active == 1 {
+                    let detached = unsafe {
+                        libusb1_sys::libusb_detach_kernel_driver(handle, i32::from(interface_number))
+                    };
+                    if detached != 0 {
+                        detach_error = Some(detached);
+                        return detached;
+                    }
+                    claimed = unsafe {
+                        libusb1_sys::libusb_claim_interface(handle, i32::from(interface_number))
+                    };
                 }
-                return Err(format!(
-                    "libusb_detach_kernel_driver failed with code {detached} after the interface was reported busy"
-                ));
             }
-            claimed =
-                unsafe { libusb1_sys::libusb_claim_interface(handle, i32::from(interface_number)) };
-        }
-    }
-    if claimed != 0 {
+            claimed
+        },
+        || unsafe {
+            libusb1_sys::libusb_set_interface_alt_setting(
+                handle,
+                i32::from(interface_number),
+                i32::from(alternate_setting),
+            )
+        },
+    );
+    if let Err((interface_claimed, code)) = open_result {
         unsafe {
+            if interface_claimed {
+                let _ = libusb1_sys::libusb_release_interface(handle, i32::from(interface_number));
+            }
             libusb1_sys::libusb_close(handle);
             libusb1_sys::libusb_exit(context);
         }
-        return Err(format!(
-            "libusb_claim_interface failed with code {claimed} ({})",
-            libusb_error_name(claimed)
-        ));
-    }
-
-    let selected = unsafe {
-        libusb1_sys::libusb_set_interface_alt_setting(
-            handle,
-            i32::from(interface_number),
-            i32::from(alternate_setting),
-        )
-    };
-    if selected != 0 {
-        unsafe {
-            let _ = libusb1_sys::libusb_release_interface(handle, i32::from(interface_number));
-            libusb1_sys::libusb_close(handle);
-            libusb1_sys::libusb_exit(context);
+        if let Some(detached) = detach_error {
+            return Err(format!(
+                "libusb_detach_kernel_driver failed with code {detached} after the interface was reported busy"
+            ));
         }
-        return Err(format!("libusb_set_interface_alt_setting failed with code {selected}"));
+        return if interface_claimed {
+            Err(format!("libusb_set_interface_alt_setting failed with code {code}"))
+        } else {
+            Err(format!(
+                "libusb_claim_interface failed with code {code} ({})",
+                libusb_error_name(code)
+            ))
+        };
     }
 
     let session = match allocate_session_id(&NEXT_SESSION) {
@@ -242,6 +270,44 @@ pub(super) fn remove_session(session: i64) {
 #[cfg(test)]
 mod session_identity_tests {
     use super::*;
+
+    #[test]
+    fn alternate_setting_is_selected_only_after_interface_claim() {
+        let mut operations = Vec::new();
+
+        let result = claim_interface_then_select_alternate(
+            || {
+                operations.push("claim");
+                0
+            },
+            || {
+                operations.push("set_alternate");
+                0
+            },
+        );
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(operations, vec!["claim", "set_alternate"]);
+    }
+
+    #[test]
+    fn alternate_setting_is_not_selected_when_interface_claim_fails() {
+        let mut operations = Vec::new();
+
+        let result = claim_interface_then_select_alternate(
+            || {
+                operations.push("claim");
+                -6
+            },
+            || {
+                operations.push("set_alternate");
+                0
+            },
+        );
+
+        assert_eq!(result, Err((false, -6)));
+        assert_eq!(operations, vec!["claim"]);
+    }
 
     #[test]
     fn session_ids_are_monotonic_and_never_reused() {
