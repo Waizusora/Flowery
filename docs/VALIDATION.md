@@ -96,16 +96,17 @@ The AVD is named `medium_phone`. CI pins it to API 36 and x86_64, starts it with
 2. Validate Markdown structure, required documentation, physical test categories, ADB commands, and local file/heading links.
 3. Install the Android SDK packages and pinned NDK with Android CLI.
 4. Install Rust stable and the Android target triples.
-5. Run native Rust tests and generated lyric fixture checks.
-6. Verify Kotlin/native JNI declarations.
-7. Build shared libusb 1.0.30 libraries and verify both ELF ABIs.
-8. Run Android-target Clippy and compile native test targets for both ABIs.
-9. Build native Android libraries.
-10. Verify Android CLI, ADB, Build Tools, SDK metadata, and NDK compiler.
-11. Run Android JVM tests, compile instrumentation sources, assemble debug/release APKs, and run lint.
-12. Create and start the Android 36 emulator, then run SQLite instrumentation.
-13. Validate SQLite benchmark output (header plus three data rows) and audio benchmark output (header plus nine data rows).
-14. Upload APKs, both benchmark reports, and emulator startup diagnostics.
+5. Audit the locked Cargo dependency tree, duplicate transitive versions, and resolved features for both Android targets.
+6. Run native Rust tests and generated lyric fixture checks.
+7. Verify Kotlin/native JNI declarations.
+8. Build shared libusb 1.0.30 libraries and verify both ELF ABIs.
+9. Run Android-target Clippy and compile native test targets for both ABIs.
+10. Build native Android libraries.
+11. Verify Android CLI, ADB, Build Tools, SDK metadata, and NDK compiler.
+12. Run Android JVM tests, compile instrumentation sources, assemble debug/release APKs, and run lint.
+13. Create and start the Android 36 emulator, then run SQLite instrumentation.
+14. Validate SQLite benchmark output (header plus three data rows) and audio benchmark output (header plus nine data rows).
+15. Upload APKs, both benchmark reports, and emulator startup diagnostics.
 
 The emulator setup keeps the existing device profile and SwiftShader setting. QEMU shared-library dependencies are checked with the emulator's bundled library directories included in `LD_LIBRARY_PATH`.
 
