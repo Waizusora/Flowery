@@ -70,6 +70,21 @@ jobs:
           sudo apt-get install -y libusb-1.0-0-dev libpulse0 pkg-config
           ldconfig -p | grep -F 'libpulse.so.0'
 
+      - name: Audit Rust dependency graph and resolved features
+        working-directory: native
+        run: |
+          set -euo pipefail
+          rustc --version --verbose
+          cargo --version
+          echo "=== Host dependency tree ==="
+          cargo tree --locked --all-targets
+          echo "=== Duplicate dependency versions (review, not an automatic failure) ==="
+          cargo tree --locked --duplicates
+          echo "=== Android arm64 feature resolution ==="
+          cargo tree --locked --target aarch64-linux-android -e features
+          echo "=== Android x86_64 feature resolution ==="
+          cargo tree --locked --target x86_64-linux-android -e features
+
       - name: Run native unit tests
         working-directory: native
         run: cargo test --locked
