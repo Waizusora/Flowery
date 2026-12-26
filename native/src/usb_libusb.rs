@@ -273,40 +273,40 @@ mod session_identity_tests {
 
     #[test]
     fn alternate_setting_is_selected_only_after_interface_claim() {
-        let mut operations = Vec::new();
+        let operations = std::cell::RefCell::new(Vec::new());
 
         let result = claim_interface_then_select_alternate(
             || {
-                operations.push("claim");
+                operations.borrow_mut().push("claim");
                 0
             },
             || {
-                operations.push("set_alternate");
+                operations.borrow_mut().push("set_alternate");
                 0
             },
         );
 
         assert_eq!(result, Ok(()));
-        assert_eq!(operations, vec!["claim", "set_alternate"]);
+        assert_eq!(*operations.borrow(), vec!["claim", "set_alternate"]);
     }
 
     #[test]
     fn alternate_setting_is_not_selected_when_interface_claim_fails() {
-        let mut operations = Vec::new();
+        let operations = std::cell::RefCell::new(Vec::new());
 
         let result = claim_interface_then_select_alternate(
             || {
-                operations.push("claim");
+                operations.borrow_mut().push("claim");
                 -6
             },
             || {
-                operations.push("set_alternate");
+                operations.borrow_mut().push("set_alternate");
                 0
             },
         );
 
         assert_eq!(result, Err((false, -6)));
-        assert_eq!(operations, vec!["claim"]);
+        assert_eq!(*operations.borrow(), vec!["claim"]);
     }
 
     #[test]
