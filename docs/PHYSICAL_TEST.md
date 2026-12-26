@@ -12,6 +12,7 @@ This document is the single record of physical-device results and repeatable har
 | Synchronized lyrics | LRC and timed formats | Software PASS | Parsing and playback synchronization regressions; physical timing-error bound not measured |
 | Plain lyrics | Untimed text | Software PASS | Parsing and display; no timing-accuracy claim |
 | USB Direct UAC1 | AB17X, VID:PID 0x001f:0x0b23 | PASS — 2026-12-24 | PCM16/24 at 44.1/48 kHz, 96 kHz source conversion to 48 kHz, clock readback, volume, and interactive controls |
+| USB Direct UAC1 | AB13X | 48 kHz PASS; 44.1 kHz safely rejected — 2026-12-26 | UAC1 SET_CUR/GET_CUR clock verification; 4 successful 48 kHz starts and 8 rejected 44.1 kHz attempts |
 | USB Direct UAC1 DSD fallback | AB17X | PASS — 2026-12-16 | DSD128 to PCM24/44.1 kHz, natural EOF and verified UAC1 clock control; not a 48 kHz-only fallback test |
 | USB Direct UAC2 | JA11, VID:PID 0x2972:0x0102 | Functional PASS with transport exception — 2026-12-24 | PCM rates, clock/feedback, volume, pause/resume, reconnect; one feedback transfer ended with status 5 |
 | USB DAC lifecycle | AB17X and JA11 | PASS — 2026-12-21 | Active disconnect, native transfer drain, reconnect, and subsequent playback |
@@ -82,6 +83,31 @@ Both alternates advertise UAC1 sampling-frequency control and have no explicit f
 | 2026-12-19 and 2026-12-20 | Complete-track PCM16/24 matrix at 44.1/48 kHz; 2026-12-20 repeated the 2026-12-19 tuples | PASS on both dates; clock readback was verified. The 2026-12-19 capture did not preserve per-track transfer-error counters. |
 
 The 2026-12-16 DSD128 result is specifically a 44.1 kHz output PASS. The descriptor advertises both 44.1 and 48 kHz, and the planner prefers 44.1 kHz when available. It does not test the 48 kHz-only fallback path.
+
+
+### UAC1 — AB13X
+
+**Device:** AB13X USB Audio, UAC1. Physical capture date: 2026-12-26. The preserved runtime evidence identifies playback endpoint OUT 0x03, stereo PCM, USB Full-Speed, and a 384-byte maximum packet.
+
+**Physical clock-verification results**
+
+| Requested rate | SET_CUR | GET_CUR active rate | Playback result | Evidence |
+|---:|---|---:|---|---|
+| 48,000 Hz | 3 bytes transferred | 48,000 Hz | PASS | 4 successful playback starts; 2 captured sessions reached natural EOF |
+| 44,100 Hz | 3 bytes transferred | 48,000 Hz | REJECT — SAFE | 8 attempts; each failed clock verification before USB streaming began |
+
+For 48 kHz, each successful start recorded verified clock confidence, matching required/active source rates, and successful stream status. The two preserved natural-EOF sessions each completed 4,985 transfers and 1,914,048 played frames. Periodic transfer summaries reported zero transfer errors, packet errors, zero-padded frames, ring-dry events, and PCM queue waits; expected and actual byte counts matched.
+
+For 44.1 kHz, SET_CUR completed with all three bytes transferred, but GET_CUR consistently returned 48 kHz. Flowery rejected playback because the active clock did not match the requested source rate. No USB stream was started for these rejected attempts.
+
+**Interpretation and limits**
+
+- This is evidence of successful 48 kHz playback and fail-safe rejection of 44.1 kHz on this tested AB13X configuration.
+- A successful SET_CUR transfer is not proof that the DAC changed its active sampling clock; GET_CUR readback is the deciding evidence.
+- The capture does not establish why the device continued to report 48 kHz after the 44.1 kHz request. The cause remains undetermined; do not attribute it to firmware, descriptor behavior, or hardware without further evidence.
+- The 44.1 kHz outcome is a safe rejection, not a Flowery playback defect. Do not add resampling or weaken clock verification based on this result.
+- This test does not establish support for other rates, bit depths, channels, alternate settings, or AB13X hardware revisions.
+
 
 
 ### UAC2 — JadeAudio JA11
