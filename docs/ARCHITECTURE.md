@@ -103,7 +103,7 @@ On pause, stop, disconnect, or teardown:
 3. Drain their completion callbacks.
 4. Release callback-owned buffers and native session state only after ownership has returned.
 
-If callback drain cannot be established, retain the resources rather than freeing memory that a submitted transfer may still reference. A device-disconnect status is a transport event; it must not be confused with natural track EOF. Reconnect requires a fresh device/session probe.
+If callback drain cannot be established, retain the resources rather than freeing memory that a submitted transfer may still reference. A device-disconnect status is a transport event; it must not be confused with natural track EOF. Reconnect requires a fresh device/session probe. Worker shutdown is bounded to 3 seconds, including cleanup after startup validation failure or timeout. If the worker panics or does not stop within that deadline, the session remains registered and the Android USB connection stays open; the session cannot be reused. The Android file descriptor is released only after native teardown confirms all submitted callbacks have drained.
 
 ## DSD audio pipeline
 
