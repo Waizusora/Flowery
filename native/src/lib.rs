@@ -1163,7 +1163,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{Picture, PictureType};
-use lofty::tag::{ItemKey, Tag};
+use lofty::tag::{ItemKey, Tag, TagType};
 use std::fs;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
@@ -1196,13 +1196,114 @@ fn write_text_to_java(env: &mut Env<'_>, value: &str) -> jstring {
     }
 }
 
+fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if file_len < 32 {
+        return None;
+    }
+
+    // APEv2 normally ends immediately before an optional ID3v1/Lyrics3 trailer.
+    // Search a bounded tail window rather than loading a potentially large audio
+    // file solely to find the footer.
+    const SEARCH_WINDOW: u64 = 16 * 1024 * 1024;
+    let window_start = file_len.saturating_sub(SEARCH_WINDOW);
+    let window_len = usize::try_from(file_len - window_start).ok()?;
+    file.seek(SeekFrom::Start(window_start)).ok()?;
+    let mut tail = vec![0; window_len];
+    file.read_exact(&mut tail).ok()?;
+    if tail.len() < 32 {
+        return None;
+    }
+
+    for footer_offset in (0..=tail.len() - 32).rev() {
+        if tail.get(footer_offset..footer_offset + 8)? != b"APETAGEX" {
+            continue;
+        }
+
+        let footer = &tail[footer_offset..footer_offset + 32];
+        let version = u32::from_le_bytes(footer[8..12].try_into().ok()?);
+        let tag_size = u32::from_le_bytes(footer[12..16].try_into().ok()?) as usize;
+        let item_count = u32::from_le_bytes(footer[16..20].try_into().ok()?) as usize;
+        let footer_flags = u32::from_le_bytes(footer[20..24].try_into().ok()?);
+
+        const CONTAINS_FOOTER: u32 = 1 << 30;
+        if !matches!(version, 1000 | 2000)
+            || footer_flags & CONTAINS_FOOTER == 0
+            || tag_size < 32
+            || item_count > 1_000_000
+        {
+            continue;
+        }
+
+        let tag_end = footer_offset.checked_add(32)?;
+        let Some(mut cursor) = tag_end.checked_sub(tag_size) else {
+            continue;
+        };
+        if cursor > footer_offset {
+            continue;
+        }
+
+        for _ in 0..item_count {
+            let Some(value_size_bytes) = tail.get(cursor..cursor + 4) else {
+                break;
+            };
+            let value_size =
+                u32::from_le_bytes(value_size_bytes.try_into().ok()?) as usize;
+            cursor += 4;
+
+            let Some(item_flags_bytes) = tail.get(cursor..cursor + 4) else {
+                break;
+            };
+            let item_flags = u32::from_le_bytes(item_flags_bytes.try_into().ok()?);
+            cursor += 4;
+
+            let key_end = tail.get(cursor..footer_offset)?
+                .iter()
+                .position(|byte| *byte == 0)
+                .map(|offset| cursor + offset)?;
+            let key = std::str::from_utf8(tail.get(cursor..key_end)?).ok()?;
+            cursor = key_end + 1;
+
+            let value_end = cursor.checked_add(value_size)?;
+            let value = tail.get(cursor..value_end)?;
+            cursor = value_end;
+
+            // APE item value type 1 is binary. Only the front-cover key is
+            // surfaced as the selected album artwork in Flowery.
+            if key.eq_ignore_ascii_case("Cover Art (Front)")
+                && ((item_flags >> 1) & 0b11) == 1
+            {
+                if let Ok(picture) = Picture::from_ape_bytes(key, value) {
+                    if picture.pic_type() == PictureType::CoverFront {
+                        return Some(picture);
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
 fn tag_json(path: &std::path::Path) -> Result<String, String> {
     let tagged = lofty::read_from_path(path).map_err(|e| format!("Lofty could not read this file: {e}"))?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     let value = if let Some(tag) = tag {
-        let picture = tag.pictures().iter()
-            .find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront)
-            .or_else(|| tag.pictures().first());
+        // Lofty's generic Tag view does not expose APEv2 cover items through
+        // Tag::pictures(); APE stores them as binary "Cover Art (...)" items.
+        let ape_picture = if tag.tag_type() == TagType::Ape {
+            read_ape_front_cover(path)
+        } else {
+            None
+        };
+        let picture = ape_picture.as_ref().or_else(|| {
+            tag.pictures().iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or_else(|| tag.pictures().first())
+        });
         serde_json::json!({
             "title": tag.get_string(ItemKey::TrackTitle).unwrap_or_default(),
             "artist": tag.get_string(ItemKey::TrackArtist).unwrap_or_default(),
