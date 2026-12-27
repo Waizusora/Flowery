@@ -1178,8 +1178,30 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
     PathBuf::from(temp_dir).join(format!("flowery-tag-{}-{}.{}", std::process::id(), id, safe_extension))
 }
 
+const MAX_ARTWORK_BYTES: usize = 25 * 1024 * 1024;
+
+fn checked_jbyte_array_len(len: usize, max_len: usize, label: &str) -> Result<usize, String> {
+    if len > max_len {
+        return Err(format!("{label} exceeds the {} MiB limit", max_len / (1024 * 1024)));
+    }
+    Ok(len)
+}
+
 fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
     let len = input.len(env).map_err(|e| e.to_string())?;
+    let mut signed = vec![0_i8; len];
+    input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
+    Ok(signed.into_iter().map(|v| v as u8).collect())
+}
+
+fn jbytes_limited(
+    env: &mut Env<'_>,
+    input: &JByteArray,
+    max_len: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let len = input.len(env).map_err(|e| e.to_string())?;
+    let len = checked_jbyte_array_len(len, max_len, label)?;
     let mut signed = vec![0_i8; len];
     input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
     Ok(signed.into_iter().map(|v| v as u8).collect())
@@ -1557,14 +1579,10 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
         }
     }
-    let artwork = match jbytes(env, &artwork) {
+    let artwork = match jbytes_limited(env, &artwork, MAX_ARTWORK_BYTES, "Album artwork") {
         Ok(value) => value,
         Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    if artwork.len() > 25 * 1024 * 1024 {
-        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
-        return std::ptr::null_mut();
-    }
     let ext = values.remove(0);
     let temp_dir = values.remove(0);
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
@@ -1584,6 +1602,25 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+
+#[cfg(test)]
+mod jni_byte_array_limit_tests {
+    use super::*;
+
+    #[test]
+    fn byte_array_limit_accepts_empty_and_exact_boundary() {
+        const LIMIT: usize = 25 * 1024 * 1024;
+        assert_eq!(checked_jbyte_array_len(0, LIMIT, "Album artwork"), Ok(0));
+        assert_eq!(checked_jbyte_array_len(LIMIT, LIMIT, "Album artwork"), Ok(LIMIT));
+    }
+
+    #[test]
+    fn byte_array_limit_rejects_oversized_input_before_copy() {
+        const LIMIT: usize = 25 * 1024 * 1024;
+        let error = checked_jbyte_array_len(LIMIT + 1, LIMIT, "Album artwork").unwrap_err();
+        assert!(error.contains("25 MiB"));
+    }
+}
 
 #[cfg(test)]
 mod artwork_tag_tests {
