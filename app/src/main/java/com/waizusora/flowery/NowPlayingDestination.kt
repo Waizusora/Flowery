@@ -1,7 +1,6 @@
 package com.waizusora.flowery
 
 import android.graphics.Bitmap
-import android.util.Base64
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
@@ -221,7 +220,7 @@ private fun NowPlayingArtwork(
             } else {
                 val decoded = withContext(Dispatchers.IO) {
                     val originalArtwork = embeddedArtworkBase64?.takeIf { it.isNotBlank() }?.let {
-                        runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+                        runCatching { decodeArtworkBase64(it) }.getOrNull()
                     }
                     originalArtwork?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
                         ?: encodedBytes?.let { NowPlayingArtworkLoader.decode(it, targetSizePx) }
