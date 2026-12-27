@@ -80,6 +80,16 @@ The AAudio output path uses an SPSC ring with a callback-owned consumer. The cal
 
 The callback and queue tests are software-level evidence. They do not establish physical-device callback timing, audible continuity, USB scheduling behavior, or disconnect recovery on every Android device. Those remain part of physical-device validation.
 
+### USB lifecycle and disconnect recovery audit
+
+USB Direct teardown is fail-closed. The native worker stops submitting new audio, requests cancellation for submitted audio and feedback transfers, and waits for every completion callback to be observed. A successful cancellation request, including `LIBUSB_ERROR_NOT_FOUND`, is not treated as callback completion. The transfer-drain deadline is 2 seconds; if any callback remains outstanding, submitted transfer allocations and the libusb session are retained.
+
+The worker join is bounded to 3 seconds. This applies both to an active session stop/close and to cleanup after startup validation fails, times out, or exits without a startup result. If the worker panics or exceeds the deadline, the session is marked unsafe and terminal: it cannot be restarted or removed from the native registry, and Kotlin retains the Android USB connection/file descriptor. The Android connection is closed only after native close confirms safe teardown.
+
+Regression coverage includes cancellation result classification, out-of-order audio and feedback callback draining, callback completion at the drain deadline, timeout resource retention, disconnect status mapping, event-loop failure, sticky unsafe-session state, repeated detach/reconnect policy, and bounded startup-worker join outcomes (clean exit, panic, and timeout). Kotlin tests verify that the Android connection closes only after native drain succeeds and is retained when native close fails or throws.
+
+These tests validate lifecycle policy and ownership handling in software. They do not simulate the kernel/libusb behavior of every Android host controller, prove that a physical detach always produces a particular callback sequence, or replace physical unplug/reconnect testing on supported Android devices and DACs.
+
 ### Rust unit-test baseline
 
 The latest completed native regression suite ran `cargo test --locked`: **525 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
