@@ -413,7 +413,9 @@ unsafe extern "C" fn data_callback(_: *mut AAudioStream, data:*mut c_void, audio
         if !o.eof.load(Ordering::Acquire){o.underruns.fetch_add(1,Ordering::Relaxed);}
     }
     o.played.fetch_add(count as u64,Ordering::Relaxed);
-    if remaining>0 && o.eof.load(Ordering::Acquire) && consumer.slots()==0 {
+    // Queue EOF is terminal: stop in the same callback that consumes the final
+    // complete frame, including the exact-boundary case where no zero-fill is needed.
+    if o.eof.load(Ordering::Acquire) && consumer.slots()==0 {
         o.active.store(false,Ordering::Release);
         1
     }else{0}
@@ -1378,6 +1380,24 @@ mod tests {
         assert!(!output.active.load(Ordering::Acquire));
         assert_eq!(output.played.load(Ordering::Acquire), 1);
         assert_eq!(&audio[4..], &[0; 4]);
+        assert_eq!(output.underruns.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn data_callback_stops_immediately_when_eof_matches_exact_callback_boundary() {
+        let samples = [100_i16, -100];
+        let bytes = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect::<Vec<_>>();
+        let mut output = test_output(4, 2, &bytes);
+        output.eof.store(true, Ordering::Release);
+        let mut audio = [0u8; 4];
+        let result = unsafe {
+            data_callback(ptr::null_mut(), (&mut output as *mut Output).cast(),
+                audio.as_mut_ptr().cast(), 1)
+        };
+        assert_eq!(result, 1);
+        assert!(!output.active.load(Ordering::Acquire));
+        assert_eq!(audio, bytes.as_slice());
+        assert_eq!(output.played.load(Ordering::Acquire), 1);
         assert_eq!(output.underruns.load(Ordering::Acquire), 0);
     }
 
