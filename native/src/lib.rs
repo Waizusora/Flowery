@@ -1313,6 +1313,11 @@ fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
     None
 }
 
+fn encode_artwork_base64(data: &[u8], max_len: usize) -> Option<String> {
+    (data.len() <= max_len)
+        .then(|| base64::engine::general_purpose::STANDARD.encode(data))
+}
+
 fn tag_json(path: &std::path::Path) -> Result<String, String> {
     let tagged = lofty::read_from_path(path).map_err(|e| format!("Lofty could not read this file: {e}"))?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
@@ -1346,7 +1351,7 @@ fn tag_json(path: &std::path::Path) -> Result<String, String> {
             "replayGainAlbumGain": tag.get_string(ItemKey::ReplayGainAlbumGain).unwrap_or_default(),
             "replayGainAlbumPeak": tag.get_string(ItemKey::ReplayGainAlbumPeak).unwrap_or_default(),
             "pictureMime": picture.and_then(|p| p.mime_type()).map(|mime| format!("{mime:?}")).unwrap_or_default(),
-            "pictureBase64": picture.map(|p| base64::engine::general_purpose::STANDARD.encode(p.data())).unwrap_or_default(),
+            "pictureBase64": picture.and_then(|p| encode_artwork_base64(p.data(), MAX_ARTWORK_BYTES)).unwrap_or_default(),
             "tagType": format!("{:?}", tag.tag_type()),
             "fileType": format!("{:?}", tagged.file_type()),
             "sampleRate": tagged.properties().sample_rate(),
@@ -1622,6 +1627,20 @@ mod jni_byte_array_limit_tests {
         const LIMIT: usize = 25 * 1024 * 1024;
         let error = checked_jbyte_array_len(LIMIT + 1, LIMIT, "Album artwork").unwrap_err();
         assert!(error.contains("25 MiB"));
+    }
+
+    #[test]
+    fn artwork_base64_encoding_is_bounded() {
+        assert_eq!(encode_artwork_base64(&[1, 2, 3], 3).as_deref(), Some("AQID"));
+        assert_eq!(encode_artwork_base64(&[1, 2, 3, 4], 3), None);
+    }
+
+    #[test]
+    fn descriptor_snapshot_limit_is_one_mib() {
+        const LIMIT: usize = 1024 * 1024;
+        assert_eq!(checked_jbyte_array_len(LIMIT, LIMIT, "USB descriptor snapshot"), Ok(LIMIT));
+        assert!(checked_jbyte_array_len(LIMIT + 1, LIMIT, "USB descriptor snapshot")
+            .unwrap_err().contains("1 MiB"));
     }
 }
 
