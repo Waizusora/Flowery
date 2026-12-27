@@ -1395,8 +1395,6 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     } else {
         None
     };
-    drop(tag);
-
     let write_options = WriteOptions::default().implicit_truncation(false);
     if let Some(tag) = ape_tag {
         let concrete: lofty::ape::ApeTag = tag.into();
