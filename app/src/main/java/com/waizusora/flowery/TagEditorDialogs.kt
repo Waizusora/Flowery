@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 private fun decodeArtworkPreview(encoded: String): androidx.compose.ui.graphics.ImageBitmap? {
     if (encoded.isBlank()) return null
     return runCatching {
-        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val bytes = decodeArtworkBase64(encoded)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0)
