@@ -1302,17 +1302,26 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
 
     // dup() shares the open-file-description offset with the caller. Read the
     // complete document from byte zero, then restore the caller's prior offset.
-    let original_offset = unsafe { libc::lseek(duplicate, 0, libc::SEEK_CUR) };
-    if original_offset < 0 {
+    let current_offset = unsafe { libc::lseek(duplicate, 0, libc::SEEK_CUR) };
+    let restore_offset = if current_offset >= 0 {
+        if unsafe { libc::lseek(duplicate, 0, libc::SEEK_SET) } < 0 {
+            let error = std::io::Error::last_os_error();
+            unsafe { libc::close(duplicate); }
+            return Err(format!("Unable to rewind audio document descriptor: {error}"));
+        }
+        Some(current_offset)
+    } else {
         let error = std::io::Error::last_os_error();
-        unsafe { libc::close(duplicate); }
-        return Err(format!("Audio document descriptor is not seekable: {error}"));
-    }
-    if unsafe { libc::lseek(duplicate, 0, libc::SEEK_SET) } < 0 {
-        let error = std::io::Error::last_os_error();
-        unsafe { libc::close(duplicate); }
-        return Err(format!("Unable to rewind audio document descriptor: {error}"));
-    }
+        // Some SAF providers expose a pipe rather than a seekable file. Keep
+        // their previous streaming behavior; only regular/seekable descriptors
+        // can be rewound and have their caller offset restored.
+        if error.raw_os_error() == Some(libc::ESPIPE) {
+            None
+        } else {
+            unsafe { libc::close(duplicate); }
+            return Err(format!("Unable to inspect audio document descriptor offset: {error}"));
+        }
+    };
 
     let mut source = unsafe { std::fs::File::from_raw_fd(duplicate) };
     let path = temporary_audio_path(temp_dir, extension);
@@ -1326,11 +1335,12 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
         Ok(())
     })();
 
-    let restore_result = unsafe { libc::lseek(duplicate, original_offset, libc::SEEK_SET) };
-    if restore_result < 0 {
-        let error = std::io::Error::last_os_error();
-        let _ = fs::remove_file(&path);
-        return Err(format!("Unable to restore audio document descriptor offset: {error}"));
+    if let Some(offset) = restore_offset {
+        if unsafe { libc::lseek(duplicate, offset, libc::SEEK_SET) } < 0 {
+            let error = std::io::Error::last_os_error();
+            let _ = fs::remove_file(&path);
+            return Err(format!("Unable to restore audio document descriptor offset: {error}"));
+        }
     }
     if let Err(error) = copy_result {
         let _ = fs::remove_file(&path);
