@@ -70,6 +70,16 @@ The JNI array helper copies bytes into Rust-owned memory; the resulting `Vec<u8>
 
 CI validates native tests, generated lyric fixtures, Kotlin/native JNI declaration compatibility, Android native builds, JVM tests, APK assembly, lint, and emulator instrumentation. JNI signature compatibility does not by itself prove runtime nullability, exception propagation, or all byte-array lifecycle behavior; those contracts require their own tests as coverage is expanded.
 
+### Ring buffer and streaming audit
+
+The USB PCM decode-to-submit path uses a bounded single-producer/single-consumer byte ring sized for 16,384 complete PCM frames. Decoder output is split into chunks of at most 2,048 frames, and both queue insertion and consumption enforce complete-frame alignment. The producer reserves the occupancy counter atomically before publishing bytes; when capacity is unavailable, backpressure waits for the USB consumer instead of dropping a chunk. Stop requests cancel a producer waiting for queue space. EOF and decoder errors are published as terminal state while already queued PCM remains available to drain.
+
+Regression coverage exercises exact-capacity and full-queue behavior, frame-alignment rejection, producer backpressure and cancellation, producer panic and terminal errors, FIFO transfer across producer/consumer threads, variable chunk sizes, repeated ring wraparound, and occupancy remaining within the configured capacity. The concurrent sequence tests compare the complete received byte stream with the producer's expected sequence to detect loss, duplication, or reordering.
+
+The AAudio output path uses an SPSC ring with a callback-owned consumer. The callback copies directly into the AAudio destination without allocating a temporary PCM vector, zero-fills a short read, and accounts only complete frames as played. Queue EOF stops the callback after the final queued bytes are consumed. A regression test covers the exact-boundary case where the final queued frames fill the callback request completely; this avoids an unnecessary additional silent callback after terminal EOF. Track EOF remains non-terminal for a retained queue output, allowing the next track to attach without stopping the stream.
+
+The callback and queue tests are software-level evidence. They do not establish physical-device callback timing, audible continuity, USB scheduling behavior, or disconnect recovery on every Android device. Those remain part of physical-device validation.
+
 ### Rust unit-test baseline
 
 The latest completed native regression suite ran `cargo test --locked`: **525 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
