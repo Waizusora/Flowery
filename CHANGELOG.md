@@ -5,7 +5,56 @@ All notable changes to Flowery will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+This changelog was reconstructed retrospectively from the repository history.
+The initial history below covers user-facing development present before the
+Gate 1 testing boundary (baseline commit `b39cc91732d4768cb45dbea22832c03a74a4fb37`,
+2026-12-26). Gate 1 audit and testing changes are intentionally excluded.
+
 ## [Unreleased]
 
-<!-- Add notable changes under Added, Changed, Deprecated, Removed, Fixed, or Security.
-     Do not add a released version here; move its entries into a dated version section. -->
+### Added
+
+- Added local music library browsing and folder management through Android Storage Access Framework (SAF).
+- Added playback queue controls, shuffle, repeat, seeking, and Android MediaSession integration.
+- Added audio-file information and metadata inspection.
+- Added audio-tag editing, metadata persistence, and embedded album-artwork handling.
+- Added album-artwork lookup integrations using MusicBrainz and Cover Art Archive.
+- Added embedded and external sidecar lyrics support, including timed and plain-text lyric formats.
+- Added lyric lookup and download integration through LRCLIB.
+- Added USB Direct playback for compatible USB DACs.
+- Added USB Audio Class descriptor discovery and parsing for UAC1, UAC2, and UAC3 devices.
+- Added descriptor-based USB DAC output compatibility planning.
+- Added USB DAC hardware-volume discovery, controls, and write/readback verification.
+- Added DSD decoding and DSD-to-PCM playback support, with separate DoP and Native DSD capability handling.
+- Added ReplayGain Track and Album support.
+- Added a 31-band equalizer and audio-processing settings.
+- Added light and dark application themes and updated playback, library, lyrics, settings, and navigation interfaces.
+- Added automated tests for playback, metadata, lyrics, PCM conversion, USB audio, and lifecycle behavior.
+
+### Changed
+
+- Moved core audio decoding, PCM processing, and playback scheduling into the Rust native engine while retaining Android framework integration in Kotlin.
+- Separated Android-managed audio output from the direct USB DAC playback path.
+- Improved AAudio buffering, output lifecycle management, and gapless track transitions.
+- Introduced bounded PCM buffering and asynchronous USB isochronous transfer handling.
+- Improved USB DAC format selection using advertised sample rates, channel counts, and PCM bit-depth capabilities.
+- Added adaptive PCM conversion when the source format does not match the selected DAC format, including resampling and dithering when required.
+- Improved USB clock negotiation, feedback processing, and transfer scheduling for supported device configurations.
+- Improved playback diagnostics and audio-format reporting.
+- Improved lyric parsing, indexing, caching, and synchronization with playback.
+- Improved artwork loading, caching, and display when tracks change.
+- Improved library scanning, metadata handling, and playback navigation.
+- Consolidated project documentation and third-party license attribution.
+
+### Fixed
+
+- Fixed playback-session and decoder lifecycle issues during track changes and playback transitions.
+- Fixed gapless handoff and PCM buffer reuse behavior.
+- Fixed USB DAC volume initialization and safety verification before decoded PCM playback.
+- Fixed USB transfer-state diagnostics and race-safe inspection of in-flight transfers.
+- Fixed USB PCM packet scheduling, feedback tracking, and queue back-pressure handling.
+- Fixed USB clock-control handling and output-rate negotiation in supported configurations.
+- Fixed metadata and embedded artwork read/write verification issues.
+- Fixed lyric loading and active-line synchronization during track changes and seeking.
+- Fixed library indexing and playback-state synchronization issues.
+- Fixed various UI, navigation, and Android build integration issues.
