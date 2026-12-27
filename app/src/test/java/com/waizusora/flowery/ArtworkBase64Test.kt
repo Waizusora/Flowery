@@ -27,6 +27,14 @@ class ArtworkBase64Test {
 
     @Test
     fun encodedLengthBeyondMaximumIsRejectedBeforeDecode() {
+        val encoded = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeArtworkBase64(encoded, maxBytes = 4)
+        }
+    }
+
+    @Test
+    fun decodedPayloadAboveMaximumIsRejected() {
         val encoded = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4, 5))
         assertThrows(IllegalArgumentException::class.java) {
             decodeArtworkBase64(encoded, maxBytes = 4)
