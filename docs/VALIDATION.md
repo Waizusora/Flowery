@@ -58,6 +58,18 @@ Descriptor staging now rewinds seekable duplicated descriptors to byte zero and 
 
 Kotlin save verification now compares every metadata field sent to the native writer and checks exact artwork bytes when a new cover is supplied. Lyrics comparison normalizes CRLF/CR line endings. These are software-level file and metadata tests; they do not replace Android SAF provider testing or physical-device audio validation.
 
+### Base64 and JNI integration audit
+
+Artwork Base64 now has a shared Kotlin decoder, `decodeArtworkBase64()`, for the standard unwrapped Base64 representation used by native tag JSON and the tag editor. It rejects negative configured limits, checks the encoded-character upper bound before allocating the decoded byte array, then checks the actual decoded size. The application limit is 25 MiB. Empty input maps to an empty byte array; malformed input is rejected by the standard Base64 decoder.
+
+Regression tests cover empty input, exact byte preservation for valid Base64, acceptance at the exact decoded-size limit, rejection when the encoded length exceeds the preflight bound, rejection when the decoded payload exceeds the limit, malformed input, and a negative configured limit.
+
+On the native side, JNI byte-array conversion reads the Java array length and checks it before allocating or copying into a Rust `Vec<u8>`. Artwork input is limited to 25 MiB; USB descriptor snapshots are limited to 1 MiB. Native artwork-to-JSON encoding also refuses payloads above the 25 MiB artwork limit before Base64 expansion. JNI conversion errors are surfaced as Java argument errors on the validated entry points rather than silently truncating the payload.
+
+The JNI array helper copies bytes into Rust-owned memory; the resulting `Vec<u8>` owns its data independently of the Java array after conversion. The checks establish bounded copies for the covered entry points, but do not prove a global process-memory ceiling: JSON strings, Base64 text, decoder buffers, and other application allocations remain separate allocations. The tests are software-level regression coverage, not a stress test on every Android runtime or device.
+
+CI validates native tests, generated lyric fixtures, Kotlin/native JNI declaration compatibility, Android native builds, JVM tests, APK assembly, lint, and emulator instrumentation. JNI signature compatibility does not by itself prove runtime nullability, exception propagation, or all byte-array lifecycle behavior; those contracts require their own tests as coverage is expanded.
+
 ### Rust unit-test baseline
 
 The latest completed native regression suite ran `cargo test --locked`: **525 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
