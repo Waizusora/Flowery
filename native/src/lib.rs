@@ -1239,6 +1239,8 @@ fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
         }
 
         let tag_end = footer_offset.checked_add(32)?;
+        #[cfg(test)]
+        eprintln!("APE footer candidate offset={footer_offset} version={version} size={tag_size} items={item_count} flags={footer_flags:#x}");
         let Some(mut cursor) = tag_end.checked_sub(tag_size) else {
             continue;
         };
@@ -1273,10 +1275,16 @@ fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
 
             // APE item value type 1 is binary. Only the front-cover key is
             // surfaced as the selected album artwork in Flowery.
+            if key.to_ascii_lowercase().starts_with("cover art") {
+                #[cfg(test)]
+                eprintln!("APE picture candidate key={key:?} flags={item_flags:#x} value_len={} prefix={:02x?}", value.len(), &value[..value.len().min(16)]);
+            }
             if key.eq_ignore_ascii_case("Cover Art (Front)")
                 && ((item_flags >> 1) & 0b11) == 1
             {
                 if let Ok(picture) = Picture::from_ape_bytes(key, value) {
+                    #[cfg(test)]
+                    eprintln!("APE decoded picture mime={:?} data_len={}", picture.mime_type(), picture.data().len());
                     if picture.pic_type() == PictureType::CoverFront {
                         return Some(picture);
                     }
