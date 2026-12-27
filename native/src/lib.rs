@@ -1505,6 +1505,104 @@ mod artwork_tag_tests {
         assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverFront);
     }
 
+    fn metadata_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("metadata")
+            .join(name)
+    }
+
+    fn metadata_values() -> Vec<String> {
+        [
+            "Flowery regression title",
+            "Flowery regression artist",
+            "Flowery regression album",
+            "Flowery regression album artist",
+            "Regression genre",
+            "2024",
+            "3",
+            "2",
+            "Regression comment",
+            "Regression composer",
+            "Regression lyrics line 1\\nRegression lyrics line 2",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    }
+
+    fn assert_metadata_round_trip(fixture: &str, extension: &str) {
+        let source = metadata_fixture(fixture);
+        assert!(source.is_file(), "missing metadata fixture: {}", source.display());
+        let target = std::env::temp_dir().join(format!(
+            "flowery-metadata-roundtrip-{}-{}.{}",
+            std::process::id(),
+            TAG_TEMP_ID.fetch_add(1, Ordering::Relaxed),
+            extension
+        ));
+        fs::copy(&source, &target).unwrap();
+
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jx1sAAAAASUVORK5CYII=")
+            .unwrap();
+        let result = write_tags_to_path(&target, metadata_values(), png);
+        assert!(result.is_ok(), "{fixture}: {result:?}");
+
+        let json: serde_json::Value = serde_json::from_str(&tag_json(&target).unwrap()).unwrap();
+        for (field, expected) in [
+            ("title", "Flowery regression title"),
+            ("artist", "Flowery regression artist"),
+            ("album", "Flowery regression album"),
+            ("albumArtist", "Flowery regression album artist"),
+            ("genre", "Regression genre"),
+            ("year", "2024"),
+            ("track", "3"),
+            ("disc", "2"),
+            ("comment", "Regression comment"),
+            ("composer", "Regression composer"),
+            ("lyrics", "Regression lyrics line 1\\nRegression lyrics line 2"),
+        ] {
+            assert_eq!(json[field].as_str(), Some(expected), "{fixture}: field {field}");
+        }
+        assert!(
+            !json["pictureBase64"].as_str().unwrap_or_default().is_empty(),
+            "{fixture}: written front cover was not read back"
+        );
+
+        let _ = fs::remove_file(target);
+    }
+
+    #[test]
+    fn mp3_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.mp3", "mp3");
+    }
+
+    #[test]
+    fn flac_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.flac", "flac");
+    }
+
+    #[test]
+    fn ogg_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.ogg", "ogg");
+    }
+
+    #[test]
+    fn opus_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.opus", "opus");
+    }
+
+    #[test]
+    fn mp4_ilst_metadata_round_trips() {
+        assert_metadata_round_trip("m4a_codec_aac.m4a", "m4a");
+    }
+
+    #[test]
+    fn wav_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("wav_format_pcm.wav", "wav");
+    }
+
     #[test]
     fn descriptor_staging_reads_from_zero_and_restores_original_offset() {
         use std::io::{Read, Seek, SeekFrom, Write};
