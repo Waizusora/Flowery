@@ -2313,7 +2313,6 @@ pub(super) fn close_session(session: i64) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "android")]
 #[cfg(any(target_os = "android", test))]
 enum WorkerJoinOutcome {
     Joined,
@@ -2367,6 +2366,7 @@ fn abort_startup_worker(
     }
 }
 
+#[cfg(target_os = "android")]
 fn spawn_worker(
     session_handle: i64,
     session: Arc<crate::usb_libusb::UsbSession>,
