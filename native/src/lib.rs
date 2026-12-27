@@ -1299,10 +1299,43 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
     if fd < 0 { return Err("Invalid audio document descriptor".to_string()); }
     let duplicate = unsafe { libc::dup(fd) };
     if duplicate < 0 { return Err(format!("Unable to duplicate audio descriptor: {}", std::io::Error::last_os_error())); }
+
+    // dup() shares the open-file-description offset with the caller. Read the
+    // complete document from byte zero, then restore the caller's prior offset.
+    let original_offset = unsafe { libc::lseek(duplicate, 0, libc::SEEK_CUR) };
+    if original_offset < 0 {
+        let error = std::io::Error::last_os_error();
+        unsafe { libc::close(duplicate); }
+        return Err(format!("Audio document descriptor is not seekable: {error}"));
+    }
+    if unsafe { libc::lseek(duplicate, 0, libc::SEEK_SET) } < 0 {
+        let error = std::io::Error::last_os_error();
+        unsafe { libc::close(duplicate); }
+        return Err(format!("Unable to rewind audio document descriptor: {error}"));
+    }
+
     let mut source = unsafe { std::fs::File::from_raw_fd(duplicate) };
     let path = temporary_audio_path(temp_dir, extension);
-    let mut destination = fs::File::create(&path).map_err(|e| format!("Unable to stage audio file: {e}"))?;
-    std::io::copy(&mut source, &mut destination).map_err(|e| format!("Unable to copy audio document: {e}"))?;
+    let copy_result = (|| -> Result<(), String> {
+        let mut destination = fs::File::create(&path)
+            .map_err(|e| format!("Unable to stage audio file: {e}"))?;
+        std::io::copy(&mut source, &mut destination)
+            .map_err(|e| format!("Unable to copy audio document: {e}"))?;
+        destination.sync_all()
+            .map_err(|e| format!("Unable to flush staged audio file: {e}"))?;
+        Ok(())
+    })();
+
+    let restore_result = unsafe { libc::lseek(source.as_raw_fd(), original_offset, libc::SEEK_SET) };
+    if restore_result < 0 {
+        let error = std::io::Error::last_os_error();
+        let _ = fs::remove_file(&path);
+        return Err(format!("Unable to restore audio document descriptor offset: {error}"));
+    }
+    if let Err(error) = copy_result {
+        let _ = fs::remove_file(&path);
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -1460,5 +1493,35 @@ mod artwork_tag_tests {
 
         assert_eq!(tag.pictures().len(), 1);
         assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverFront);
+    }
+
+    #[test]
+    fn descriptor_staging_reads_from_zero_and_restores_original_offset() {
+        use std::io::{Read, Seek, SeekFrom, Write};
+        use std::os::fd::AsRawFd;
+
+        let source_path = std::env::temp_dir().join(format!(
+            "flowery-tag-source-{}-{}.bin",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let mut source = fs::File::create(&source_path).unwrap();
+        let original = b"complete audio document bytes";
+        source.write_all(original).unwrap();
+        source.flush().unwrap();
+        drop(source);
+
+        let mut source = fs::File::open(&source_path).unwrap();
+        source.seek(SeekFrom::Start(9)).unwrap();
+        let staged_path = copy_descriptor_to_temp(source.as_raw_fd(), "bin", &std::env::temp_dir().to_string_lossy())
+            .unwrap();
+
+        assert_eq!(source.stream_position().unwrap(), 9);
+        let mut staged = Vec::new();
+        fs::File::open(&staged_path).unwrap().read_to_end(&mut staged).unwrap();
+        assert_eq!(staged, original);
+
+        let _ = fs::remove_file(staged_path);
+        let _ = fs::remove_file(source_path);
     }
 }
