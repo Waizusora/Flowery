@@ -1326,7 +1326,7 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
         Ok(())
     })();
 
-    let restore_result = unsafe { libc::lseek(source.as_raw_fd(), original_offset, libc::SEEK_SET) };
+    let restore_result = unsafe { libc::lseek(duplicate, original_offset, libc::SEEK_SET) };
     if restore_result < 0 {
         let error = std::io::Error::last_os_error();
         let _ = fs::remove_file(&path);
