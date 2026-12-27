@@ -39,9 +39,28 @@ The audit also inspects native handle ownership and teardown paths for stream de
 
 CI passed the JNI contract check and the complete workflow for the audited revision. Keep the checker in the local consistency commands below so later Kotlin or Rust signature changes are checked before merge.
 
+### Metadata and Lofty 0.26.0 audit
+
+The metadata regression fixtures cover 14 writable primary-tag formats and their Lofty tag families:
+
+| Audio formats | Primary tag family |
+|---|---|
+| AAC, AIFF, DFF, DSF, MP3, WAV | ID3v2 |
+| APE, Musepack (MPC), WavPack | APEv2 |
+| FLAC, Ogg Vorbis, Opus, Speex | Vorbis Comments |
+| MP4/M4A | MP4 `ilst` |
+
+The fixtures are pinned copies from the Lofty 0.26.0 test suite under `native/tests/fixtures/metadata/`. Each format regression test writes and reads back title, artist, album, album artist, genre, recording year, track, disc, comment, composer, lyrics, and embedded front-cover artwork. Artwork bytes are compared exactly, not only checked for presence.
+
+APE artwork requires a format-specific path: Lofty's generic `Tag::save_to_path()` path does not serialize `Tag::pictures()` into APEv2 items. Flowery converts the edited generic tag to `ApeTag` and saves through the concrete writer. The generic read representation also does not expose APE cover-art binary items as `Tag::pictures()`, so Flowery reads the APEv2 `Cover Art (Front)` item for metadata JSON.
+
+Descriptor staging now rewinds seekable duplicated descriptors to byte zero and restores the original offset after copying. Non-seekable descriptors that report `ESPIPE` retain streaming-copy behavior. Regression coverage verifies complete staging from a nonzero source offset and restoration of the caller's offset.
+
+Kotlin save verification now compares every metadata field sent to the native writer and checks exact artwork bytes when a new cover is supplied. Lyrics comparison normalizes CRLF/CR line endings. These are software-level file and metadata tests; they do not replace Android SAF provider testing or physical-device audio validation.
+
 ### Rust unit-test baseline
 
-The latest completed native regression suite ran `cargo test --locked`: **510 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
+The latest completed native regression suite ran `cargo test --locked`: **525 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
 
 This is software regression evidence only. It does not replace physical USB/DAC validation, and it does not establish audible output or hardware timing.
 
