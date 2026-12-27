@@ -34,6 +34,8 @@ KOTLIN_TO_RUST_RETURN = {
 
 def normalize_rust_type(value: str) -> str:
     value = value.strip()
+    if value in {"", "()"}:
+        return "void"
     value = re.sub(r"<.*>$", "", value)
     return value.rsplit("::", 1)[-1]
 
