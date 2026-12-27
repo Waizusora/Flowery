@@ -1574,6 +1574,46 @@ mod artwork_tag_tests {
     }
 
     #[test]
+    fn aac_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.aac", "aac");
+    }
+
+    #[test]
+    fn aiff_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.aiff", "aiff");
+    }
+
+    #[test]
+    fn ape_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.ape", "ape");
+    }
+
+    #[test]
+    fn dff_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.dff", "dff");
+    }
+
+    #[test]
+    fn dsf_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.dsf", "dsf");
+    }
+
+    #[test]
+    fn mpc_ape_metadata_round_trips() {
+        assert_metadata_round_trip("mpc_sv7.mpc", "mpc");
+    }
+
+    #[test]
+    fn speex_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.spx", "spx");
+    }
+
+    #[test]
+    fn wavpack_ape_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.wv", "wv");
+    }
+
+    #[test]
     fn mp3_id3v2_metadata_round_trips() {
         assert_metadata_round_trip("full_test.mp3", "mp3");
     }
