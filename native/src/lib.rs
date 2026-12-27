@@ -1647,6 +1647,7 @@ mod artwork_tag_tests {
         let png = base64::engine::general_purpose::STANDARD
             .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jx1sAAAAASUVORK5CYII=")
             .unwrap();
+        let expected_picture = base64::engine::general_purpose::STANDARD.encode(&png);
         let result = write_tags_to_path(&target, metadata_values(), png);
         assert!(result.is_ok(), "{fixture}: {result:?}");
 
@@ -1666,9 +1667,10 @@ mod artwork_tag_tests {
         ] {
             assert_eq!(json[field].as_str(), Some(expected), "{fixture}: field {field}");
         }
-        assert!(
-            !json["pictureBase64"].as_str().unwrap_or_default().is_empty(),
-            "{fixture}: written front cover was not read back"
+        assert_eq!(
+            json["pictureBase64"].as_str(),
+            Some(expected_picture.as_str()),
+            "{fixture}: written front cover bytes did not round-trip exactly"
         );
 
         let _ = fs::remove_file(target);
