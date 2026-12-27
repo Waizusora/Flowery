@@ -1525,7 +1525,7 @@ mod artwork_tag_tests {
             "2",
             "Regression comment",
             "Regression composer",
-            "Regression lyrics line 1\\nRegression lyrics line 2",
+            "Regression lyrics line 1\nRegression lyrics line 2",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -1561,7 +1561,7 @@ mod artwork_tag_tests {
             ("disc", "2"),
             ("comment", "Regression comment"),
             ("composer", "Regression composer"),
-            ("lyrics", "Regression lyrics line 1\\nRegression lyrics line 2"),
+            ("lyrics", "Regression lyrics line 1\nRegression lyrics line 2"),
         ] {
             assert_eq!(json[field].as_str(), Some(expected), "{fixture}: field {field}");
         }
