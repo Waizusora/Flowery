@@ -1163,7 +1163,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{Picture, PictureType};
-use lofty::tag::{ItemKey, Tag, TagType};
+use lofty::tag::{ItemKey, Tag, TagExt, TagType};
 use std::fs;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
@@ -1239,8 +1239,6 @@ fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
         }
 
         let tag_end = footer_offset.checked_add(32)?;
-        #[cfg(test)]
-        eprintln!("APE footer candidate offset={footer_offset} version={version} size={tag_size} items={item_count} flags={footer_flags:#x}");
         let Some(mut cursor) = tag_end.checked_sub(tag_size) else {
             continue;
         };
@@ -1275,16 +1273,10 @@ fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
 
             // APE item value type 1 is binary. Only the front-cover key is
             // surfaced as the selected album artwork in Flowery.
-            if key.to_ascii_lowercase().starts_with("cover art") {
-                #[cfg(test)]
-                eprintln!("APE picture candidate key={key:?} flags={item_flags:#x} value_len={} prefix={:02x?}", value.len(), &value[..value.len().min(16)]);
-            }
             if key.eq_ignore_ascii_case("Cover Art (Front)")
                 && ((item_flags >> 1) & 0b11) == 1
             {
                 if let Ok(picture) = Picture::from_ape_bytes(key, value) {
-                    #[cfg(test)]
-                    eprintln!("APE decoded picture mime={:?} data_len={}", picture.mime_type(), picture.data().len());
                     if picture.pic_type() == PictureType::CoverFront {
                         return Some(picture);
                     }
@@ -1395,11 +1387,27 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
     replace_album_artwork(tag, &artwork)?;
-    // Save through Lofty's path API. Its generic save_to() API requires an
-    // already-open read/write handle; File::create() truncates the source first
-    // and opens it write-only, which is not a valid in-place update workflow.
-    tagged.save_to_path(path, WriteOptions::default().implicit_truncation(false))
-        .map_err(|e| format!("Lofty could not write tags without truncation: {e}"))?;
+    // Lofty 0.26.0's generic Tag writer omits Tag::pictures() for APEv2.
+    // Convert through ApeTag directly so Cover Art items are merged into the
+    // binary APE item list instead of silently dropping the artwork.
+    let ape_tag = if tag_type == TagType::Ape {
+        Some(tag.clone())
+    } else {
+        None
+    };
+    drop(tag);
+
+    let write_options = WriteOptions::default().implicit_truncation(false);
+    if let Some(tag) = ape_tag {
+        let concrete: lofty::ape::ApeTag = tag.into();
+        concrete.save_to_path(path, write_options)
+            .map_err(|e| format!("Lofty could not write APEv2 tags without truncation: {e}"))?;
+    } else {
+        // The generic path API requires an already-open read/write handle;
+        // File::create() truncates the source before opening it write-only.
+        tagged.save_to_path(path, write_options)
+            .map_err(|e| format!("Lofty could not write tags without truncation: {e}"))?;
+    }
 
     Ok(())
 }
