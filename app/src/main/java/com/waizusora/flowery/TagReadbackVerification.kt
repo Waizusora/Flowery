@@ -40,7 +40,7 @@ internal fun tagReadbackMismatches(
     actual: TagReadbackFields,
 ): List<String> {
     fun normalize(value: String): String =
-        value.trim().replace("\\r\\n", "\\n").replace('\\r', '\\n')
+        value.trim().replace("\r\n", "\n").replace('\r', '\n')
 
     return buildList {
         if (normalize(actual.title) != normalize(expected.title)) add("Title")
