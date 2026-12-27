@@ -31,6 +31,14 @@ The CI Rust and Kotlin/JVM suites cover these implementation boundaries. The tab
 | Lyrics and catalog | Parser golden fixtures, timed/plain lyric normalization, embedded/sidecar indexing, SQLite migration/invalidation, and queue-identity lookup |
 | Android integration | Kotlin/JNI declaration compatibility, JVM policy tests, APK assembly, Android lint, and SQLite emulator instrumentation |
 
+### JNI contract audit
+
+The CI JNI contract check scans `NativeAudio.kt` and all Rust source modules for the `NativeAudio` JNI exports. It verifies that the declared and exported method names match, that each method has the same parameter count and order, and that Kotlin primitive/reference types map to the corresponding Rust JNI ABI wrappers and return types. The current Kotlin surface contains 69 external declarations. Nullable Kotlin reference parameters and returns retain the same JNI reference ABI; null handling remains a runtime contract and is not proven by signature matching alone.
+
+The audit also inspects native handle ownership and teardown paths for stream decoders, playback sessions, playback queues, playback controllers, and USB sessions. Their registries use synchronized shared state; close/destroy paths remove registered handles, and worker-backed paths coordinate cancellation or shutdown. This source audit is not a substitute for runtime stress tests, Android device lifecycle tests, or physical USB disconnect testing.
+
+CI passed the JNI contract check and the complete workflow for the audited revision. Keep the checker in the local consistency commands below so later Kotlin or Rust signature changes are checked before merge.
+
 ### Rust unit-test baseline
 
 The latest completed native regression suite ran `cargo test --locked`: **510 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
