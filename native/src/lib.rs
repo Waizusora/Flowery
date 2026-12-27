@@ -64,7 +64,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
             return std::ptr::null_mut();
         }
     };
-    let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+    let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
         Ok(value) => value,
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -195,7 +195,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
-        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
             Ok(value) => value,
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -373,7 +373,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
-        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
             Ok(value) => value,
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -1179,6 +1179,7 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
 }
 
 const MAX_ARTWORK_BYTES: usize = 25 * 1024 * 1024;
+const MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
 fn checked_jbyte_array_len(len: usize, max_len: usize, label: &str) -> Result<usize, String> {
     if len > max_len {
@@ -1188,10 +1189,12 @@ fn checked_jbyte_array_len(len: usize, max_len: usize, label: &str) -> Result<us
 }
 
 fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
-    let len = input.len(env).map_err(|e| e.to_string())?;
-    let mut signed = vec![0_i8; len];
-    input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
-    Ok(signed.into_iter().map(|v| v as u8).collect())
+    jbytes_limited(
+        env,
+        input,
+        MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES,
+        "USB descriptor snapshot",
+    )
 }
 
 fn jbytes_limited(
