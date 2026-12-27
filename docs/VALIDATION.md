@@ -31,6 +31,12 @@ The CI Rust and Kotlin/JVM suites cover these implementation boundaries. The tab
 | Lyrics and catalog | Parser golden fixtures, timed/plain lyric normalization, embedded/sidecar indexing, SQLite migration/invalidation, and queue-identity lookup |
 | Android integration | Kotlin/JNI declaration compatibility, JVM policy tests, APK assembly, Android lint, and SQLite emulator instrumentation |
 
+### Rust unit-test baseline
+
+The latest completed native regression suite ran `cargo test --locked`: **510 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
+
+This is software regression evidence only. It does not replace physical USB/DAC validation, and it does not establish audible output or hardware timing.
+
 A passing unit test validates the code path it executes. A parser fixture does not simulate a DAC, a native Android cross-compile does not execute device callbacks, and an emulator test does not qualify physical audio output.
 
 ## Local automated checks
