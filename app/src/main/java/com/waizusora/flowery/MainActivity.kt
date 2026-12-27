@@ -1378,13 +1378,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val updated = readTag(targetTrack)
-                val mismatches = buildList {
-                    if (updated.title.trim() != tag.title.trim()) add("Title")
-                    if (updated.artist.trim() != tag.artist.trim()) add("Artist")
-                    if (updated.album.trim() != tag.album.trim()) add("Album")
-                    if (updated.albumArtist.trim() != tag.albumArtist.trim()) add("Album artist")
-                    if (updated.genre.trim() != tag.genre.trim()) add("Genre")
-                }
+                val mismatches = tagReadbackMismatches(
+                    expected = tag.toTagReadbackFields(),
+                    actual = updated.toTagReadbackFields(),
+                )
                 if (mismatches.isNotEmpty()) {
                     throw IllegalStateException(
                         "The document provider accepted the write, but read-back verification failed for: ${mismatches.joinToString()}"
