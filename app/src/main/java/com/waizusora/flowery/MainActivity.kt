@@ -14,7 +14,6 @@ import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Build
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -1354,7 +1353,7 @@ class MainActivity : ComponentActivity() {
                         descriptor.fd, extension, cacheDir.absolutePath, tag.title, tag.artist, tag.album,
                         tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer,
                         tag.lyrics, if (tag.pictureBase64.isBlank()) byteArrayOf()
-                        else Base64.decode(tag.pictureBase64, Base64.DEFAULT)
+                        else decodeArtworkBase64(tag.pictureBase64)
                     )
                 } ?: throw IllegalStateException("Unable to open original audio file")
                 val stagedFile = java.io.File(stagedPath)
@@ -1502,7 +1501,7 @@ private fun FloweryApp(
                         ) {
                             val art = remember(currentTag?.pictureBase64) {
                                 runCatching {
-                                    val raw = currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { Base64.decode(it, Base64.DEFAULT) }
+                                    val raw = currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { decodeArtworkBase64(it) }
                                     raw?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
                                 }.getOrNull()
                             }
