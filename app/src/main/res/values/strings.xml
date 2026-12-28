@@ -143,4 +143,14 @@
     <string name="unable_load_more_category_tracks">Unable to load more category tracks.</string>
     <string name="no_songs_in_folder_refresh">No songs indexed in this folder. Use Refresh to update the library.</string>
     <string name="playing">Playing</string>
+    <string name="flowery_library">FLOWERY LIBRARY</string>
+    <string name="songs">Songs</string>
+    <string name="artists">Artists</string>
+    <string name="albums">Albums</string>
+    <string name="genres">Genres</string>
+    <string name="songs_count">%1$d songs</string>
+    <string name="category_count">%1$d %2$s</string>
+    <string name="songs_with_artist_count">%1$d songs · %2$s</string>
+    <string name="back_to_category_format">Back to %1$s</string>
+    <string name="refresh_folder">Refresh folder</string>
 </resources>

@@ -203,7 +203,7 @@ internal fun FoldersDestination(
                 val folderCount = summary.trackCount
                 val displayName = path.substringAfterLast('/').ifBlank { path }
                 val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "")
-                    .ifBlank { "FLOWERY LIBRARY" }
+                    .ifBlank { context.getString(R.string.flowery_library) }
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable {
@@ -491,9 +491,9 @@ internal fun FoldersDestination(
             else -> emptyList()
         }
         val visibleCountLabel = when {
-            browseCategory == LibraryBrowseCategory.SONGS -> "$folderTrackCount songs"
-            selectedVirtualGroup != null -> "${virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size} songs"
-            else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
+            browseCategory == LibraryBrowseCategory.SONGS -> stringResource(R.string.songs_count, folderTrackCount)
+            selectedVirtualGroup != null -> stringResource(R.string.songs_count, virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size)
+            else -> stringResource(R.string.category_count, virtualGroups.size, browseCategory.localizedLabel().lowercase())
         }
 
         LazyColumn(
@@ -508,7 +508,7 @@ internal fun FoldersDestination(
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            if (selectedVirtualGroup != null) "Back to ${browseCategory.label}" else "Back to Library",
+                            if (selectedVirtualGroup != null) context.getString(R.string.back_to_category_format, browseCategory.localizedLabel()) else context.getString(R.string.back_to_library),
                             tint = foreground
                         )
                     }
@@ -534,7 +534,7 @@ internal fun FoldersDestination(
                     ) {
                         Icon(
                             Icons.Default.Refresh,
-                            "Refresh folder",
+                            context.getString(R.string.refresh_folder),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.graphicsLayer {
                                 rotationZ = if (libraryScanActive) refreshRotation else 0f
@@ -560,7 +560,7 @@ internal fun FoldersDestination(
                                 selectedVirtualGroup = null
                                 folderListState.requestScrollToItem(0)
                             },
-                            label = { Text(category.label) }
+                            label = { Text(category.localizedLabel()) }
                         )
                     }
                 }
@@ -570,9 +570,9 @@ internal fun FoldersDestination(
                 items(virtualGroups, key = { "${browseCategory.name}:${it.name}" }) { group ->
                     val groupName = group.name
                     val subtitle = when (browseCategory) {
-                        LibraryBrowseCategory.ARTISTS -> "${group.trackCount} songs"
-                        LibraryBrowseCategory.ALBUMS -> "${group.trackCount} songs · ${group.artistLabel}"
-                        LibraryBrowseCategory.GENRES -> "${group.trackCount} songs"
+                        LibraryBrowseCategory.ARTISTS -> stringResource(R.string.songs_count, group.trackCount)
+                        LibraryBrowseCategory.ALBUMS -> stringResource(R.string.songs_with_artist_count, group.trackCount, group.artistLabel)
+                        LibraryBrowseCategory.GENRES -> stringResource(R.string.songs_count, group.trackCount)
                         LibraryBrowseCategory.SONGS -> ""
                     }
                     Row(
@@ -664,6 +664,14 @@ internal fun FoldersDestination(
             }
         }
     }
+}
+
+@Composable
+private fun LibraryBrowseCategory.localizedLabel(): String = when (this) {
+    LibraryBrowseCategory.SONGS -> stringResource(R.string.songs)
+    LibraryBrowseCategory.ARTISTS -> stringResource(R.string.artists)
+    LibraryBrowseCategory.ALBUMS -> stringResource(R.string.albums)
+    LibraryBrowseCategory.GENRES -> stringResource(R.string.genres)
 }
 
 @OptIn(ExperimentalFoundationApi::class)

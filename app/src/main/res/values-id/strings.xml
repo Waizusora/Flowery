@@ -143,4 +143,14 @@
     <string name="unable_load_more_category_tracks">Tidak dapat memuat lagu kategori lainnya.</string>
     <string name="no_songs_in_folder_refresh">Belum ada lagu yang diindeks dalam folder ini. Gunakan Segarkan untuk memperbarui pustaka.</string>
     <string name="playing">Sedang diputar</string>
+    <string name="flowery_library">PUSTAKA FLOWERY</string>
+    <string name="songs">Lagu</string>
+    <string name="artists">Artis</string>
+    <string name="albums">Album</string>
+    <string name="genres">Genre</string>
+    <string name="songs_count">%1$d lagu</string>
+    <string name="category_count">%1$d %2$s</string>
+    <string name="songs_with_artist_count">%1$d lagu · %2$s</string>
+    <string name="back_to_category_format">Kembali ke %1$s</string>
+    <string name="refresh_folder">Segarkan folder</string>
 </resources>
