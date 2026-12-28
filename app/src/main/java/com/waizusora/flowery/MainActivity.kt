@@ -106,7 +106,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
-            .getString("app_language", "system") ?: "system"
+            .getString("app_language", "en") ?: "en"
         super.attachBaseContext(FloweryLocale.wrap(newBase, language))
     }
 
@@ -1565,7 +1565,7 @@ private fun FloweryApp(
                     ) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            contentDescription = getString(if (isPlaying) R.string.pause else R.string.play),
                             tint = Color.White,
                             modifier = Modifier.size(46.dp)
                         )
@@ -1658,7 +1658,7 @@ private fun FloweryApp(
                         Text(getString(R.string.cue_playlists_count, cueTracks.mapNotNull { it.cuePlaylist }.distinct().size), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
                     }
                     cueTracks.groupBy { it.cuePlaylist }.forEach { (playlistName, entries) ->
-                        Text(playlistName ?: "CUE playlist", color = Gold, fontWeight = FontWeight.SemiBold)
+                        Text(playlistName ?: getString(R.string.cue_playlist), color = Gold, fontWeight = FontWeight.SemiBold)
                         entries.sortedBy { it.cueStartMs ?: 0L }.forEach { track ->
                             Row(
                                 Modifier.fillMaxWidth().combinedClickable(onClick = { onPlay(track) }, onLongClick = { onInspect(track) }).padding(vertical = 6.dp),

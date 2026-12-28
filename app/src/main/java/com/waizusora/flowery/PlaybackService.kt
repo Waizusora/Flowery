@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
 class PlaybackService : Service() {
     override fun attachBaseContext(newBase: Context) {
         val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
-            .getString("app_language", "system") ?: "system"
+            .getString("app_language", "en") ?: "en"
         super.attachBaseContext(FloweryLocale.wrap(newBase, language))
     }
 

@@ -198,4 +198,11 @@
     <string name="repeat_off">Ulangi nonaktif</string>
     <string name="remove_folder">Hapus folder</string>
     <string name="music_playback">Pemutaran musik</string>
+    <string name="back">Kembali</string>
+    <string name="play">Putar</string>
+    <string name="pause">Jeda</string>
+    <string name="cue_playlist">Daftar putar CUE</string>
+    <string name="lyrics_saved">Lirik berhasil disimpan</string>
+    <string name="applies_next_usb_session">Berlaku pada sesi pemutaran USB berikutnya.</string>
+    <string name="automatically_prefer_verified_native_dsd">Otomatis memilih Native DSD. then descriptor-validated DoP 1.1 then DSD-to-PCM</string>
 </resources>

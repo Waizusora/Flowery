@@ -198,4 +198,11 @@
     <string name="repeat_off">Repeat off</string>
     <string name="remove_folder">Remove folder</string>
     <string name="music_playback">Music playback</string>
+    <string name="back">Back</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="cue_playlist">CUE playlist</string>
+    <string name="lyrics_saved">Lyrics saved</string>
+    <string name="applies_next_usb_session">Applies to the next USB playback session.</string>
+    <string name="automatically_prefer_verified_native_dsd">Automatically prefer Native DSD. then descriptor-validated DoP 1.1 then DSD-to-PCM</string>
 </resources>

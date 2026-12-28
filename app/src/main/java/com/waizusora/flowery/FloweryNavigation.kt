@@ -118,7 +118,7 @@ fun FloweryNavigation(
             .isIgnoringBatteryOptimizations(context.packageName)
     val prefs = remember(context) { context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE) }
     var selectedLanguage by remember(prefs) {
-        mutableStateOf(prefs.getString("app_language", "system") ?: "system")
+        mutableStateOf(prefs.getString("app_language", "en") ?: "en")
     }
     var selectedFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     var virtualCueFolder by remember { mutableStateOf(false) }
@@ -438,7 +438,7 @@ fun FloweryNavigation(
                     }.onSuccess { parsed ->
                         downloadedLyrics = parsed
                         showLyricsSearch = false
-                        Toast.makeText(context, "Lyrics saved", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.lyrics_saved), Toast.LENGTH_SHORT).show()
                     }.onFailure { error ->
                         Toast.makeText(
                             context,

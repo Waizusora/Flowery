@@ -142,7 +142,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var encodingExpanded by remember(page) { mutableStateOf(false) }
     var selectedVolumeStepDb256 by remember(page) { mutableStateOf(UacVolumeMath.DEFAULT_STEP_DB256) }
     if (page != SettingsPage.ROOT) Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = color) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = color) }
         Heading(when(page) {
             SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> context.getString(R.string.library)
             SettingsPage.APPEARANCE -> context.getString(R.string.appearance); SettingsPage.OTHER -> context.getString(R.string.other); SettingsPage.ABOUT -> context.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
@@ -175,7 +175,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(
                         when (dsdUsbMode) {
                             DsdUsbOutputMode.Auto ->
-                                "Automatically prefer Native DSD. then descriptor-validated DoP 1.1 then DSD-to-PCM"
+                                stringResource(R.string.automatically_prefer_verified_native_dsd)
                             DsdUsbOutputMode.NativeDsd ->
                                 "Require a verified Native DSD transport. Playback fails rather than silently switching to DoP or PCM when Native DSD is unsupported."
                             DsdUsbOutputMode.Dop ->
@@ -211,7 +211,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             label = { Text("PCM") }
                         )
                     }
-                    Text("Applies to the next USB playback session.", color = muted,
+                    Text(stringResource(R.string.applies_next_usb_session), color = muted,
                         style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -964,7 +964,7 @@ private fun OpenSourceEntry(
                 try {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl)))
                 } catch (_: android.content.ActivityNotFoundException) {
-                    android.widget.Toast.makeText(context, "No app available to open this source link.", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, context.getString(R.string.no_app_available_source), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Source") }
         }
