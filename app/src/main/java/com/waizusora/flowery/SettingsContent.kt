@@ -947,6 +947,8 @@ private fun OpenSourceEntry(
     license: String, assetPaths: List<String>, sourceUrl: String?, color: Color, muted: Color
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var licenseText by remember(assetPaths) { mutableStateOf<String?>(null) }
     var licenseError by remember(assetPaths) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
