@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +97,8 @@ fun FloweryNavigation(
     onRequestNotificationPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var destination by remember(context) {
         mutableStateOf(if (context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE)
             .getBoolean("welcome_complete", false) || folders.isNotEmpty()) Destination.PLAYER else Destination.WELCOME)
@@ -236,14 +239,14 @@ fun FloweryNavigation(
     Scaffold(containerColor = background, bottomBar = {
         if (destination != Destination.WELCOME) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, context.getString(R.string.library), destination == Destination.FOLDERS, foreground) {
+            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, resourceContext.getString(R.string.library), destination == Destination.FOLDERS, foreground) {
                 destination = Destination.FOLDERS; selectedFolder = null; virtualCueFolder = false
             }
-            NavIcon(Icons.Default.Lyrics, context.getString(R.string.lyrics), lyricsVisible, foreground) {
+            NavIcon(Icons.Default.Lyrics, resourceContext.getString(R.string.lyrics), lyricsVisible, foreground) {
                 if (destination != Destination.PLAYER) destination = Destination.PLAYER
                 lyricsVisible = !lyricsVisible
             }
-            NavIcon(Icons.Default.Settings, context.getString(R.string.settings), destination == Destination.SETTINGS, foreground) {
+            NavIcon(Icons.Default.Settings, resourceContext.getString(R.string.settings), destination == Destination.SETTINGS, foreground) {
                 destination = Destination.SETTINGS; settingsPage = SettingsPage.ROOT
             }
         }
@@ -438,7 +441,7 @@ fun FloweryNavigation(
                     }.onSuccess { parsed ->
                         downloadedLyrics = parsed
                         showLyricsSearch = false
-                        Toast.makeText(context, context.getString(R.string.lyrics_saved), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resourceContext.getString(R.string.lyrics_saved), Toast.LENGTH_SHORT).show()
                     }.onFailure { error ->
                         Toast.makeText(
                             context,
