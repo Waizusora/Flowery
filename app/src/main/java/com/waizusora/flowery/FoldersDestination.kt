@@ -146,7 +146,7 @@ internal fun FoldersDestination(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "CUE & Playlists",
+                                "Playlists",
                                 color = foreground,
                                 fontWeight = FontWeight.Medium,
                                 style = MaterialTheme.typography.titleMedium,
