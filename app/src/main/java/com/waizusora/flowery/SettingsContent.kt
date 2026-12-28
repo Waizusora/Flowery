@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.pluralStringResource
@@ -75,6 +76,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     }
 
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val replayGainInitial = remember(context) { ReplayGainPreferences.read(context) }
     var replayGainMode by remember(context) { mutableStateOf(replayGainInitial.mode) }
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
@@ -144,11 +147,11 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     if (page != SettingsPage.ROOT) Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = color) }
         Heading(when(page) {
-            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> context.getString(R.string.library)
-            SettingsPage.APPEARANCE -> context.getString(R.string.appearance); SettingsPage.OTHER -> context.getString(R.string.other); SettingsPage.ABOUT -> context.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
-            SettingsPage.TRANSLATOR -> context.getString(R.string.translator); SettingsPage.CONTRIBUTORS -> context.getString(R.string.contributor); SettingsPage.ROOT -> context.getString(R.string.settings)
+            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> resourceContext.getString(R.string.library)
+            SettingsPage.APPEARANCE -> resourceContext.getString(R.string.appearance); SettingsPage.OTHER -> resourceContext.getString(R.string.other); SettingsPage.ABOUT -> resourceContext.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
+            SettingsPage.TRANSLATOR -> resourceContext.getString(R.string.translator); SettingsPage.CONTRIBUTORS -> resourceContext.getString(R.string.contributor); SettingsPage.ROOT -> resourceContext.getString(R.string.settings)
         }, color)
-    } else Heading(context.getString(R.string.settings), color)
+    } else Heading(resourceContext.getString(R.string.settings), color)
     when(page) {
         SettingsPage.ROOT -> {
             SettingCard("Audio", "Output route", color, muted, Icons.Default.GraphicEq) { navigate(SettingsPage.AUDIO) }
@@ -702,7 +705,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(stringResource(R.string.library_scan), color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
                     Text(
-                        localizedLibraryScanStatus(context, libraryScanStatus),
+                        localizedLibraryScanStatus(resourceContext, libraryScanStatus),
                         color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -742,7 +745,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
                         Icon(
                             Icons.Default.Close,
-                            context.getString(R.string.remove_folder_from_flowery),
+                            resourceContext.getString(R.string.remove_folder_from_flowery),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(25.dp)
                         )
@@ -784,7 +787,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Box {
                 OutlinedButton(onClick = { encodingExpanded = true }) {
                     Text(libraryEncoding, color = color)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = context.getString(R.string.choose_text_encoding), tint = color)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = resourceContext.getString(R.string.choose_text_encoding), tint = color)
                 }
                 DropdownMenu(
                     expanded = encodingExpanded,
@@ -964,7 +967,7 @@ private fun OpenSourceEntry(
                 try {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl)))
                 } catch (_: android.content.ActivityNotFoundException) {
-                    android.widget.Toast.makeText(context, context.getString(R.string.no_app_available_source), android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, resourceContext.getString(R.string.no_app_available_source), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Source") }
         }
@@ -1003,7 +1006,7 @@ internal fun Heading(title: String, color: Color) {
     )
 }
 
-private fun localizedLibraryScanStatus(context: android.content.Context, source: String): String {
+private fun localizedLibraryScanStatus(resourceContext: android.content.Context, source: String): String {
     val replacements = listOf(
         "No library scan has been run" to R.string.library_scan_not_run,
         "Refreshing library folder…" to R.string.refreshing_library_folder,
@@ -1015,6 +1018,6 @@ private fun localizedLibraryScanStatus(context: android.content.Context, source:
         "audio entries" to R.string.audio_entries
     )
     return replacements.fold(source) { current, (english, resourceId) ->
-        current.replace(english, context.getString(resourceId))
+        current.replace(english, resourceContext.getString(resourceId))
     }
 }
