@@ -171,7 +171,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(
                         when (dsdUsbMode) {
                             DsdUsbOutputMode.Auto ->
-                                "Automatically prefer verified Native DSD, then descriptor-validated DoP 1.1 for compatible DSD64/128, then DSD-to-PCM."
+                                "Automatically prefer Native DSD. then descriptor-validated DoP 1.1 then DSD-to-PCM"
                             DsdUsbOutputMode.NativeDsd ->
                                 "Require a verified Native DSD transport. Playback fails rather than silently switching to DoP or PCM when Native DSD is unsupported."
                             DsdUsbOutputMode.Dop ->
@@ -414,7 +414,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                 }
                 Text(
-                    "ReplayGain affects Android AAudio playback only. USB Direct bypasses ReplayGain; DAC compatibility may still require sample-rate, bit-depth, or sample-format conversion.",
+                    "ReplayGain affects Android AAudio playback only.\nUSB Direct bypasses ReplayGain.\nDAC compatibility may still require sample-rate, bit-depth, or sample-format conversion.",
                     color = muted, style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -757,7 +757,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text("Language", color = color, fontWeight = FontWeight.SemiBold)
-            Text("Language selection is a concept for now. Localization will be implemented later.", color = muted)
+            Text("Select language.", color = muted)
             Text("System default · English · Bahasa Indonesia", color = muted)
         }
         SettingsPage.OTHER -> {
@@ -793,7 +793,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
         }
         SettingsPage.ABOUT -> {
             SettingCard("Open Source", "Libraries and licenses used by Flowery", color, muted, Icons.Default.Code) { navigate(SettingsPage.OPEN_SOURCE) }
-            SettingCard("Translator", "Translation credits · planned", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
+            SettingCard("Translator", "Translation credits", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
             SettingCard("Contributor", "Project contributors", color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
             SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
         }
@@ -954,7 +954,12 @@ private fun OpenSourceEntry(
     val visibleLicense = licenseText
     if (visibleLicense != null || licenseError != null) AlertDialog(
         onDismissRequest = { licenseText = null; licenseError = null },
-        title = { Text("$name · $license") },
+        colors = AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        title = { Text("$name · $license", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             if (visibleLicense != null) Text(visibleLicense, Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
             else Text(licenseError.orEmpty())
