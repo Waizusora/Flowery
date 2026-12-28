@@ -165,4 +165,9 @@
     <string name="notifications_description">Kontrol pemutaran di panel notifikasi dan layar kunci.</string>
     <string name="granted">Diizinkan</string>
     <string name="not_granted">Belum diizinkan</string>
+    <string name="nothing_playing">Tidak ada lagu yang diputar</string>
+    <string name="shuffle">Acak</string>
+    <string name="play_or_pause">Putar atau jeda</string>
+    <string name="file_information">Informasi file</string>
+    <string name="edit_audio_tags">Edit tag audio</string>
 </resources>

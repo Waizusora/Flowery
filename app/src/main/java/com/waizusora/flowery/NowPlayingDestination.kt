@@ -148,21 +148,21 @@ internal fun NowPlayingDestination(
             }
             Column(Modifier.fillMaxWidth().padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(displayTitle.ifBlank { selectedTrack?.title ?: "Nothing playing" },
+                Text(displayTitle.ifBlank { selectedTrack?.title ?: stringResource(R.string.nothing_playing) },
                     Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), color = foreground,
                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, maxLines = 1)
-                Text(displayArtist.ifBlank { "Unknown artist" },
+                Text(displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
                     Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), color = muted,
                     style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else foreground) }
-                IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = foreground, modifier = Modifier.size(30.dp)) }
+                IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle), tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else foreground) }
+                IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.previous), tint = foreground, modifier = Modifier.size(30.dp)) }
                 IconButton(onClick = onTogglePlayback, Modifier.size(76.dp).background(foreground.copy(alpha = .13f), RoundedCornerShape(40.dp))) {
-                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", tint = foreground, modifier = Modifier.size(46.dp))
+                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(R.string.play_or_pause), tint = foreground, modifier = Modifier.size(46.dp))
                 }
-                IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = foreground, modifier = Modifier.size(30.dp)) }
+                IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, stringResource(R.string.next), tint = foreground, modifier = Modifier.size(30.dp)) }
                 IconButton(onClick = onRepeat) { Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
                     "Repeat", tint = if (repeatMode == 0) foreground else MaterialTheme.colorScheme.primary) }
             }
@@ -182,7 +182,7 @@ internal fun NowPlayingDestination(
                         onClick = { selectedTrack.let(onInspect) },
                         modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(Icons.Default.Info, "File information", tint = MaterialTheme.colorScheme.primary,
+                        Icon(Icons.Default.Info, stringResource(R.string.file_information), tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(30.dp))
                     }
                     Text(
@@ -195,7 +195,7 @@ internal fun NowPlayingDestination(
                         onClick = onEdit,
                         modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(Icons.Default.Edit, "Edit audio tags", tint = MaterialTheme.colorScheme.primary,
+                        Icon(Icons.Default.Edit, stringResource(R.string.edit_audio_tags), tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(30.dp))
                     }
                 }
@@ -240,7 +240,7 @@ private fun NowPlayingArtwork(
                 contentScale = ContentScale.Fit
             )
         } else {
-            Icon(Icons.Default.MusicNote, "No artwork", tint = placeholderTint,
+            Icon(Icons.Default.MusicNote, stringResource(R.string.no_artwork), tint = placeholderTint,
                 modifier = Modifier.size(80.dp))
         }
     }

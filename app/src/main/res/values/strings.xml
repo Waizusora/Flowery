@@ -165,4 +165,9 @@
     <string name="notifications_description">Playback controls in the notification shade and lock screen.</string>
     <string name="granted">Granted</string>
     <string name="not_granted">Not granted</string>
+    <string name="nothing_playing">Nothing playing</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="play_or_pause">Play or pause</string>
+    <string name="file_information">File information</string>
+    <string name="edit_audio_tags">Edit audio tags</string>
 </resources>
