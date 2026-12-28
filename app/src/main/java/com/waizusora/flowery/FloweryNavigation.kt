@@ -117,6 +117,9 @@ fun FloweryNavigation(
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .isIgnoringBatteryOptimizations(context.packageName)
     val prefs = remember(context) { context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE) }
+    var selectedLanguage by remember(prefs) {
+        mutableStateOf(prefs.getString("app_language", "system") ?: "system")
+    }
     var selectedFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     var virtualCueFolder by remember { mutableStateOf(false) }
     val navigateBack = {
@@ -361,6 +364,14 @@ fun FloweryNavigation(
                     onPlay = onPlay
                 )
                 Destination.SETTINGS -> SettingsContent(settingsPage, foreground, muted, theme,
+                    language = selectedLanguage,
+                    changeLanguage = { selected ->
+                        if (selected != selectedLanguage) {
+                            selectedLanguage = selected
+                            prefs.edit().putString("app_language", selected).apply()
+                            (context as? Activity)?.recreate()
+                        }
+                    },
                     audioSourceLabel = audioSourceLabel,
                     currentTag = currentTag,
                     isPlaying = isPlaying,

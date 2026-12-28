@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings">Pengaturan</string>
+    <string name="appearance">Tampilan</string>
+    <string name="library">Pustaka</string>
+    <string name="other">Lainnya</string>
+    <string name="about">Tentang</string>
+    <string name="theme_and_language">Tema dan bahasa</string>
+    <string name="folder_management_scanning">Pengelolaan dan pemindaian folder</string>
+    <string name="battery_optimization">Optimasi baterai</string>
+    <string name="open_source_credits_updates">Lisensi open-source, kredit, dan pembaruan</string>
+    <string name="theme">Tema</string>
+    <string name="light">Terang</string>
+    <string name="dark">Gelap</string>
+    <string name="system">Sistem</string>
+    <string name="language">Bahasa</string>
+    <string name="select_language">Pilih bahasa.</string>
+    <string name="system_default">Default sistem</string>
+    <string name="english">English</string>
+    <string name="bahasa_indonesia">Bahasa Indonesia</string>
+</resources>

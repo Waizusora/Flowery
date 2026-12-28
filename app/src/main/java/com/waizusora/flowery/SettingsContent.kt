@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, theme: String,
+    language: String, changeLanguage: (String) -> Unit,
     onBack: () -> Unit, navigate: (SettingsPage) -> Unit, changeTheme: (String) -> Unit,
     libraryEncoding: String, availableEncodings: List<String>, changeEncoding: (String) -> Unit,
     battery: () -> Unit, update: () -> Unit, openFolders: () -> Unit,
@@ -140,18 +142,18 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     if (page != SettingsPage.ROOT) Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = color) }
         Heading(when(page) {
-            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> "Library"
-            SettingsPage.APPEARANCE -> "Appearance"; SettingsPage.OTHER -> "Other"; SettingsPage.ABOUT -> "About"; SettingsPage.OPEN_SOURCE -> "Open Source"
-            SettingsPage.TRANSLATOR -> "Translator"; SettingsPage.CONTRIBUTORS -> "Contributor"; SettingsPage.ROOT -> "Settings"
+            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> context.getString(R.string.library)
+            SettingsPage.APPEARANCE -> context.getString(R.string.appearance); SettingsPage.OTHER -> context.getString(R.string.other); SettingsPage.ABOUT -> context.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
+            SettingsPage.TRANSLATOR -> "Translator"; SettingsPage.CONTRIBUTORS -> "Contributor"; SettingsPage.ROOT -> context.getString(R.string.settings)
         }, color)
     } else Heading("Settings", color)
     when(page) {
         SettingsPage.ROOT -> {
             SettingCard("Audio", "Output route", color, muted, Icons.Default.GraphicEq) { navigate(SettingsPage.AUDIO) }
-            SettingCard("Appearance", "Theme and language", color, muted, Icons.Default.Palette) { navigate(SettingsPage.APPEARANCE) }
-            SettingCard("Library", "Folder management and scanning", color, muted, Icons.Default.Folder) { navigate(SettingsPage.LIBRARY) }
-            SettingCard("Other", "Battery optimization", color, muted, Icons.Default.Tune) { navigate(SettingsPage.OTHER) }
-            SettingCard("About", "Open-source licenses, credits and updates", color, muted, Icons.Default.Info) { navigate(SettingsPage.ABOUT) }
+            SettingCard(stringResource(R.string.appearance), stringResource(R.string.theme_and_language), color, muted, Icons.Default.Palette) { navigate(SettingsPage.APPEARANCE) }
+            SettingCard(stringResource(R.string.library), stringResource(R.string.folder_management_scanning), color, muted, Icons.Default.Folder) { navigate(SettingsPage.LIBRARY) }
+            SettingCard(stringResource(R.string.other), stringResource(R.string.battery_optimization), color, muted, Icons.Default.Tune) { navigate(SettingsPage.OTHER) }
+            SettingCard(stringResource(R.string.about), stringResource(R.string.open_source_credits_updates), color, muted, Icons.Default.Info) { navigate(SettingsPage.ABOUT) }
         }
         SettingsPage.AUDIO -> {
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
@@ -749,16 +751,32 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 color = muted)
         }
         SettingsPage.APPEARANCE -> {
-            Text("Theme", color = color, fontWeight = FontWeight.SemiBold)
-            listOf("Light", "Dark", "System").forEach { option ->
+            Text(stringResource(R.string.theme), color = color, fontWeight = FontWeight.SemiBold)
+            listOf(
+                "Light" to stringResource(R.string.light),
+                "Dark" to stringResource(R.string.dark),
+                "System" to stringResource(R.string.system)
+            ).forEach { (option, label) ->
                 Row(Modifier.fillMaxWidth().clickable { changeTheme(option) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(theme == option, { changeTheme(option) }); Text(option, color = color)
+                    RadioButton(theme == option, { changeTheme(option) }); Text(label, color = color)
                 }
             }
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Text("Language", color = color, fontWeight = FontWeight.SemiBold)
-            Text("Select language.", color = muted)
-            Text("System default · English · Bahasa Indonesia", color = muted)
+            Text(stringResource(R.string.language), color = color, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.select_language), color = muted)
+            listOf(
+                "system" to stringResource(R.string.system_default),
+                "en" to stringResource(R.string.english),
+                "id" to stringResource(R.string.bahasa_indonesia)
+            ).forEach { (code, label) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { changeLanguage(code) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = language == code, onClick = { changeLanguage(code) })
+                    Text(label, color = color)
+                }
+            }
         }
         SettingsPage.OTHER -> {
             Text("TEXT ENCODING", color = color, fontWeight = FontWeight.SemiBold)

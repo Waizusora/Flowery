@@ -104,6 +104,12 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
+            .getString("app_language", "system") ?: "system"
+        super.attachBaseContext(FloweryLocale.wrap(newBase, language))
+    }
+
     private val usbPermissionAction = "com.waizusora.flowery.USB_PERMISSION"
     private val usbPermissionTracker = UsbPermissionRequestTracker()
     private val usbPermissionReceiver = object : BroadcastReceiver() {
