@@ -121,4 +121,26 @@
     <string name="no_album_artwork_found">Sampul album tidak ditemukan</string>
     <string name="searching">Mencari...</string>
     <string name="search">Cari</string>
+    <string name="now_playing">Sedang diputar</string>
+    <string name="scanning_library">Memindai pustaka</string>
+    <string name="scan_library">Pindai pustaka</string>
+    <string name="scanned_folders">FOLDER YANG DIPINDAI</string>
+    <string name="playlists">Daftar Putar</string>
+    <string name="virtual_library_entries">Entri pustaka virtual</string>
+    <string name="no_folders_in_library">Belum ada folder yang ditambahkan. Tambahkan folder musik melalui Pengaturan → Pustaka.</string>
+    <string name="no_songs_indexed_scan">Belum ada lagu yang diindeks. Pindai Pustaka setelah menambahkan folder musik melalui Pengaturan → Pustaka.</string>
+    <string name="back_to_playlist">Kembali ke Daftar Putar</string>
+    <string name="back_to_library">Kembali ke Pustaka</string>
+    <string name="playlist">Daftar Putar</string>
+    <string name="imported_playlists">Daftar putar yang diimpor</string>
+    <string name="open_playlist">Buka daftar putar</string>
+    <string name="no_playlists_scanned">Tidak ada daftar putar yang berhasil dipindai. Pindai Pustaka setelah menambahkan folder musik.</string>
+    <string name="unknown_artist">Artis tidak diketahui</string>
+    <string name="unable_load_folder_index">Tidak dapat memuat folder ini dari indeks pustaka.</string>
+    <string name="unable_load_more_songs">Tidak dapat memuat lagu lainnya.</string>
+    <string name="unable_load_category_groups">Tidak dapat memuat grup kategori.</string>
+    <string name="unable_load_category_tracks">Tidak dapat memuat lagu kategori.</string>
+    <string name="unable_load_more_category_tracks">Tidak dapat memuat lagu kategori lainnya.</string>
+    <string name="no_songs_in_folder_refresh">Belum ada lagu yang diindeks dalam folder ini. Gunakan Segarkan untuk memperbarui pustaka.</string>
+    <string name="playing">Sedang diputar</string>
 </resources>

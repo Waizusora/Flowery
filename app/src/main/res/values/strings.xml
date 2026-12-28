@@ -121,4 +121,26 @@
     <string name="no_album_artwork_found">No album artwork found</string>
     <string name="searching">Searching…</string>
     <string name="search">Search</string>
+    <string name="now_playing">Now playing</string>
+    <string name="scanning_library">Scanning library</string>
+    <string name="scan_library">Scan library</string>
+    <string name="scanned_folders">SCANNED FOLDERS</string>
+    <string name="playlists">Playlists</string>
+    <string name="virtual_library_entries">Virtual library entries</string>
+    <string name="no_folders_in_library">No folders added. Add music folders in Settings → Library.</string>
+    <string name="no_songs_indexed_scan">No songs indexed yet. Scan the Library after adding music folders in Settings → Library.</string>
+    <string name="back_to_playlist">Back to Playlist</string>
+    <string name="back_to_library">Back to Library</string>
+    <string name="playlist">Playlist</string>
+    <string name="imported_playlists">Imported playlists</string>
+    <string name="open_playlist">Open playlist</string>
+    <string name="no_playlists_scanned">No successfully scanned playlists. Scan the Library after adding music folders.</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="unable_load_folder_index">Unable to load this folder from the library index.</string>
+    <string name="unable_load_more_songs">Unable to load more songs.</string>
+    <string name="unable_load_category_groups">Unable to load category groups.</string>
+    <string name="unable_load_category_tracks">Unable to load category tracks.</string>
+    <string name="unable_load_more_category_tracks">Unable to load more category tracks.</string>
+    <string name="no_songs_in_folder_refresh">No songs indexed in this folder. Use Refresh to update the library.</string>
+    <string name="playing">Playing</string>
 </resources>
