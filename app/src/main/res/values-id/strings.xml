@@ -153,4 +153,16 @@
     <string name="songs_with_artist_count">%1$d lagu · %2$s</string>
     <string name="back_to_category_format">Kembali ke %1$s</string>
     <string name="refresh_folder">Segarkan folder</string>
+    <string name="welcome_title">Selamat datang di Flowery</string>
+    <string name="welcome_subtitle">Pemutar musik Hi-Fi lokal Anda.</string>
+    <string name="choose_music_folder">Pilih folder musik Anda</string>
+    <string name="choose_music_folder_description">Buka Folders, ketuk Add, lalu pilih folder yang berisi musik Anda.</string>
+    <string name="scan_your_library">Pindai pustaka</string>
+    <string name="scan_your_library_description">Ketuk Scan untuk mengindeks file audio dan daftar putar yang didukung.</string>
+    <string name="start_listening">Mulai mendengarkan</string>
+    <string name="start_listening_description">Pilih lagu di Folders. Kontrol pemutaran tersedia di Now Playing.</string>
+    <string name="notifications">Notifikasi</string>
+    <string name="notifications_description">Kontrol pemutaran di panel notifikasi dan layar kunci.</string>
+    <string name="granted">Diizinkan</string>
+    <string name="not_granted">Belum diizinkan</string>
 </resources>

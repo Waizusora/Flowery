@@ -153,4 +153,16 @@
     <string name="songs_with_artist_count">%1$d songs · %2$s</string>
     <string name="back_to_category_format">Back to %1$s</string>
     <string name="refresh_folder">Refresh folder</string>
+    <string name="welcome_title">Welcome to Flowery</string>
+    <string name="welcome_subtitle">Your local Hi-Fi music player.</string>
+    <string name="choose_music_folder">Choose your music folder</string>
+    <string name="choose_music_folder_description">Open Folders, tap Add, then select the folder that contains your music.</string>
+    <string name="scan_your_library">Scan your library</string>
+    <string name="scan_your_library_description">Tap Scan to index supported audio files and playlists.</string>
+    <string name="start_listening">Start listening</string>
+    <string name="start_listening_description">Choose a song in Folders. Playback controls are available in Now Playing.</string>
+    <string name="notifications">Notifications</string>
+    <string name="notifications_description">Playback controls in the notification shade and lock screen.</string>
+    <string name="granted">Granted</string>
+    <string name="not_granted">Not granted</string>
 </resources>
