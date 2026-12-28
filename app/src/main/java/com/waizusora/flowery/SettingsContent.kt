@@ -8,6 +8,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -765,11 +766,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             HorizontalDivider(color = muted.copy(alpha = .25f))
             Text(stringResource(R.string.language), color = color, fontWeight = FontWeight.SemiBold)
             Text(stringResource(R.string.select_language), color = muted)
-            listOf(
-                "system" to stringResource(R.string.system_default),
-                "en" to stringResource(R.string.english),
-                "id" to stringResource(R.string.bahasa_indonesia)
-            ).forEach { (code, label) ->
+            val languageCodes = stringArrayResource(R.array.app_language_codes)
+            val languageLabels = stringArrayResource(R.array.app_language_labels)
+            languageCodes.zip(languageLabels).forEach { (code, label) ->
                 Row(
                     Modifier.fillMaxWidth().clickable { changeLanguage(code) }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
