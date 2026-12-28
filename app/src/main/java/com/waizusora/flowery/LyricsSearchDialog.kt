@@ -1,6 +1,7 @@
 package com.waizusora.flowery
 
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 
 import androidx.compose.ui.res.stringResource
 
@@ -127,6 +128,8 @@ internal fun LyricsSearchDialog(
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
 
     fun search(value: String) {
         if (value.isBlank() || loading) return
@@ -156,9 +159,9 @@ internal fun LyricsSearchDialog(
                     }
                 }
                 results = hits
-                if (hits.isEmpty()) error = context.getString(R.string.no_matching_lyrics_found)
+                if (hits.isEmpty()) error = resourceContext.getString(R.string.no_matching_lyrics_found)
             } catch (failure: Throwable) {
-                error = failure.message ?: context.getString(R.string.lyrics_search_failed)
+                error = failure.message ?: resourceContext.getString(R.string.lyrics_search_failed)
                 results = emptyList()
             } finally {
                 loading = false
@@ -174,7 +177,7 @@ internal fun LyricsSearchDialog(
                 val body = withContext(Dispatchers.IO) { NativeAudio.nativeGetLyrics(hit.id) }
                 selected = JSONObject(body)
             } catch (failure: Throwable) {
-                error = failure.message ?: context.getString(R.string.unable_retrieve_selected_lyrics)
+                error = failure.message ?: resourceContext.getString(R.string.unable_retrieve_selected_lyrics)
             } finally {
                 loading = false
             }
@@ -277,9 +280,9 @@ internal fun LyricsSearchDialog(
                                     Text(hit.artist, color = colors.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall)
                                     val available = buildList {
-                                        if (hit.hasWordSync) add(context.getString(R.string.enhanced))
-                                        if (hit.hasSynced) add(context.getString(R.string.synced))
-                                        if (hit.hasPlain) add(context.getString(R.string.plain))
+                                        if (hit.hasWordSync) add(resourceContext.getString(R.string.enhanced))
+                                        if (hit.hasSynced) add(resourceContext.getString(R.string.synced))
+                                        if (hit.hasPlain) add(resourceContext.getString(R.string.plain))
                                     }.joinToString(" · ")
                                     if (available.isNotBlank()) {
                                         Text(available, color = colors.primary,
