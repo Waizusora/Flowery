@@ -1512,10 +1512,10 @@ private fun FloweryApp(
                                 }.getOrNull()
                             }
                             if (art != null) {
-                                androidx.compose.foundation.Image(bitmap = art, contentDescription = "Embedded album artwork", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                                androidx.compose.foundation.Image(bitmap = art, contentDescription = getString(R.string.embedded_album_artwork), modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                             } else {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF686C73)), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = "No artwork", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(72.dp))
+                                    Icon(Icons.Default.MusicNote, contentDescription = getString(R.string.no_artwork), tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(72.dp))
                                 }
                             }
                         }
@@ -1557,7 +1557,7 @@ private fun FloweryApp(
                         )
                     }
                     IconButton(onClick = onPrevious) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipPrevious, contentDescription = getString(R.string.previous), tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     IconButton(
                         onClick = onTogglePlayback,
@@ -1571,7 +1571,7 @@ private fun FloweryApp(
                         )
                     }
                     IconButton(onClick = onNext) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipNext, contentDescription = getString(R.string.next), tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     IconButton(onClick = onRepeat) {
                         Icon(
@@ -1639,10 +1639,10 @@ private fun FloweryApp(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = onAddFolder, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text(" Folder") }
-                    Button(onClick = onScan, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Refresh, null); Text(" Scan") }
+                    Button(onClick = onAddFolder, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text(" " + getString(R.string.folder)) }
+                    Button(onClick = onScan, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Refresh, null); Text(" " + getString(R.string.scan)) }
                 }
-                Text("MUSIC FOLDERS", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(getString(R.string.music_folders), color = Color.White, fontWeight = FontWeight.Bold)
                 folders.forEach { folder ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = Color.White)
@@ -1686,7 +1686,7 @@ private fun FloweryApp(
                         if (selectedTrack?.uri == track.uri) Icon(Icons.Default.PlayArrow, "Selected", tint = Gold)
                     }
                 }
-                Text("OUTPUT VOLUME", color = Color.White)
+                Text(getString(R.string.output_volume), color = Color.White)
                 val volumeSliderState = rememberSliderState(value = volume, trackRange = 0f..1f)
                 volumeSliderState.value = volume
                 Slider(state = volumeSliderState, onValueChange = onVolume)

@@ -80,12 +80,12 @@ internal fun NowPlayingDestination(
                                 TextButton(onClick = onSearchLyrics) {
                                     Icon(Icons.Default.Search, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Search Lyric")
+                                    Text(stringResource(R.string.search_lyric))
                                 }
                             }
                             if (lyrics.isEmpty()) {
                                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    Text("No lyrics loaded. Search LRCLIB.", color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center)
+                                    Text(stringResource(R.string.no_lyrics_loaded), color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center)
                                 }
                             } else {
                                 BoxWithConstraints(

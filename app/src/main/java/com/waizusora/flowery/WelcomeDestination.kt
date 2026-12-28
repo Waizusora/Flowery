@@ -47,7 +47,7 @@ internal fun WelcomeDestination(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("GET STARTED", color = foreground, fontWeight = FontWeight.Bold,
+                Text(stringResource(R.string.get_started), color = foreground, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
                 GuideStep(Icons.Default.FolderOpen, "Choose your music folder",
                     "Open Folders, tap Add, then select the folder that contains your music.", foreground, muted)
@@ -63,7 +63,7 @@ internal fun WelcomeDestination(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("OPTIONAL", color = foreground, fontWeight = FontWeight.Bold,
+                Text(stringResource(R.string.optional), color = foreground, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
                 PermissionStatusRow(Icons.Default.Notifications, "Notifications",
                     "Playback controls in the notification shade and lock screen.",
@@ -71,7 +71,7 @@ internal fun WelcomeDestination(
                 if (!notificationsGranted && android.os.Build.VERSION.SDK_INT >= 33) {
                     OutlinedButton(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.NotificationsActive, contentDescription = null)
-                        Text("  ALLOW NOTIFICATIONS")
+                        Text(stringResource(R.string.allow_notifications))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -79,15 +79,15 @@ internal fun WelcomeDestination(
                     Icon(Icons.Default.BatteryFull, contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Background playback", color = foreground, fontWeight = FontWeight.SemiBold)
-                        Text("Exempt Flowery from battery optimization to help reduce playback interruptions.",
+                        Text(stringResource(R.string.background_playback), color = foreground, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.battery_optimization_explanation),
                             color = muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (!batteryOptimizationGranted) {
                     OutlinedButton(onClick = onRequestBatteryOptimization, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.BatteryChargingFull, contentDescription = null)
-                        Text("  ALLOW BACKGROUND PLAYBACK")
+                        Text(stringResource(R.string.allow_background_playback))
                     }
                 }
             }
@@ -97,7 +97,7 @@ internal fun WelcomeDestination(
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(28.dp)
-        ) { Text("NEXT") }
+        ) { Text(stringResource(R.string.next)) }
     }
 }
 

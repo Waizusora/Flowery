@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.res.stringResource
+
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
@@ -40,7 +42,7 @@ private fun decodeArtworkPreview(encoded: String): androidx.compose.ui.graphics.
 internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferenceState, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Audio File Information", color = MaterialTheme.colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.audio_file_information), color = MaterialTheme.colorScheme.onSurface) },
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
@@ -70,7 +72,7 @@ internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferen
                 }
                 val replayGainPlan = calculateReplayGainDisplay(tag, replayGainSettings)
                 HorizontalDivider()
-                Text("REPLAYGAIN PROCESSING", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.replaygain_processing), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text("Selected mode: ${replayGainPlan.modeLabel}", style = MaterialTheme.typography.bodyMedium)
                 Text("Effective gain: ${"%+.2f dB".format(java.util.Locale.ROOT, replayGainPlan.effectiveGainDb)}", style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -90,7 +92,7 @@ internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferen
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
     )
 }
 
@@ -153,7 +155,7 @@ internal fun TagEditorDialog(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("ALBUM ART", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.album_art), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +175,7 @@ internal fun TagEditorDialog(
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text("No artwork", style = MaterialTheme.typography.labelSmall)
+                                    Text(stringResource(R.string.no_artwork), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -182,7 +184,7 @@ internal fun TagEditorDialog(
                                 TextButton(
                                     enabled = !artworkBusy,
                                     onClick = { artworkPicker.launch(arrayOf("image/*")) }
-                                ) { Text("ADD") }
+                                ) { Text(stringResource(R.string.add)) }
                                 TextButton(
                                     enabled = !artworkBusy && pictureBase64.isNotBlank(),
                                     onClick = {
@@ -190,7 +192,7 @@ internal fun TagEditorDialog(
                                         pictureMime = ""
                                         artworkStatus = "Artwork will be removed when saved"
                                     }
-                                ) { Text("Remove") }
+                                ) { Text(stringResource(R.string.remove)) }
                             }
                             TextButton(
                                 enabled = !artworkBusy && album.isNotBlank() &&
@@ -240,7 +242,7 @@ internal fun TagEditorDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+                    TextButton(onClick = onDismiss, enabled = !isSaving) { Text(stringResource(R.string.cancel)) }
                     TextButton(
                         enabled = !isSaving,
                         onClick = {
@@ -261,10 +263,10 @@ internal fun TagEditorDialog(
     if (showReadOnlyTagDialog) {
         AlertDialog(
             onDismissRequest = { showReadOnlyTagDialog = false },
-            title = { Text("Read Only Tag") },
+            title = { Text(stringResource(R.string.read_only_tag)) },
             confirmButton = {
                 TextButton(onClick = { showReadOnlyTagDialog = false }) {
-                    Text("OK")
+                    Text(stringResource(R.string.ok))
                 }
             },
             containerColor = MaterialTheme.colorScheme.surface,

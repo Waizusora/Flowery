@@ -649,9 +649,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
         }
         SettingsPage.LIBRARY -> {
-            Text("FOLDER SELECTION", color = color, fontWeight = FontWeight.SemiBold,
+            Text(stringResource(R.string.folder_selection), color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Text("Remove only removes a folder from Flowery's list. Original folders and audio files are never deleted.",
+            Text(stringResource(R.string.folder_removal_explanation),
                 color = muted, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -662,7 +662,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     shape = RoundedCornerShape(28.dp)
                 ) {
                     Icon(Icons.Default.Add, null)
-                    Text(" ADD")
+                    Text(stringResource(R.string.add))
                 }
                 val scanInProgress = libraryScanActive
                 val scanTransition = rememberInfiniteTransition(label = "library-scan")
@@ -697,7 +697,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
+                    Text(stringResource(R.string.library_scan), color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
                     Text(
                         libraryScanStatus,
@@ -779,8 +779,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
         }
         SettingsPage.OTHER -> {
-            Text("TEXT ENCODING", color = color, fontWeight = FontWeight.SemiBold)
-            Text("Choose the character encoding used to read CUE, M3U and PLS files. M3U8 is always decoded as UTF-8.", color = muted)
+            Text(stringResource(R.string.text_encoding), color = color, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.text_encoding_description), color = muted)
             Box {
                 OutlinedButton(onClick = { encodingExpanded = true }) {
                     Text(libraryEncoding, color = color)
@@ -805,7 +805,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     }
                 }
             }
-            Text("Run Scan again after changing this setting to re-read playlist names and labels.", color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.rescan_after_encoding_change), color = muted, style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(color = muted.copy(alpha = .25f))
             SettingCard("Battery optimization", "Open Android battery optimization settings", color, muted, Icons.Default.BatteryFull, battery)
         }
@@ -816,7 +816,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
-            Text("Direct production dependencies and bundled runtime assets used by Flowery. Select License to read the complete applicable license text. Dual-licensed components include both license texts.", color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.open_source_dependencies_description), color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
             OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
             OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
@@ -849,8 +849,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
             Text("Copyright attributions identify upstream projects and notices; they do not imply sole ownership. Transitive dependencies retain their own upstream notices.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
-        SettingsPage.TRANSLATOR -> Text("Translator credits will be listed when localization work begins.", color = muted)
-        SettingsPage.CONTRIBUTORS -> Text("Contributor credits will be listed when contributions are recorded and confirmed.", color = muted)
+        SettingsPage.TRANSLATOR -> Text(stringResource(R.string.translator_credits_pending), color = muted)
+        SettingsPage.CONTRIBUTORS -> Text(stringResource(R.string.contributor_credits_pending), color = muted)
     }
 }
 @Composable
@@ -980,7 +980,7 @@ private fun OpenSourceEntry(
             if (visibleLicense != null) Text(visibleLicense, Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
             else Text(licenseError.orEmpty())
         },
-        confirmButton = { TextButton(onClick = { licenseText = null; licenseError = null }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { licenseText = null; licenseError = null }) { Text(stringResource(R.string.close)) } }
     )
 }
 

@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -186,7 +188,7 @@ internal fun LyricsSearchDialog(
         containerColor = colors.surface,
         titleContentColor = colors.onSurface,
         textContentColor = colors.onSurfaceVariant,
-        title = { Text("Search Lyric LRC LIB", fontWeight = FontWeight.SemiBold) },
+        title = { Text(stringResource(R.string.search_lyric_lrc_lib), fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -199,10 +201,10 @@ internal fun LyricsSearchDialog(
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        label = { Text("Song title or artist") },
+                        label = { Text(stringResource(R.string.song_title_or_artist)) },
                         trailingIcon = {
                             IconButton(onClick = { search(query) }, enabled = query.isNotBlank() && !loading) {
-                                Icon(Icons.Default.Search, contentDescription = "Search lyrics", tint = colors.primary)
+                                Icon(Icons.Default.Search, contentDescription = context.getString(R.string.search_lyrics), tint = colors.primary)
                             }
                         }
                     )
@@ -230,7 +232,7 @@ internal fun LyricsSearchDialog(
                         TextButton(
                             onClick = { onDownload(enhanced, "lrc") },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save .LRC · Enhanced Synced Lyrics") }
+                        ) { Text(stringResource(R.string.save_lrc_enhanced)) }
                     }
                     if (hasLineSync) {
                         val lineLrc = remember(synced, enhanced, fileLines) {
@@ -239,20 +241,20 @@ internal fun LyricsSearchDialog(
                         TextButton(
                             onClick = { onDownload(lineLrc, "lrc") },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save .LRC · Synced Lyrics") }
+                        ) { Text(stringResource(R.string.save_lrc_synced)) }
                     }
                     if (plain.isNotBlank()) {
                         TextButton(
                             onClick = { onDownload(plain, "lrc") },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save .LRC · Plain Lyrics") }
+                        ) { Text(stringResource(R.string.save_lrc_plain)) }
                         TextButton(
                             onClick = { onDownload(plain, "txt") },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save .TXT · Plain Lyrics") }
+                        ) { Text(stringResource(R.string.save_txt_plain)) }
                     }
                     TextButton(onClick = { selected = null }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Back to results")
+                        Text(stringResource(R.string.back_to_results))
                     }
                 } else {
                     LazyColumn(
@@ -289,7 +291,7 @@ internal fun LyricsSearchDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = colors.primary) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = colors.primary) }
         }
     )
 }
