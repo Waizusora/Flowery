@@ -1655,7 +1655,7 @@ private fun FloweryApp(
                 if (cueTracks.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = Color.White)
-                        Text("CUE PLAYLISTS · ${cueTracks.mapNotNull { it.cuePlaylist }.distinct().size}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                        Text(getString(R.string.cue_playlists_count, cueTracks.mapNotNull { it.cuePlaylist }.distinct().size), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
                     }
                     cueTracks.groupBy { it.cuePlaylist }.forEach { (playlistName, entries) ->
                         Text(playlistName ?: "CUE playlist", color = Gold, fontWeight = FontWeight.SemiBold)
@@ -1672,7 +1672,7 @@ private fun FloweryApp(
                     }
                 }
                 val regularTracks = tracks.filter { it.cuePlaylist == null }
-                Text("LIBRARY · ${regularTracks.size} TRACKS", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(getString(R.string.library_tracks_count, regularTracks.size), color = Color.White, fontWeight = FontWeight.Bold)
                 regularTracks.forEach { track ->
                     Row(
                         Modifier.fillMaxWidth().combinedClickable(onClick = { onPlay(track) }, onLongClick = { onInspect(track) }).padding(vertical = 6.dp),

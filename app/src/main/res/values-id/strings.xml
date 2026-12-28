@@ -90,4 +90,9 @@
     <string name="lyrics">Lirik</string>
     <string name="saving">Menyimpan...</string>
     <string name="save">Simpan</string>
+    <string name="translator">Penerjemah</string>
+    <string name="contributor">Kontributor</string>
+    <string name="album_artwork">Sampul album</string>
+    <string name="cue_playlists_count">DAFTAR PUTAR CUE · %1$d</string>
+    <string name="library_tracks_count">PUSTAKA · %1$d LAGU</string>
 </resources>

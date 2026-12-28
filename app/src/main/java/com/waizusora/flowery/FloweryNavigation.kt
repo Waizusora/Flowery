@@ -236,14 +236,14 @@ fun FloweryNavigation(
     Scaffold(containerColor = background, bottomBar = {
         if (destination != Destination.WELCOME) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, "Library", destination == Destination.FOLDERS, foreground) {
+            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, context.getString(R.string.library), destination == Destination.FOLDERS, foreground) {
                 destination = Destination.FOLDERS; selectedFolder = null; virtualCueFolder = false
             }
-            NavIcon(Icons.Default.Lyrics, "Lyrics", lyricsVisible, foreground) {
+            NavIcon(Icons.Default.Lyrics, context.getString(R.string.lyrics), lyricsVisible, foreground) {
                 if (destination != Destination.PLAYER) destination = Destination.PLAYER
                 lyricsVisible = !lyricsVisible
             }
-            NavIcon(Icons.Default.Settings, "Settings", destination == Destination.SETTINGS, foreground) {
+            NavIcon(Icons.Default.Settings, context.getString(R.string.settings), destination == Destination.SETTINGS, foreground) {
                 destination = Destination.SETTINGS; settingsPage = SettingsPage.ROOT
             }
         }

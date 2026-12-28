@@ -144,7 +144,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
         Heading(when(page) {
             SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> context.getString(R.string.library)
             SettingsPage.APPEARANCE -> context.getString(R.string.appearance); SettingsPage.OTHER -> context.getString(R.string.other); SettingsPage.ABOUT -> context.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
-            SettingsPage.TRANSLATOR -> "Translator"; SettingsPage.CONTRIBUTORS -> "Contributor"; SettingsPage.ROOT -> context.getString(R.string.settings)
+            SettingsPage.TRANSLATOR -> context.getString(R.string.translator); SettingsPage.CONTRIBUTORS -> context.getString(R.string.contributor); SettingsPage.ROOT -> context.getString(R.string.settings)
         }, color)
     } else Heading("Settings", color)
     when(page) {

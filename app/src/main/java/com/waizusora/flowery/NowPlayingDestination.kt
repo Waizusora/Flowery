@@ -235,7 +235,7 @@ private fun NowPlayingArtwork(
         if (displayedBitmap != null) {
             Image(
                 bitmap = displayedBitmap.asImageBitmap(),
-                contentDescription = "Album artwork",
+                contentDescription = stringResource(R.string.album_artwork),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )

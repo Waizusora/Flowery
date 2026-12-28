@@ -90,4 +90,9 @@
     <string name="lyrics">Lyrics</string>
     <string name="saving">Saving…</string>
     <string name="save">Save</string>
+    <string name="translator">Translator</string>
+    <string name="contributor">Contributor</string>
+    <string name="album_artwork">Album artwork</string>
+    <string name="cue_playlists_count">CUE PLAYLISTS · %1$d</string>
+    <string name="library_tracks_count">LIBRARY · %1$d TRACKS</string>
 </resources>
