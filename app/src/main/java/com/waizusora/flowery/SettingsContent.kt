@@ -954,11 +954,9 @@ private fun OpenSourceEntry(
     val visibleLicense = licenseText
     if (visibleLicense != null || licenseError != null) AlertDialog(
         onDismissRequest = { licenseText = null; licenseError = null },
-        colors = AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text("$name · $license", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             if (visibleLicense != null) Text(visibleLicense, Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
