@@ -33,15 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed unbounded worker-thread joining during USB worker startup failures.
 - Improved failure handling to prevent premature release of USB resources while worker threads or transfer callbacks may still reference them.
 
-### Test
 
-- Verified Rust native unit tests and Clippy checks.
-- Verified JNI integration and Kotlin JVM regression tests.
-- Verified Android native builds, Debug and Release APK builds, and lint checks.
-- Verified USB streaming and lifecycle regression coverage.
-- Verified CI workflows for the completed changes.
-
-  
 # 2016-12-27
 This changelog was reconstructed retrospectively from the repository history.
 ### Added
