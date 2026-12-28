@@ -2,6 +2,7 @@ package com.waizusora.flowery
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -107,6 +108,8 @@ internal fun TagEditorDialog(
     onSearchArtwork: (AudioTag, (ByteArray?, String?, String?) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var title by remember(tag) { mutableStateOf(tag.title) }
     var artist by remember(tag) { mutableStateOf(tag.artist) }
     var album by remember(tag) { mutableStateOf(tag.album) }
@@ -126,15 +129,15 @@ internal fun TagEditorDialog(
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             artworkBusy = true
-            artworkStatus = context.getString(R.string.loading_selected_image)
+            artworkStatus = resourceContext.getString(R.string.loading_selected_image)
             onAddArtwork(uri) { bytes, mime, error ->
                 artworkBusy = false
                 if (bytes != null && mime != null) {
                     pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                     pictureMime = mime
-                    artworkStatus = context.getString(R.string.artwork_selected)
+                    artworkStatus = resourceContext.getString(R.string.artwork_selected)
                 } else {
-                    artworkStatus = error ?: context.getString(R.string.unable_to_load_selected_image)
+                    artworkStatus = error ?: resourceContext.getString(R.string.unable_to_load_selected_image)
                 }
             }
         }
@@ -192,7 +195,7 @@ internal fun TagEditorDialog(
                                     onClick = {
                                         pictureBase64 = ""
                                         pictureMime = ""
-                                        artworkStatus = context.getString(R.string.artwork_removed_when_saved)
+                                        artworkStatus = resourceContext.getString(R.string.artwork_removed_when_saved)
                                     }
                                 ) { Text(stringResource(R.string.remove)) }
                             }
@@ -201,7 +204,7 @@ internal fun TagEditorDialog(
                                     (albumArtist.isNotBlank() || artist.isNotBlank()),
                                 onClick = {
                                     artworkBusy = true
-                                    artworkStatus = context.getString(R.string.searching_artwork_sources)
+                                    artworkStatus = resourceContext.getString(R.string.searching_artwork_sources)
                                     onSearchArtwork(
                                         tag.copy(album = album, albumArtist = albumArtist, artist = artist)
                                     ) { bytes, mime, error ->
@@ -209,9 +212,9 @@ internal fun TagEditorDialog(
                                         if (bytes != null && mime != null) {
                                             pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                                             pictureMime = mime
-                                            artworkStatus = context.getString(R.string.album_artwork_downloaded)
+                                            artworkStatus = resourceContext.getString(R.string.album_artwork_downloaded)
                                         } else {
-                                            artworkStatus = error ?: context.getString(R.string.no_album_artwork_found)
+                                            artworkStatus = error ?: resourceContext.getString(R.string.no_album_artwork_found)
                                         }
                                     }
                                 }
