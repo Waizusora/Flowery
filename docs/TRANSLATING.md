@@ -11,7 +11,7 @@ Flowery uses Android string resources:
 
 Use standard Android resource qualifiers. For example, Indonesian uses `values-id`, Japanese uses `values-ja`, and Brazilian Portuguese uses `values-pt-rBR`.
 
-Do not add a language directory until the corresponding translation has been reviewed and accepted.
+Do not add a language directory until the corresponding translation has been reviewed and accepted. Maintainers add accepted language tags and native display names to `app/src/main/res/values/languages.xml`; translation-only pull requests should not modify this registry.
 
 ## Who can contribute
 
@@ -50,7 +50,7 @@ Machine translation may be used as a starting aid, but every proposed string mus
 1. Check the existing translation files and glossary before starting.
 2. Fork the repository and create a focused branch, for example `translation/id`.
 3. Edit only the target language resource file.
-4. Run the available resource/build validation described in the repository's build documentation.
+4. Run `python3 scripts/check_localizations.py`, then run the Android build validation.
 5. Open a pull request against the repository's contribution target branch. State the language, coverage, and any strings that need maintainer context.
 6. Respond to review feedback and update the same pull request.
 
@@ -70,6 +70,6 @@ A translation is not considered supported until it has been reviewed, merged, an
 
 ## Adding a new language
 
-Before starting a new language, open an issue or discussion to coordinate the language tag, reviewer, and intended coverage with maintainers. This avoids duplicate work and ensures there is someone able to review the language.
+Before starting a new language, open an issue or discussion to coordinate the BCP-47 language tag, reviewer, and intended coverage with maintainers. This avoids duplicate work and ensures there is someone able to review the language. After review and acceptance, maintainers add the language tag and native display name to `app/src/main/res/values/languages.xml`. The language picker reads this resource registry, so a new language does not require Kotlin changes.
 
 Community contributors do not receive direct write access by default. All contributions go through pull requests.

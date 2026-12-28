@@ -27,6 +27,8 @@ jobs:
 
       - name: Validate documentation structure and references
         run: python3 scripts/check_docs.py
+      - name: Validate localization resources
+        run: python3 scripts/check_localizations.py
 
       - name: Validate bundled Open Source license assets
         run: python3 scripts/check_licenses.py
