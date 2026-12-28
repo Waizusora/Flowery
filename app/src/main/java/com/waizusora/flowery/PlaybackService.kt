@@ -34,6 +34,12 @@ import android.view.KeyEvent
 import java.util.concurrent.Executors
 
 class PlaybackService : Service() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
+            .getString("app_language", "system") ?: "system"
+        super.attachBaseContext(FloweryLocale.wrap(newBase, language))
+    }
+
     companion object {
         const val ACTION_PLAY = "com.waizusora.flowery.PLAY"
         const val ACTION_PAUSE = "com.waizusora.flowery.PAUSE"
@@ -1278,7 +1284,7 @@ class PlaybackService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Music playback", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, getString(R.string.music_playback), NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }

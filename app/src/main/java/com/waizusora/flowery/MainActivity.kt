@@ -1551,7 +1551,7 @@ private fun FloweryApp(
                     IconButton(onClick = onShuffle) {
                         Icon(
                             Icons.Default.Shuffle,
-                            contentDescription = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
+                            contentDescription = getString(if (shuffleEnabled) R.string.shuffle_on else R.string.shuffle_off),
                             tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White,
                             modifier = Modifier.size(25.dp)
                         )
@@ -1576,7 +1576,7 @@ private fun FloweryApp(
                     IconButton(onClick = onRepeat) {
                         Icon(
                             if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            contentDescription = when (repeatMode) { 1 -> "Repeat all"; 2 -> "Repeat one"; else -> "Repeat off" },
+                            contentDescription = getString(when (repeatMode) { 1 -> R.string.repeat_all; 2 -> R.string.repeat_one; else -> R.string.repeat_off }),
                             tint = if (repeatMode == 0) Color.White else Color(0xFF1E90FF),
                             modifier = Modifier.size(25.dp)
                         )
@@ -1629,7 +1629,7 @@ private fun FloweryApp(
                     val currentLyric = LrcParser.currentLine(lyrics, playbackPositionMs)
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0x44FFFFFF))) {
                         Column(Modifier.padding(12.dp)) {
-                            Text("LYRICS · LRC", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(getString(R.string.lyrics_lrc_title), color = Color.White, fontWeight = FontWeight.Bold)
                             Text(
                                 currentLyric?.text ?: "Waiting for the first lyric timestamp…",
                                 color = Color.White,
@@ -1648,7 +1648,7 @@ private fun FloweryApp(
                         Icon(Icons.Default.Folder, null, tint = Color.White)
                         Text(folder.name, color = Color.White, modifier = Modifier.weight(1f).padding(start = 8.dp))
                         Checkbox(checked = folder.enabled, onCheckedChange = { onToggleFolder(folder, it) })
-                        IconButton(onClick = { onRemoveFolder(folder) }) { Icon(Icons.Default.Delete, "Remove folder", tint = Color.White) }
+                        IconButton(onClick = { onRemoveFolder(folder) }) { Icon(Icons.Default.Delete, getString(R.string.remove_folder), tint = Color.White) }
                     }
                 }
                 val cueTracks = tracks.filter { it.cuePlaylist != null }

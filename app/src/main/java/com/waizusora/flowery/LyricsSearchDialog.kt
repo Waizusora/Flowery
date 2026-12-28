@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.clickable
@@ -124,6 +126,7 @@ internal fun LyricsSearchDialog(
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
 
     fun search(value: String) {
         if (value.isBlank() || loading) return
@@ -153,9 +156,9 @@ internal fun LyricsSearchDialog(
                     }
                 }
                 results = hits
-                if (hits.isEmpty()) error = "No matching lyrics found."
+                if (hits.isEmpty()) error = context.getString(R.string.no_matching_lyrics_found)
             } catch (failure: Throwable) {
-                error = failure.message ?: "Lyrics search failed."
+                error = failure.message ?: context.getString(R.string.lyrics_search_failed)
                 results = emptyList()
             } finally {
                 loading = false
@@ -171,7 +174,7 @@ internal fun LyricsSearchDialog(
                 val body = withContext(Dispatchers.IO) { NativeAudio.nativeGetLyrics(hit.id) }
                 selected = JSONObject(body)
             } catch (failure: Throwable) {
-                error = failure.message ?: "Unable to retrieve selected lyrics."
+                error = failure.message ?: context.getString(R.string.unable_retrieve_selected_lyrics)
             } finally {
                 loading = false
             }
@@ -274,9 +277,9 @@ internal fun LyricsSearchDialog(
                                     Text(hit.artist, color = colors.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall)
                                     val available = buildList {
-                                        if (hit.hasWordSync) add("Enhanced")
-                                        if (hit.hasSynced) add("Synced")
-                                        if (hit.hasPlain) add("Plain")
+                                        if (hit.hasWordSync) add(context.getString(R.string.enhanced))
+                                        if (hit.hasSynced) add(context.getString(R.string.synced))
+                                        if (hit.hasPlain) add(context.getString(R.string.plain))
                                     }.joinToString(" · ")
                                     if (available.isNotBlank()) {
                                         Text(available, color = colors.primary,

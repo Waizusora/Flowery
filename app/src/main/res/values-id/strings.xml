@@ -184,4 +184,18 @@
     <string name="folder_refresh_failed">Pembaruan folder gagal</string>
     <string name="scan_failed">Pemindaian gagal</string>
     <string name="audio_entries">entri audio</string>
+    <string name="no_matching_lyrics_found">Lirik yang cocok tidak ditemukan.</string>
+    <string name="lyrics_search_failed">Pencarian lirik gagal.</string>
+    <string name="unable_retrieve_selected_lyrics">Tidak dapat mengambil lirik yang dipilih.</string>
+    <string name="enhanced">Lanjutan</string>
+    <string name="synced">Tersinkronisasi</string>
+    <string name="plain">Biasa</string>
+    <string name="lyrics_lrc_title">LIRIK · LRC</string>
+    <string name="shuffle_on">Acak aktif</string>
+    <string name="shuffle_off">Acak nonaktif</string>
+    <string name="repeat_all">Ulangi semua</string>
+    <string name="repeat_one">Ulangi satu lagu</string>
+    <string name="repeat_off">Ulangi nonaktif</string>
+    <string name="remove_folder">Hapus folder</string>
+    <string name="music_playback">Pemutaran musik</string>
 </resources>

@@ -184,4 +184,18 @@
     <string name="folder_refresh_failed">Folder refresh failed</string>
     <string name="scan_failed">Scan failed</string>
     <string name="audio_entries">audio entries</string>
+    <string name="no_matching_lyrics_found">No matching lyrics found.</string>
+    <string name="lyrics_search_failed">Lyrics search failed.</string>
+    <string name="unable_retrieve_selected_lyrics">Unable to retrieve selected lyrics.</string>
+    <string name="enhanced">Enhanced</string>
+    <string name="synced">Synced</string>
+    <string name="plain">Plain</string>
+    <string name="lyrics_lrc_title">LYRICS · LRC</string>
+    <string name="shuffle_on">Shuffle on</string>
+    <string name="shuffle_off">Shuffle off</string>
+    <string name="repeat_all">Repeat all</string>
+    <string name="repeat_one">Repeat one</string>
+    <string name="repeat_off">Repeat off</string>
+    <string name="remove_folder">Remove folder</string>
+    <string name="music_playback">Music playback</string>
 </resources>
