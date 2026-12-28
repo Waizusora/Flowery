@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,8 @@ internal fun FoldersDestination(
     onVirtualCueFolder: (Boolean) -> Unit,
     onPlay: (AudioTrackItem, List<AudioTrackItem>) -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val catalog = remember(context) { LibraryIndexStore(context) }
     var folderSummaries by remember { mutableStateOf<List<LibraryFolderSummary>>(emptyList()) }
     var folderSummaryLoading by remember { mutableStateOf(false) }
@@ -203,7 +206,7 @@ internal fun FoldersDestination(
                 val folderCount = summary.trackCount
                 val displayName = path.substringAfterLast('/').ifBlank { path }
                 val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "")
-                    .ifBlank { context.getString(R.string.flowery_library) }
+                    .ifBlank { resourceContext.getString(R.string.flowery_library) }
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable {
@@ -327,7 +330,7 @@ internal fun FoldersDestination(
                 ) { item ->
                     TrackTextRow(
                         title = item.title,
-                        subtitle = item.artist.ifBlank { context.getString(R.string.unknown_artist) },
+                        subtitle = item.artist.ifBlank { resourceContext.getString(R.string.unknown_artist) },
                         foreground = foreground,
                         muted = muted,
                         playing = selectedTrack?.let {
@@ -384,7 +387,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: context.getString(R.string.unable_load_folder_index)
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_folder_index)
             } finally {
                 pageLoading = false
             }
@@ -414,7 +417,7 @@ internal fun FoldersDestination(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        pageError = error.message ?: context.getString(R.string.unable_load_more_songs)
+                        pageError = error.message ?: resourceContext.getString(R.string.unable_load_more_songs)
                         hasMoreSongs = false
                     } finally {
                         pageLoading = false
@@ -436,7 +439,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: context.getString(R.string.unable_load_category_groups)
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_category_groups)
                 virtualGroups = emptyList()
             } finally {
                 groupLoading = false
@@ -458,7 +461,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: context.getString(R.string.unable_load_category_tracks)
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_category_tracks)
             } finally {
                 groupPageLoading = false
             }
@@ -477,7 +480,7 @@ internal fun FoldersDestination(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            pageError = error.message ?: context.getString(R.string.unable_load_more_category_tracks)
+                            pageError = error.message ?: resourceContext.getString(R.string.unable_load_more_category_tracks)
                             hasMoreGroupTracks = false
                         } finally {
                             groupPageLoading = false
@@ -508,7 +511,7 @@ internal fun FoldersDestination(
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            if (selectedVirtualGroup != null) context.getString(R.string.back_to_category_format, browseCategory.localizedLabel()) else context.getString(R.string.back_to_library),
+                            if (selectedVirtualGroup != null) resourceContext.getString(R.string.back_to_category_format, browseCategory.localizedLabel()) else resourceContext.getString(R.string.back_to_library),
                             tint = foreground
                         )
                     }
@@ -534,7 +537,7 @@ internal fun FoldersDestination(
                     ) {
                         Icon(
                             Icons.Default.Refresh,
-                            context.getString(R.string.refresh_folder),
+                            resourceContext.getString(R.string.refresh_folder),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.graphicsLayer {
                                 rotationZ = if (libraryScanActive) refreshRotation else 0f
@@ -600,7 +603,7 @@ internal fun FoldersDestination(
                 }
             } else {
                 items(visibleTracks, key = { "track:${LibraryIndexStore.stableKey(it)}" }) { track ->
-                    val displayArtist = track.artist.ifBlank { context.getString(R.string.unknown_artist) }
+                    val displayArtist = track.artist.ifBlank { resourceContext.getString(R.string.unknown_artist) }
                     val queueCategory = browseCategory.name
                     val queueGroup = selectedVirtualGroup
                     TrackTextRow(
