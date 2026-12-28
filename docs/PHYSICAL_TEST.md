@@ -6,9 +6,9 @@ This document is the single record of physical-device results and repeatable har
 
 | Category | Device / route | Latest result | Scope |
 |---|---|---|---|
-| AAudio speaker | Built-in Android speaker | PASS — 2026-12-15 | PCM playback, track changes, ReplayGain, gapless, and DSD-to-PCM; no analog loopback |
-| Wired audio | AUX / wired headset | PASS — date not preserved | Playback, pause/resume, ReplayGain, and gapless |
-| Bluetooth | Android-managed Bluetooth route | PASS — date not preserved | Playback, pause/resume, ReplayGain, and gapless |
+| AAudio speaker | Built-in Android speaker | PASS — 2026-12-28 (latest; earlier coverage retained) | PCM playback, natural EOF/track handoff, pause/resume, Next, ReplayGain, gapless, and DSD-to-PCM; no analog loopback |
+| Wired audio | AUX / wired headset | PASS — 2026-12-28 | PCM playback, natural EOF/track handoff, pause/resume, and Next; no audible glitches reported |
+| Bluetooth | Android-managed Bluetooth A2DP (AAC) | PASS — 2026-12-28 | PCM playback, natural EOF/track handoff, pause/resume, and Next; no audible glitches reported |
 | Synchronized lyrics | LRC and timed formats | Software PASS | Parsing and playback synchronization regressions; physical timing-error bound not measured |
 | Plain lyrics | Untimed text | Software PASS | Parsing and display; no timing-accuracy claim |
 | USB Direct UAC1 | AB17X, VID:PID 0x001f:0x0b23 | PASS — 2026-12-24 | PCM16/24 at 44.1/48 kHz, 96 kHz source conversion to 48 kHz, clock readback, volume, and interactive controls |
@@ -33,14 +33,42 @@ A software PASS is not a physical playback PASS. A listening PASS does not prove
 - DSD-to-PCM behavior is summarized once in the DSD qualification section below; it is not Native DSD or DoP.
 - The result is functional playback and runtime-diagnostic evidence, not analog loopback or sample-perfect continuity measurement.
 
-### Wired audio and Bluetooth
+### Built-in speaker / AAudio — latest physical run
 
-**Result: functional PASS; exact test dates and device models were not preserved.**
+**Result: PASS — 2026-12-28, tested Android host and captured run only.**
 
-- Wired AUX/headset: playback, pause/resume, ReplayGain, and gapless playback passed.
-- Bluetooth: playback, pause/resume, ReplayGain, and gapless playback passed.
+- The test exercised playback to natural track completion, natural track progression, pause/resume, explicit Next, and subsequent natural track completion/transition.
+- The tester reported no audible dropouts, crackling, stutter, or gaps during playback, pause/resume, or track changes.
+- The AAudio diagnostic capture contained 110 `AUDIO_PIPELINE` samples. The observed samples reported `callbackUnderruns=0` and `xrunCount=0`.
+- The natural handoff record reported zero callback-underrun and XRun deltas and remained within the tail budget.
+- The active output was confirmed as `AUDIO_DEVICE_OUT_SPEAKER`.
+- The earlier 2026-12-15 PCM-rate and DSD-to-PCM coverage remains recorded above; this 2026-12-28 run does not replace or expand its format matrix.
+
+### Wired headset — AAudio
+
+**Result: PASS — 2026-12-28, tested AUX / wired-headset route only.**
+
+- The test used the same natural-completion, natural track-transition, pause/resume, and explicit Next sequence as the built-in speaker run.
+- The tester reported no audible dropouts, crackling, stutter, or gaps.
+- The active output was confirmed as `AUDIO_DEVICE_OUT_WIRED_HEADSET`.
+- Captured AAudio pipeline samples reported `callbackUnderruns=0` and `xrunCount=0`; the reviewed natural handoff had `callbackUnderrunDelta=0`, `xrunDelta=0`, and `tailBudgetStatus=WITHIN_BUDGET`.
+- AudioFlinger reported normal-mixer underrun counters `partial=0` and `empty=0`. A small FastMixer counter is a system-level statistic and is not treated as an AAudio callback underrun.
+
+### Bluetooth A2DP — AAudio
+
+**Result: PASS — 2026-12-28, tested Android-managed Bluetooth route only.**
+
+- The test exercised playback, natural track completion/progression, pause/resume, explicit Next, and subsequent natural track transition.
+- The tester reported no audible dropouts, crackling, stutter, or gaps.
+- The captured A2DP route used AAC. AudioFlinger showed an A2DP output thread at 44.1 kHz, PCM16, stereo, and the active AAudio player was reported at 44.1 kHz stereo.
+- The inspected AudioFlinger snapshot reported normal-mixer underruns `partial=0`, `empty=0`; the A2DP AudioTrack showed zero underruns.
+- The available Bluetooth capture does not establish a continuous AAudio callback/XRun counter history for the whole session. Do not infer `callbackUnderruns=0` or `xrunCount=0` from the AudioFlinger counters.
+- The capture also includes route changes involving Bluetooth SCO and the built-in speaker before/around the stable A2DP output. The PASS applies to the confirmed A2DP media route, not to SCO voice audio or every intermediate route transition.
+
+### Android-managed output-route behavior
+
 - Output transitions were exercised across speaker, wired, Bluetooth, and USB Direct. Route changes pause playback and require an explicit user Resume; automatic resume is not expected.
-- These results are limited to the tested Android host and routes.
+- These results are limited to the tested Android host and routes. A listening PASS and framework counters do not prove bit-perfect output, analog fidelity, measured latency, or sample-perfect continuity.
 
 ## Lyrics
 
