@@ -176,4 +176,12 @@
     <string name="project_contributors">Project contributors</string>
     <string name="update">Update</string>
     <string name="open_github_releases">Open GitHub releases in browser</string>
+    <string name="library_scan_not_run">No library scan has been run</string>
+    <string name="refreshing_library_folder">Refreshing library folder…</string>
+    <string name="scanning_selected_folders">Scanning selected folders…</string>
+    <string name="folder_refresh_complete">Folder refresh complete</string>
+    <string name="scan_complete">Scan complete</string>
+    <string name="folder_refresh_failed">Folder refresh failed</string>
+    <string name="scan_failed">Scan failed</string>
+    <string name="audio_entries">audio entries</string>
 </resources>

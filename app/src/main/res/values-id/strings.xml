@@ -176,4 +176,12 @@
     <string name="project_contributors">Kontributor proyek</string>
     <string name="update">Pembaruan</string>
     <string name="open_github_releases">Buka halaman rilis GitHub di browser</string>
+    <string name="library_scan_not_run">Belum ada pemindaian pustaka</string>
+    <string name="refreshing_library_folder">Memperbarui folder pustaka...</string>
+    <string name="scanning_selected_folders">Memindai folder yang dipilih...</string>
+    <string name="folder_refresh_complete">Pembaruan folder selesai</string>
+    <string name="scan_complete">Pemindaian selesai</string>
+    <string name="folder_refresh_failed">Pembaruan folder gagal</string>
+    <string name="scan_failed">Pemindaian gagal</string>
+    <string name="audio_entries">entri audio</string>
 </resources>

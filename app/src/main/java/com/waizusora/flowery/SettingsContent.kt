@@ -701,7 +701,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(stringResource(R.string.library_scan), color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
                     Text(
-                        libraryScanStatus,
+                        localizedLibraryScanStatus(context, libraryScanStatus),
                         color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1004,3 +1004,18 @@ internal fun Heading(title: String, color: Color) {
     )
 }
 
+private fun localizedLibraryScanStatus(context: android.content.Context, source: String): String {
+    val replacements = listOf(
+        "No library scan has been run" to R.string.library_scan_not_run,
+        "Refreshing library folder…" to R.string.refreshing_library_folder,
+        "Scanning selected folders…" to R.string.scanning_selected_folders,
+        "Folder refresh complete" to R.string.folder_refresh_complete,
+        "Scan complete" to R.string.scan_complete,
+        "Folder refresh failed" to R.string.folder_refresh_failed,
+        "Scan failed" to R.string.scan_failed,
+        "audio entries" to R.string.audio_entries
+    )
+    return replacements.fold(source) { current, (english, resourceId) ->
+        current.replace(english, context.getString(resourceId))
+    }
+}
