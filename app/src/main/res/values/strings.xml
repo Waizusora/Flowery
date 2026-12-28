@@ -170,4 +170,10 @@
     <string name="play_or_pause">Play or pause</string>
     <string name="file_information">File information</string>
     <string name="edit_audio_tags">Edit audio tags</string>
+    <string name="choose_text_encoding">Choose text encoding</string>
+    <string name="open_android_battery_settings">Open Android battery optimization settings</string>
+    <string name="translation_credits">Translation credits</string>
+    <string name="project_contributors">Project contributors</string>
+    <string name="update">Update</string>
+    <string name="open_github_releases">Open GitHub releases in browser</string>
 </resources>

@@ -147,7 +147,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             SettingsPage.APPEARANCE -> context.getString(R.string.appearance); SettingsPage.OTHER -> context.getString(R.string.other); SettingsPage.ABOUT -> context.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
             SettingsPage.TRANSLATOR -> context.getString(R.string.translator); SettingsPage.CONTRIBUTORS -> context.getString(R.string.contributor); SettingsPage.ROOT -> context.getString(R.string.settings)
         }, color)
-    } else Heading("Settings", color)
+    } else Heading(context.getString(R.string.settings), color)
     when(page) {
         SettingsPage.ROOT -> {
             SettingCard("Audio", "Output route", color, muted, Icons.Default.GraphicEq) { navigate(SettingsPage.AUDIO) }
@@ -785,7 +785,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Box {
                 OutlinedButton(onClick = { encodingExpanded = true }) {
                     Text(libraryEncoding, color = color)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose text encoding", tint = color)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = context.getString(R.string.choose_text_encoding), tint = color)
                 }
                 DropdownMenu(
                     expanded = encodingExpanded,
@@ -808,13 +808,13 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
             Text(stringResource(R.string.rescan_after_encoding_change), color = muted, style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            SettingCard("Battery optimization", "Open Android battery optimization settings", color, muted, Icons.Default.BatteryFull, battery)
+            SettingCard(stringResource(R.string.battery_optimization), stringResource(R.string.open_android_battery_settings), color, muted, Icons.Default.BatteryFull, battery)
         }
         SettingsPage.ABOUT -> {
             SettingCard("Open Source", "Libraries and licenses used by Flowery", color, muted, Icons.Default.Code) { navigate(SettingsPage.OPEN_SOURCE) }
-            SettingCard("Translator", "Translation credits", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
-            SettingCard("Contributor", "Project contributors", color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
-            SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
+            SettingCard(stringResource(R.string.translator), stringResource(R.string.translation_credits), color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
+            SettingCard(stringResource(R.string.contributor), stringResource(R.string.project_contributors), color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
+            SettingCard(stringResource(R.string.update), stringResource(R.string.open_github_releases), color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
             Text(stringResource(R.string.open_source_dependencies_description), color = muted, style = MaterialTheme.typography.bodySmall)

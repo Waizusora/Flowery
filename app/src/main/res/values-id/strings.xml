@@ -170,4 +170,10 @@
     <string name="play_or_pause">Putar atau jeda</string>
     <string name="file_information">Informasi file</string>
     <string name="edit_audio_tags">Edit tag audio</string>
+    <string name="choose_text_encoding">Pilih encoding teks</string>
+    <string name="open_android_battery_settings">Buka pengaturan optimasi baterai Android</string>
+    <string name="translation_credits">Kredit penerjemahan</string>
+    <string name="project_contributors">Kontributor proyek</string>
+    <string name="update">Pembaruan</string>
+    <string name="open_github_releases">Buka halaman rilis GitHub di browser</string>
 </resources>
