@@ -103,4 +103,22 @@
     <string name="remove_folder_from_flowery">Remove folder from Flowery</string>
     <string name="no_folders_added_settings">No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.</string>
     <plurals name="folders_in_library"><item quantity="one">%1$d folder in library</item><item quantity="other">%1$d folders in library</item></plurals>
+    <string name="selected_mode_format">Selected mode: %1$s</string>
+    <string name="effective_gain_format">Effective gain: %1$s</string>
+    <string name="peak_protection_format">Peak protection: %1$s</string>
+    <string name="not_active_replaygain_off">Not active (ReplayGain is Off)</string>
+    <string name="off">Off</string>
+    <string name="enabled_no_valid_peak">Enabled, but no valid peak tag is available</string>
+    <string name="applied">Applied</string>
+    <string name="enabled_no_gain_reduction">Enabled; no gain reduction required</string>
+    <string name="replaygain_android_aaudio_only">ReplayGain is applied to Android AAudio playback only. USB Direct bypasses this processing.</string>
+    <string name="loading_selected_image">Loading selected image…</string>
+    <string name="artwork_selected">Artwork selected</string>
+    <string name="unable_to_load_selected_image">Unable to load selected image</string>
+    <string name="artwork_removed_when_saved">Artwork will be removed when saved</string>
+    <string name="searching_artwork_sources">Searching MusicBrainz and Cover Art Archive…</string>
+    <string name="album_artwork_downloaded">Album artwork downloaded</string>
+    <string name="no_album_artwork_found">No album artwork found</string>
+    <string name="searching">Searching…</string>
+    <string name="search">Search</string>
 </resources>

@@ -103,4 +103,22 @@
     <string name="remove_folder_from_flowery">Hapus folder dari Flowery</string>
     <string name="no_folders_added_settings">Belum ada folder yang ditambahkan. Ketuk TAMBAHKAN untuk memilih folder. Kamu dapat menambahkan folder lain kapan saja.</string>
     <plurals name="folders_in_library"><item quantity="one">%1$d folder dalam pustaka</item><item quantity="other">%1$d folder dalam pustaka</item></plurals>
+    <string name="selected_mode_format">Mode yang dipilih: %1$s</string>
+    <string name="effective_gain_format">Gain efektif: %1$s</string>
+    <string name="peak_protection_format">Perlindungan peak: %1$s</string>
+    <string name="not_active_replaygain_off">Tidak aktif (ReplayGain nonaktif)</string>
+    <string name="off">Nonaktif</string>
+    <string name="enabled_no_valid_peak">Aktif, tetapi tag peak yang valid tidak tersedia</string>
+    <string name="applied">Diterapkan</string>
+    <string name="enabled_no_gain_reduction">Aktif; pengurangan gain tidak diperlukan</string>
+    <string name="replaygain_android_aaudio_only">ReplayGain hanya diterapkan pada pemutaran Android AAudio. USB Direct melewati pemrosesan ini.</string>
+    <string name="loading_selected_image">Memuat gambar yang dipilih…</string>
+    <string name="artwork_selected">Sampul dipilih</string>
+    <string name="unable_to_load_selected_image">Tidak dapat memuat gambar yang dipilih</string>
+    <string name="artwork_removed_when_saved">Sampul akan dihapus saat disimpan</string>
+    <string name="searching_artwork_sources">Mencari di MusicBrainz dan Cover Art Archive…</string>
+    <string name="album_artwork_downloaded">Sampul album berhasil diunduh</string>
+    <string name="no_album_artwork_found">Sampul album tidak ditemukan</string>
+    <string name="searching">Mencari...</string>
+    <string name="search">Cari</string>
 </resources>

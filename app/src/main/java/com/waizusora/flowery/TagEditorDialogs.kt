@@ -1,6 +1,7 @@
 package com.waizusora.flowery
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -73,20 +74,20 @@ internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferen
                 val replayGainPlan = calculateReplayGainDisplay(tag, replayGainSettings)
                 HorizontalDivider()
                 Text(stringResource(R.string.replaygain_processing), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text("Selected mode: ${replayGainPlan.modeLabel}", style = MaterialTheme.typography.bodyMedium)
-                Text("Effective gain: ${"%+.2f dB".format(java.util.Locale.ROOT, replayGainPlan.effectiveGainDb)}", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.selected_mode_format, replayGainPlan.modeLabel), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.effective_gain_format, "%+.2f dB".format(java.util.Locale.ROOT, replayGainPlan.effectiveGainDb)), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Peak protection: " + when {
-                        replayGainPlan.modeLabel == "Off" -> "Not active (ReplayGain is Off)"
-                        !replayGainPlan.clippingPreventionEnabled -> "Off"
-                        !replayGainPlan.peakMetadataAvailable -> "Enabled, but no valid peak tag is available"
-                        replayGainPlan.peakLimitApplied -> "Applied"
-                        else -> "Enabled; no gain reduction required"
-                    },
+                    stringResource(R.string.peak_protection_format, when {
+                        replayGainPlan.modeLabel == "Off" -> stringResource(R.string.not_active_replaygain_off)
+                        !replayGainPlan.clippingPreventionEnabled -> stringResource(R.string.off)
+                        !replayGainPlan.peakMetadataAvailable -> stringResource(R.string.enabled_no_valid_peak)
+                        replayGainPlan.peakLimitApplied -> stringResource(R.string.applied)
+                        else -> stringResource(R.string.enabled_no_gain_reduction)
+                    }),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "ReplayGain is applied to Android AAudio playback only. USB Direct bypasses this processing.",
+                    stringResource(R.string.replaygain_android_aaudio_only),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -105,6 +106,7 @@ internal fun TagEditorDialog(
     onAddArtwork: (Uri, (ByteArray?, String?, String?) -> Unit) -> Unit,
     onSearchArtwork: (AudioTag, (ByteArray?, String?, String?) -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember(tag) { mutableStateOf(tag.title) }
     var artist by remember(tag) { mutableStateOf(tag.artist) }
     var album by remember(tag) { mutableStateOf(tag.album) }
@@ -124,15 +126,15 @@ internal fun TagEditorDialog(
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             artworkBusy = true
-            artworkStatus = "Loading selected image…"
+            artworkStatus = context.getString(R.string.loading_selected_image)
             onAddArtwork(uri) { bytes, mime, error ->
                 artworkBusy = false
                 if (bytes != null && mime != null) {
                     pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                     pictureMime = mime
-                    artworkStatus = "Artwork selected"
+                    artworkStatus = context.getString(R.string.artwork_selected)
                 } else {
-                    artworkStatus = error ?: "Unable to load selected image"
+                    artworkStatus = error ?: context.getString(R.string.unable_to_load_selected_image)
                 }
             }
         }
@@ -190,7 +192,7 @@ internal fun TagEditorDialog(
                                     onClick = {
                                         pictureBase64 = ""
                                         pictureMime = ""
-                                        artworkStatus = "Artwork will be removed when saved"
+                                        artworkStatus = context.getString(R.string.artwork_removed_when_saved)
                                     }
                                 ) { Text(stringResource(R.string.remove)) }
                             }
@@ -199,7 +201,7 @@ internal fun TagEditorDialog(
                                     (albumArtist.isNotBlank() || artist.isNotBlank()),
                                 onClick = {
                                     artworkBusy = true
-                                    artworkStatus = "Searching MusicBrainz and Cover Art Archive…"
+                                    artworkStatus = context.getString(R.string.searching_artwork_sources)
                                     onSearchArtwork(
                                         tag.copy(album = album, albumArtist = albumArtist, artist = artist)
                                     ) { bytes, mime, error ->
@@ -207,13 +209,13 @@ internal fun TagEditorDialog(
                                         if (bytes != null && mime != null) {
                                             pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                                             pictureMime = mime
-                                            artworkStatus = "Album artwork downloaded"
+                                            artworkStatus = context.getString(R.string.album_artwork_downloaded)
                                         } else {
-                                            artworkStatus = error ?: "No album artwork found"
+                                            artworkStatus = error ?: context.getString(R.string.no_album_artwork_found)
                                         }
                                     }
                                 }
-                            ) { Text(if (artworkBusy) "Searching…" else "Search") }
+                            ) { Text(if (artworkBusy) stringResource(R.string.searching) else stringResource(R.string.search)) }
                         }
                     }
                     if (artworkStatus.isNotBlank()) {
