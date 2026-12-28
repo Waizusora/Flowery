@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.res.stringResource
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image

@@ -50,16 +50,17 @@
     <string name="replaygain_processing">PEMROSESAN REPLAYGAIN</string>
     <string name="album_art">SAMPUL ALBUM</string>
     <string name="no_artwork">Tidak ada sampul</string>
-    <string name="add">TAMBAHKAN</string>
+
     <string name="remove">Hapus</string>
     <string name="cancel">Batal</string>
     <string name="read_only_tag">Tag Hanya-Baca</string>
     <string name="ok">Oke</string>
     <string name="embedded_album_artwork">Sampul album tertanam</string>
     <string name="previous">Sebelumnya</string>
-    <string name="next">Berikutnya</string>
+
     <string name="folder">Folder</string>
     <string name="scan">Pindai</string>
     <string name="music_folders">FOLDER MUSIK</string>
     <string name="output_volume">OUTPUT VOLUME</string>
+    <string name="no_app_available_source">Tidak ada aplikasi yang tersedia untuk membuka tautan sumber ini.</string>
 </resources>

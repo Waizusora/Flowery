@@ -204,7 +204,7 @@ internal fun LyricsSearchDialog(
                         label = { Text(stringResource(R.string.song_title_or_artist)) },
                         trailingIcon = {
                             IconButton(onClick = { search(query) }, enabled = query.isNotBlank() && !loading) {
-                                Icon(Icons.Default.Search, contentDescription = context.getString(R.string.search_lyrics), tint = colors.primary)
+                                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search_lyrics), tint = colors.primary)
                             }
                         }
                     )

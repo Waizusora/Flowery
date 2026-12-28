@@ -50,16 +50,17 @@
     <string name="replaygain_processing">REPLAYGAIN PROCESSING</string>
     <string name="album_art">ALBUM ART</string>
     <string name="no_artwork">No artwork</string>
-    <string name="add">ADD</string>
+
     <string name="remove">Remove</string>
     <string name="cancel">Cancel</string>
     <string name="read_only_tag">Read Only Tag</string>
     <string name="ok">OK</string>
     <string name="embedded_album_artwork">Embedded album artwork</string>
     <string name="previous">Previous</string>
-    <string name="next">Next</string>
+
     <string name="folder">Folder</string>
     <string name="scan">Scan</string>
     <string name="music_folders">MUSIC FOLDERS</string>
     <string name="output_volume">OUTPUT VOLUME</string>
+    <string name="no_app_available_source">No app available to open this source link.</string>
 </resources>
