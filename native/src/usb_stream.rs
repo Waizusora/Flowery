@@ -2313,6 +2313,9 @@ pub(super) fn close_session(session: i64) -> Result<(), String> {
     Ok(())
 }
 
+// The timed-out handle is consumed by Android startup cleanup; host unit tests
+// only assert the timeout state because that Android-only cleanup path is cfg-gated.
+#[cfg_attr(test, allow(dead_code))]
 #[cfg(any(target_os = "android", test))]
 enum WorkerJoinOutcome {
     Joined,
