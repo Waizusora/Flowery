@@ -8,6 +8,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -684,10 +685,10 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 ) {
                     Icon(Icons.Default.Refresh, null,
                         modifier = Modifier.graphicsLayer { rotationZ = if (scanInProgress) scanRotation else 0f })
-                    Text(if (scanInProgress) " Scanning…" else " Scan")
+                    Text(if (scanInProgress) " " + stringResource(R.string.scanning) else " " + stringResource(R.string.scan))
                 }
             }
-            Text("${folders.size} folders in library", color = muted,
+            Text(pluralStringResource(R.plurals.folders_in_library, folders.size, folders.size), color = muted,
                 style = MaterialTheme.typography.labelSmall)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -706,9 +707,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                     Text(
                         if (libraryScanActive) {
-                            "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}"
+                            stringResource(R.string.indexed_entries_configured_folders, tracks.size, folders.count { it.enabled })
                         } else {
-                            "Indexed · ${tracks.size} tracks · ${folders.count { it.enabled }} folders"
+                            stringResource(R.string.indexed_tracks_folders, tracks.size, folders.count { it.enabled })
                         },
                         color = muted,
                         style = MaterialTheme.typography.labelSmall
@@ -732,7 +733,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             maxLines = 1
                         )
                         Text(
-                            if (folder.enabled) "Included in library" else "Disabled",
+                            if (folder.enabled) stringResource(R.string.included_in_library) else stringResource(R.string.disabled),
                             color = muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -740,14 +741,14 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
                         Icon(
                             Icons.Default.Close,
-                            "Remove folder from Flowery",
+                            context.getString(R.string.remove_folder_from_flowery),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                 }
             }
-            if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
+            if (folders.isEmpty()) Text(stringResource(R.string.no_folders_added_settings),
                 color = muted)
         }
         SettingsPage.APPEARANCE -> {

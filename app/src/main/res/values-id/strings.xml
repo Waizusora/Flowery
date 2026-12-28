@@ -95,4 +95,12 @@
     <string name="album_artwork">Sampul album</string>
     <string name="cue_playlists_count">DAFTAR PUTAR CUE · %1$d</string>
     <string name="library_tracks_count">PUSTAKA · %1$d LAGU</string>
+    <string name="scanning">Memindai...</string>
+    <string name="indexed_entries_configured_folders">Entri terindeks: %1$d · Folder yang dikonfigurasi: %2$d</string>
+    <string name="indexed_tracks_folders">Terindeks · %1$d lagu · %2$d folder</string>
+    <string name="included_in_library">Disertakan dalam pustaka</string>
+    <string name="disabled">Dinonaktifkan</string>
+    <string name="remove_folder_from_flowery">Hapus folder dari Flowery</string>
+    <string name="no_folders_added_settings">Belum ada folder yang ditambahkan. Ketuk TAMBAHKAN untuk memilih folder. Kamu dapat menambahkan folder lain kapan saja.</string>
+    <plurals name="folders_in_library"><item quantity="one">%1$d folder dalam pustaka</item><item quantity="other">%1$d folder dalam pustaka</item></plurals>
 </resources>
