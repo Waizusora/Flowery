@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      APP_VERSION: ${{ vars.APP_VERSION || '0.1.0' }}
+      APP_VERSION: ${{ vars.APP_VERSION || '0.1.1' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
