@@ -1177,12 +1177,14 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGai
     mode: jint,
     track_preamp_db: f32,
     album_preamp_db: f32,
+    non_replaygain_preamp_db: f32,
     prevent_clipping: jni::sys::jboolean,
 ) -> jint {
     let settings = match crate::replay_gain::settings_from_native_values(
         mode,
         track_preamp_db,
         album_preamp_db,
+        non_replaygain_preamp_db,
         prevent_clipping,
     ) {
         Ok(settings) => settings,
