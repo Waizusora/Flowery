@@ -82,18 +82,19 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var replayGainMode by remember(context) { mutableStateOf(replayGainInitial.mode) }
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
     var replayGainAlbumPreamp by remember(context) { mutableStateOf(replayGainInitial.albumPreampDb) }
+    var replayGainNonReplayGainPreamp by remember(context) { mutableStateOf(replayGainInitial.nonReplayGainPreampDb) }
     var replayGainPreventClipping by remember(context) { mutableStateOf(replayGainInitial.preventClipping) }
     val dsdUsbInitial = remember(context) { DsdUsbPreferences.read(context) }
     var dsdUsbMode by remember(context) { mutableStateOf(dsdUsbInitial) }
     LaunchedEffect(page, dsdUsbMode) {
         if (page == SettingsPage.AUDIO) DsdUsbPreferences.save(context, dsdUsbMode)
     }
-    LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping) {
+    LaunchedEffect(page, replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainNonReplayGainPreamp, replayGainPreventClipping) {
         if (page == SettingsPage.AUDIO) {
             ReplayGainPreferences.saveAndApply(
                 context,
                 ReplayGainPreferenceState(
-                    replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainPreventClipping
+                    replayGainMode, replayGainTrackPreamp, replayGainAlbumPreamp, replayGainNonReplayGainPreamp, replayGainPreventClipping
                 )
             )
         }
@@ -407,6 +408,25 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                         onValueChange = { replayGainAlbumPreamp = it },
                         enabled = replayGainMode == 2
                     )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Non-ReplayGain preamp", color = color, style = MaterialTheme.typography.bodyMedium)
+                        Text("%.1f dB".format(java.util.Locale.ROOT, replayGainNonReplayGainPreamp),
+                            color = muted, style = MaterialTheme.typography.labelMedium)
+                    }
+                    val nonReplayGainPreampSliderState = rememberSliderState(
+                        value = replayGainNonReplayGainPreamp,
+                        trackRange = -12f..12f
+                    )
+                    nonReplayGainPreampSliderState.value = replayGainNonReplayGainPreamp
+                    Slider(
+                        state = nonReplayGainPreampSliderState,
+                        onValueChange = { replayGainNonReplayGainPreamp = it },
+                        enabled = replayGainMode != 0
+                    )
+                    Text("Used only when the selected ReplayGain mode has no usable gain tag. Default: 0 dB.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
