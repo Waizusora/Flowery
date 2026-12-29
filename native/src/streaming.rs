@@ -18,6 +18,12 @@ use std::thread::{self, JoinHandle};
 #[cfg(target_os = "android")]
 use crate::playback_session::session_ref;
 use std::os::fd::FromRawFd;
+
+#[cfg(target_os = "android")]
+#[link(name = "log")]
+extern "C" {
+    fn __android_log_write(priority: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+}
 #[cfg(target_os = "android")]
 use std::io::{Seek, SeekFrom};
 
@@ -276,6 +282,46 @@ fn read_replay_gain_metadata(fd: i32) -> crate::replay_gain::ReplayGainMetadata 
         })
         .unwrap_or_default();
     let _ = file.seek(SeekFrom::Start(0));
+
+    // One structured record per opened decoder, not per PCM chunk.
+    let settings = crate::replay_gain::settings();
+    let plan = metadata.plan(settings);
+    let (selected_gain, selected_peak, selected_preamp, source) = match settings.mode {
+        crate::replay_gain::ReplayGainMode::Off => (None, None, 0.0, "off"),
+        crate::replay_gain::ReplayGainMode::Track => (
+            metadata.track_gain_db, metadata.track_peak,
+            if metadata.track_gain_db.is_some() { settings.track_preamp_db } else { settings.non_replaygain_preamp_db },
+            if metadata.track_gain_db.is_some() { "track_metadata" } else { "non_replaygain_fallback" },
+        ),
+        crate::replay_gain::ReplayGainMode::Album => {
+            let gain = metadata.album_gain_db.or(metadata.track_gain_db);
+            let peak = metadata.album_peak.or(metadata.track_peak);
+            (
+                gain, peak,
+                if gain.is_some() { settings.album_preamp_db } else { settings.non_replaygain_preamp_db },
+                if metadata.album_gain_db.is_some() { "album_metadata" }
+                    else if metadata.track_gain_db.is_some() { "track_metadata_fallback" }
+                    else { "non_replaygain_fallback" },
+            )
+        }
+    };
+    let message = std::ffi::CString::new(format!(
+        "mode={:?} source={} tagGainDb={} selectedPreampDb={:.2} nonReplayGainPreampDb={:.2} peak={} effectiveGainDb={:.2} linearGain={:.6} peakLimitApplied={} preventClipping={}",
+        settings.mode,
+        source,
+        selected_gain.map(|v| format!("{v:.2}")).unwrap_or_else(|| "missing".to_string()),
+        selected_preamp,
+        settings.non_replaygain_preamp_db,
+        selected_peak.map(|v| format!("{v:.6}")).unwrap_or_else(|| "missing".to_string()),
+        plan.gain_db,
+        plan.linear_gain,
+        plan.peak_limit_applied,
+        settings.prevent_clipping,
+    )).unwrap_or_default();
+    let tag = b"FloweryReplayGain\\0";
+    unsafe {
+        __android_log_write(4, tag.as_ptr().cast(), message.as_ptr());
+    }
     metadata
 }
 
