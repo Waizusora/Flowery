@@ -114,6 +114,34 @@ class ReplayGainDisplayPlanTest {
     }
 
     @Test
+    fun missingGainMetadataUsesIndependentFallbackPreamp() {
+        val plan = calculateReplayGainDisplay(
+            tag(),
+            ReplayGainPreferenceState(
+                mode = 1,
+                trackPreampDb = 12f,
+                nonReplayGainPreampDb = 0f,
+                preventClipping = false
+            )
+        )
+        assertEquals(0f, plan.effectiveGainDb, 0f)
+    }
+
+    @Test
+    fun nonReplayGainPreampDoesNotOverrideExistingGainMetadata() {
+        val plan = calculateReplayGainDisplay(
+            tag(trackGain = "-5 dB"),
+            ReplayGainPreferenceState(
+                mode = 1,
+                trackPreampDb = 2f,
+                nonReplayGainPreampDb = 9f,
+                preventClipping = false
+            )
+        )
+        assertEquals(-3f, plan.effectiveGainDb, 0.0001f)
+    }
+
+    @Test
     fun invalidMetadataIsIgnoredAndGainRemainsFinite() {
         val plan = calculateReplayGainDisplay(
             tag(trackGain = "NaN", trackPeak = "Infinity"),
