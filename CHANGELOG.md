@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added Indonesian localization alongside English, with app language options for System default, English, and Bahasa Indonesia.
+- Added translation contributor guidance and a localization glossary.
+- Added localization validation to the CI workflow.
+
 - Added regression tests for metadata read/write consistency across supported audio formats.
 - Added Base64 input validation tests covering empty, valid, malformed, oversized, and boundary-length payloads.
 - Added bounded PCM streaming tests covering frame alignment, backpressure, cancellation, and end-of-stream behavior.
