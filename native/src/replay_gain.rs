@@ -100,9 +100,9 @@ impl ReplayGainMetadata {
 
         // ReplayGain preamps only modify files with a usable gain tag. Files without
         // a gain tag use their independent fallback preamp instead.
-        let (gain_source, preamp) = match tag_gain {
-            Some(_) => ("metadata", replaygain_preamp),
-            None => ("fallback", settings.non_replaygain_preamp_db),
+        let preamp = match tag_gain {
+            Some(_) => replaygain_preamp,
+            None => settings.non_replaygain_preamp_db,
         };
         let mut gain_db = tag_gain.unwrap_or(0.0) + finite_preamp(preamp);
         let mut peak_limit_applied = false;
@@ -119,7 +119,6 @@ impl ReplayGainMetadata {
         }
 
         let linear_gain = 10.0_f32.powf(gain_db / 20.0);
-        let _ = gain_source; // Kept explicit to make the selected path auditable while planning.
         ReplayGainPlan {
             gain_db,
             linear_gain,
@@ -297,7 +296,7 @@ mod tests {
         assert_eq!(settings.album_preamp_db, -12.0);
         assert_eq!(settings.non_replaygain_preamp_db, 0.0);
         assert!(!settings.prevent_clipping);
-        assert!(super::settings_from_native_values(3, 0.0, 0.0, true).is_err());
+        assert!(super::settings_from_native_values(3, 0.0, 0.0, 0.0, true).is_err());
         assert!(super::settings_from_native_values(1, f32::NAN, 0.0, 0.0, true).is_err());
         assert!(super::settings_from_native_values(1, 0.0, f32::INFINITY, 0.0, true).is_err());
     }
