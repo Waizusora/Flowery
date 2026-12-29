@@ -13,22 +13,23 @@ class ReplayGainPreferencesTest {
             mode = 8,
             trackPreampDb = 30f,
             albumPreampDb = Float.NaN,
+            nonReplayGainPreampDb = 4f,
             preventClipping = false,
         )
 
-        val result = ReplayGainPreferences.apply(state) { mode, track, album, preventClipping ->
-            applied = listOf(mode, track, album, preventClipping)
+        val result = ReplayGainPreferences.apply(state) { mode, track, album, nonReplayGain, preventClipping ->
+            applied = listOf(mode, track, album, nonReplayGain, preventClipping)
             0
         }
 
         assertTrue(result)
-        assertEquals(listOf(2, 12f, 0f, false), applied)
+        assertEquals(listOf(2, 12f, 0f, 4f, false), applied)
     }
 
     @Test
     fun reportsNativeReplayGainApplicationFailure() {
         val result = ReplayGainPreferences.apply(ReplayGainPreferenceState(mode = 1)) {
-                _, _, _, _ -> -1
+                _, _, _, _, _ -> -1
         }
 
         assertFalse(result)
@@ -38,7 +39,7 @@ class ReplayGainPreferencesTest {
     fun preservesDisabledReplayGainAsUnityConfiguration() {
         var appliedMode = -1
         val result = ReplayGainPreferences.apply(ReplayGainPreferenceState(mode = 0)) {
-                mode, _, _, _ ->
+                mode, _, _, _, _ ->
             appliedMode = mode
             0
         }
