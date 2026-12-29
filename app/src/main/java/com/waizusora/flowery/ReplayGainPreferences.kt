@@ -6,6 +6,7 @@ internal data class ReplayGainPreferenceState(
     val mode: Int = 0,
     val trackPreampDb: Float = 0f,
     val albumPreampDb: Float = 0f,
+    val nonReplayGainPreampDb: Float = 0f,
     val preventClipping: Boolean = true,
 )
 
@@ -14,6 +15,7 @@ internal object ReplayGainPreferences {
     private const val MODE = "mode"
     private const val TRACK_PREAMP = "track_preamp_db"
     private const val ALBUM_PREAMP = "album_preamp_db"
+    private const val NON_REPLAYGAIN_PREAMP = "non_replaygain_preamp_db"
     private const val PREVENT_CLIPPING = "prevent_clipping"
 
     fun read(context: Context): ReplayGainPreferenceState {
@@ -22,6 +24,7 @@ internal object ReplayGainPreferences {
             mode = prefs.getInt(MODE, 0).coerceIn(0, 2),
             trackPreampDb = prefs.getFloat(TRACK_PREAMP, 0f).takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
             albumPreampDb = prefs.getFloat(ALBUM_PREAMP, 0f).takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+            nonReplayGainPreampDb = prefs.getFloat(NON_REPLAYGAIN_PREAMP, 0f).takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
             preventClipping = prefs.getBoolean(PREVENT_CLIPPING, true),
         )
     }
@@ -31,11 +34,13 @@ internal object ReplayGainPreferences {
             mode = state.mode.coerceIn(0, 2),
             trackPreampDb = state.trackPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
             albumPreampDb = state.albumPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+            nonReplayGainPreampDb = state.nonReplayGainPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
         )
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putInt(MODE, safe.mode)
             .putFloat(TRACK_PREAMP, safe.trackPreampDb)
             .putFloat(ALBUM_PREAMP, safe.albumPreampDb)
+            .putFloat(NON_REPLAYGAIN_PREAMP, safe.nonReplayGainPreampDb)
             .putBoolean(PREVENT_CLIPPING, safe.preventClipping)
             .apply()
         return apply(safe, NativeAudio::nativeSetReplayGainSettings)
@@ -50,7 +55,7 @@ internal object ReplayGainPreferences {
 
     internal fun apply(
         state: ReplayGainPreferenceState,
-        nativeSetter: (Int, Float, Float, Boolean) -> Int,
+        nativeSetter: (Int, Float, Float, Float, Boolean) -> Int,
     ): Boolean {
         val safe = state.copy(
             mode = state.mode.coerceIn(0, 2),
@@ -58,7 +63,7 @@ internal object ReplayGainPreferences {
             albumPreampDb = state.albumPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
         )
         return nativeSetter(
-            safe.mode, safe.trackPreampDb, safe.albumPreampDb, safe.preventClipping
+            safe.mode, safe.trackPreampDb, safe.albumPreampDb, safe.nonReplayGainPreampDb, safe.preventClipping
         ) == 0
     }
 }
@@ -101,8 +106,9 @@ internal fun calculateReplayGainDisplay(
             state.albumPreampDb
         )
     }
-    val (tagGain, peak, preamp) = selected
-    val safePreamp = preamp.takeIf { it.isFinite() }?.coerceIn(-24f, 24f) ?: 0f
+    val (tagGain, peak, replayGainPreamp) = selected
+    val preamp = if (tagGain != null) replayGainPreamp else state.nonReplayGainPreampDb
+    val safePreamp = preamp.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
     var effectiveGain = (tagGain ?: 0f) + safePreamp
     var peakLimitApplied = false
     if (state.preventClipping && peak != null) {
