@@ -1170,11 +1170,9 @@ class MainActivity : ComponentActivity() {
             status = "Select a track before editing tags"
             return
         }
-        if (isDsdTrack(track)) {
-            status = "DSD tags cannot be edited in Flowery"
-            Log.i("FloweryDiagnostics", "TAG_EDITOR_DSD_UNSUPPORTED uri=${track.uri}")
-            return
-        }
+        // DSF and DFF expose writable ID3v2 tags through Lofty. Do not
+        // reject them solely because their audio payload is DSD; the native
+        // tag reader reports whether the actual metadata tag is writable.
         val cachedTag = currentTag?.takeIf { it.uri == track.uri }
             ?: infoTag?.takeIf { it.uri == track.uri }
         if (cachedTag != null) {
