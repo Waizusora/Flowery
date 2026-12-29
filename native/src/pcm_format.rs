@@ -646,17 +646,22 @@ pub(super) fn encode_usb_integer_pcm(
         // the USB subslot is narrower than 32 bits; preserve left alignment in
         // a 32-bit subslot.
         UsbPcmSamples::S32(values)
-            if matches!(format.valid_bits, 16 | 24 | 32)
+            if matches!(format.valid_bits, 16 | 20 | 24 | 32)
                 && matches!(format.subslot_bytes, 2..=4)
                 && format.valid_bits as u16 <= format.subslot_bytes as u16 * 8 =>
         {
-            let padding = if format.subslot_bytes == 4 {
-                0
-            } else {
-                32 - u32::from(format.valid_bits)
-            };
+            let container_padding =
+                u32::from(format.subslot_bytes) * 8 - u32::from(format.valid_bits);
+            let source_padding = 32 - u32::from(format.valid_bits);
             for value in values {
-                let aligned = if padding == 0 { *value } else { *value >> padding };
+                // S32 integer sources are left-aligned. For a 3-byte 20-bit
+                // UAC subslot, shift the right-justified 20-bit code into the
+                // high 20 bits of the 24-bit container (four low padding bits).
+                let aligned = if format.subslot_bytes == 4 {
+                    *value
+                } else {
+                    (*value >> source_padding) << container_padding
+                };
                 let bytes = aligned.to_le_bytes();
                 output.extend_from_slice(&bytes[..format.subslot_bytes as usize]);
             }
@@ -1220,6 +1225,50 @@ mod tests {
             .map(|bytes| i32::from_le_bytes(*bytes))
             .collect();
         assert_eq!(decoded_codes, source_codes);
+    }
+
+    #[test]
+    fn encodes_left_aligned_wavpack_20_bit_samples_without_losing_lsb_precision() {
+        let samples = [
+            i32::MIN,
+            -4_096,
+            0,
+            4_096,
+            i32::MAX & !0x0fff,
+        ];
+        let expected_codes = [
+            -(1_i32 << 19),
+            -1,
+            0,
+            1,
+            (1_i32 << 19) - 1,
+        ];
+
+        let format_3byte = PcmFormat {
+            sample_rate: 48_000,
+            channels: 1,
+            valid_bits: 20,
+            subslot_bytes: 3,
+            little_endian: true,
+        };
+        let mut output = Vec::new();
+        encode_usb_pcm(&UsbPcmSamples::S32(samples.to_vec()), format_3byte, &mut output).unwrap();
+        let actual_codes: Vec<i32> = output.as_chunks::<3>().0.iter().map(|bytes| {
+            let packed = i32::from(bytes[0])
+                | (i32::from(bytes[1]) << 8)
+                | (i32::from(bytes[2]) << 16);
+            (packed << 8) >> 12
+        }).collect();
+        assert_eq!(actual_codes, expected_codes);
+        assert_eq!(&output[0..3], &[0x00, 0x00, 0x80]);
+        assert_eq!(&output[3..6], &[0xf0, 0xff, 0xff]);
+
+        let format_4byte = PcmFormat { subslot_bytes: 4, ..format_3byte };
+        output.clear();
+        encode_usb_pcm(&UsbPcmSamples::S32(samples.to_vec()), format_4byte, &mut output).unwrap();
+        let actual_left_aligned: Vec<i32> = output.as_chunks::<4>().0.iter()
+            .map(|bytes| i32::from_le_bytes(*bytes)).collect();
+        assert_eq!(actual_left_aligned, samples);
     }
 
     #[test]
