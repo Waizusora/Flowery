@@ -1185,7 +1185,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeSetReplayGai
         track_preamp_db,
         album_preamp_db,
         non_replaygain_preamp_db,
-        prevent_clipping,
+        prevent_clipping != 0,
     ) {
         Ok(settings) => settings,
         Err(_) => return -1,
