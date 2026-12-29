@@ -34,6 +34,7 @@ extern "C" {
         flags: i32,
         norm_offset: i32,
     ) -> *mut WavpackContext;
+    #[cfg(target_os = "android")]
     fn WavpackUnpackSamples(wpc: *mut WavpackContext, buffer: *mut i32, samples: u32) -> u32;
     fn WavpackSeekSample64(wpc: *mut WavpackContext, sample: i64) -> i32;
     fn WavpackGetMode(wpc: *mut WavpackContext) -> i32;
@@ -49,6 +50,7 @@ const MODE_WVC: i32 = 0x1;
 const MODE_LOSSLESS: i32 = 0x2;
 const MODE_HYBRID: i32 = 0x4;
 const MODE_FLOAT: i32 = 0x8;
+#[cfg(target_os = "android")]
 const DECODE_CHUNK_FRAMES: usize = 8192;
 
 struct FileState {
@@ -292,6 +294,7 @@ impl WavpackDecoder {
             .min(u128::from(u64::MAX)) as u64)
     }
 
+    #[cfg(target_os = "android")]
     pub(super) fn read_pcm(&mut self) -> Result<Option<UsbPcmSamples>, String> {
         let sample_count = DECODE_CHUNK_FRAMES;
         let value_count = sample_count.checked_mul(self.channels)
@@ -309,7 +312,7 @@ impl WavpackDecoder {
             UsbPcmSamples::F32(decoded.into_iter().map(|value| f32::from_bits(value as u32)).collect())
         } else {
             match self.bits_per_sample {
-                8 => UsbPcmSamples::U8(decoded.into_iter().map(|value| (value as i8).wrapping_add(128) as u8).collect()),
+                8 => UsbPcmSamples::U8(decoded.into_iter().map(|value| (value as i8 as u8) ^ 0x80).collect()),
                 16 => UsbPcmSamples::S16(decoded.into_iter().map(|value| value as i16).collect()),
                 24 => UsbPcmSamples::S24(decoded),
                 32 => UsbPcmSamples::S32(decoded),
