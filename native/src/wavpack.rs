@@ -53,6 +53,11 @@ const MODE_FLOAT: i32 = 0x8;
 #[cfg(target_os = "android")]
 const DECODE_CHUNK_FRAMES: usize = 8192;
 
+#[inline]
+fn left_align_20bit_sample(sample: i32) -> i32 {
+    sample << 12
+}
+
 struct FileState {
     file: File,
     position: i64,
@@ -243,7 +248,7 @@ impl WavpackDecoder {
             unsafe { WavpackCloseFile(context); }
             return Err("WavPack stream has unsupported sample rate, channel count, or bit depth".into());
         }
-        if mode & MODE_FLOAT == 0 && !matches!(bits, 8 | 16 | 24 | 32) {
+        if mode & MODE_FLOAT == 0 && !matches!(bits, 8 | 16 | 20 | 24 | 32) {
             unsafe { WavpackCloseFile(context); }
             return Err(format!("WavPack integer PCM at {bits} bits is not supported by the current output pipeline"));
         }
@@ -314,6 +319,10 @@ impl WavpackDecoder {
             match self.bits_per_sample {
                 8 => UsbPcmSamples::U8(decoded.into_iter().map(|value| (value as i8 as u8) ^ 0x80).collect()),
                 16 => UsbPcmSamples::S16(decoded.into_iter().map(|value| value as i16).collect()),
+                // WavPack returns integer samples right-justified in i32.
+                // Flowery's 20-bit S32 representation is left-aligned, matching
+                // the existing FLAC/ALAC path and preserving all 20 source bits.
+                20 => UsbPcmSamples::S32(decoded.into_iter().map(left_align_20bit_sample).collect()),
                 24 => UsbPcmSamples::S24(decoded),
                 32 => UsbPcmSamples::S32(decoded),
                 _ => return Err(format!("Unsupported WavPack integer bit depth: {}", self.bits_per_sample).into()),
@@ -329,5 +338,33 @@ impl Drop for WavpackDecoder {
             unsafe { WavpackCloseFile(self.context); }
             self.context = ptr::null_mut();
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::left_align_20bit_sample;
+
+    #[test]
+    fn wavpack_20_bit_samples_are_left_aligned_without_losing_precision() {
+        let input = [
+            -(1 << 19),
+            -1,
+            0,
+            1,
+            (1 << 19) - 1,
+        ];
+        let expected = [
+            i32::MIN,
+            -4_096,
+            0,
+            4_096,
+            i32::MAX & !0x0fff,
+        ];
+
+        let actual: Vec<i32> = input.into_iter().map(left_align_20bit_sample).collect();
+        assert_eq!(actual, expected);
+        assert!(actual.iter().all(|sample| sample & 0x0fff == 0));
     }
 }
