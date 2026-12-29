@@ -84,7 +84,7 @@ fn cue_end_frame_to_ms(frame: i64) -> i64 {
 
 fn resolve<'a>(raw: &str, base: &str, paths: &'a HashMap<String, &'a Entry>,
     uris: &'a HashMap<String, &'a Entry>) -> Option<&'a Entry> {
-    let raw = raw.trim().trim_matches('"').replace('\\\\', "/");
+    let raw = raw.trim().trim_matches('"').replace('\\', "/");
     let lower = raw.to_ascii_lowercase();
     if lower.starts_with("content://") { return uris.get(&raw).copied(); }
     if lower.starts_with("http://") || lower.starts_with("https://") { return None; }
