@@ -17,6 +17,7 @@ fn main() {
         .include("wavpack/include")
         .include("wavpack/src")
         .define("HAVE___BUILTIN_CLZ", None)
+        .define("_POSIX_C_SOURCE", Some("200809L"))
         .define("ENABLE_DSD", None)
         .flag_if_supported("-std=c99")
         .warnings(false);
