@@ -105,6 +105,11 @@ if len(codes) != len(set(codes)):
     fail("language code registry contains duplicate entries")
 if not {"system", "en"}.issubset(codes):
     fail("language code registry must include system and en")
+if "id" in codes:
+    if not (RES / "values-in" / "strings.xml").is_file():
+        fail("Indonesian language code id requires Android resource directory values-in")
+    if (RES / "values-id" / "strings.xml").exists():
+        fail("use values-in for Indonesian Android resources; keep id in the language picker registry")
 for label in labels:
     match = re.fullmatch(r"@string/([A-Za-z0-9_]+)", label)
     if match and match.group(1) not in source:
