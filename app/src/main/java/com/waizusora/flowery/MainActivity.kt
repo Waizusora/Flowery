@@ -108,7 +108,12 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
             .getString("app_language", "en") ?: "en"
-        super.attachBaseContext(FloweryLocale.wrap(newBase, language))
+        val localizedBase = FloweryLocale.wrap(newBase, language)
+        Log.i(
+            "FloweryLocale",
+            "ACTIVITY_BASE_CONTEXT requested=$language applied=${localizedBase.resources.configuration.locales[0]}"
+        )
+        super.attachBaseContext(localizedBase)
     }
 
     private val usbPermissionAction = "com.waizusora.flowery.USB_PERMISSION"
