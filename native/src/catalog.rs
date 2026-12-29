@@ -84,10 +84,27 @@ fn cue_end_frame_to_ms(frame: i64) -> i64 {
 
 fn resolve<'a>(raw: &str, base: &str, paths: &'a HashMap<String, &'a Entry>,
     uris: &'a HashMap<String, &'a Entry>) -> Option<&'a Entry> {
-    let path = normalize_playlist_path(raw)?;
-    if path.to_ascii_lowercase().starts_with("content://") { return uris.get(&path).copied(); }
-    let full = if base.is_empty() { path } else { format!("{base}/{path}") };
-    paths.get(&key(&full)?).copied()
+    let raw = raw.trim().trim_matches('"').replace('\\\\', "/");
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("content://") { return uris.get(&raw).copied(); }
+    if lower.starts_with("http://") || lower.starts_with("https://") { return None; }
+
+    if let Some(path) = normalize_playlist_path(&raw) {
+        let full = if base.is_empty() { path } else { format!("{base}/{path}") };
+        if let Some(item) = key(&full).and_then(|normalized| paths.get(&normalized).copied()) {
+            return Some(item);
+        }
+    }
+
+    // Exported playlists sometimes retain paths from another device or folder
+    // layout. Fall back to a basename only when it identifies exactly one
+    // indexed audio file; never guess when duplicate filenames are ambiguous.
+    let basename = raw.rsplit('/').next()?.trim();
+    if basename.is_empty() { return None; }
+    let mut matches = paths.values().copied()
+        .filter(|entry| entry.name.eq_ignore_ascii_case(basename));
+    let item = matches.next()?;
+    if matches.next().is_none() { Some(item) } else { None }
 }
 
 fn build_root(root: &Root, tracks: &mut Vec<Track>, seen: &mut HashSet<String>) {
@@ -297,6 +314,33 @@ mod tests {
             assert_eq!(pls_tracks[index].title, *expected_title);
             assert_eq!(pls_tracks[index].playlist_order, Some(index));
         }
+    }
+
+    #[test]
+    fn resolves_m3u_and_pls_entries_by_unique_filename_when_export_paths_differ() {
+        let input = r##"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/list.m3u","name":"list.m3u","uri":"content://m3u","mimeType":null,"directory":false,"text":"#EXTM3U\nold-device/01.flac\nold-device/02.flac\n"},
+            {"path":"Album/list.pls","name":"list.pls","uri":"content://pls","mimeType":null,"directory":false,"text":"[playlist]\nFile1=/storage/old/03.flac\nTitle1=Third\nFile2=C:/Music/old/04.flac\nTitle2=Fourth\n"},
+            {"path":"Album/01.flac","name":"01.flac","uri":"content://track/1","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/02.flac","name":"02.flac","uri":"content://track/2","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/03.flac","name":"03.flac","uri":"content://track/3","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/04.flac","name":"04.flac","uri":"content://track/4","mimeType":"audio/flac","directory":false,"text":null}
+        ]}]}"##;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+
+        let m3u_tracks: Vec<_> = catalog.tracks.iter()
+            .filter(|track| track.playlist_name.as_deref().is_some_and(|name| name.ends_with(".m3u")))
+            .collect();
+        let pls_tracks: Vec<_> = catalog.tracks.iter()
+            .filter(|track| track.playlist_name.as_deref().is_some_and(|name| name.ends_with(".pls")))
+            .collect();
+
+        assert_eq!(m3u_tracks.len(), 2);
+        assert_eq!(pls_tracks.len(), 2);
+        assert_eq!(m3u_tracks[0].uri, "content://track/1");
+        assert_eq!(m3u_tracks[1].uri, "content://track/2");
+        assert_eq!(pls_tracks[0].uri, "content://track/3");
+        assert_eq!(pls_tracks[1].uri, "content://track/4");
     }
 
     #[test]
