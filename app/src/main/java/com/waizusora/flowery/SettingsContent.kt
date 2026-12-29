@@ -7,6 +7,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, theme: String,
+    language: String, changeLanguage: (String) -> Unit,
     onBack: () -> Unit, navigate: (SettingsPage) -> Unit, changeTheme: (String) -> Unit,
     libraryEncoding: String, availableEncodings: List<String>, changeEncoding: (String) -> Unit,
     battery: () -> Unit, update: () -> Unit, openFolders: () -> Unit,
@@ -71,6 +76,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     }
 
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val replayGainInitial = remember(context) { ReplayGainPreferences.read(context) }
     var replayGainMode by remember(context) { mutableStateOf(replayGainInitial.mode) }
     var replayGainTrackPreamp by remember(context) { mutableStateOf(replayGainInitial.trackPreampDb) }
@@ -138,20 +145,20 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
     var encodingExpanded by remember(page) { mutableStateOf(false) }
     var selectedVolumeStepDb256 by remember(page) { mutableStateOf(UacVolumeMath.DEFAULT_STEP_DB256) }
     if (page != SettingsPage.ROOT) Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = color) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = color) }
         Heading(when(page) {
-            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> "Library"
-            SettingsPage.APPEARANCE -> "Appearance"; SettingsPage.OTHER -> "Other"; SettingsPage.ABOUT -> "About"; SettingsPage.OPEN_SOURCE -> "Open Source"
-            SettingsPage.TRANSLATOR -> "Translator"; SettingsPage.CONTRIBUTORS -> "Contributor"; SettingsPage.ROOT -> "Settings"
+            SettingsPage.AUDIO -> "Audio"; SettingsPage.INFO_AUDIO -> "Info Audio"; SettingsPage.LIBRARY -> resourceContext.getString(R.string.library)
+            SettingsPage.APPEARANCE -> resourceContext.getString(R.string.appearance); SettingsPage.OTHER -> resourceContext.getString(R.string.other); SettingsPage.ABOUT -> resourceContext.getString(R.string.about); SettingsPage.OPEN_SOURCE -> "Open Source"
+            SettingsPage.TRANSLATOR -> resourceContext.getString(R.string.translator); SettingsPage.CONTRIBUTORS -> resourceContext.getString(R.string.contributor); SettingsPage.ROOT -> resourceContext.getString(R.string.settings)
         }, color)
-    } else Heading("Settings", color)
+    } else Heading(resourceContext.getString(R.string.settings), color)
     when(page) {
         SettingsPage.ROOT -> {
             SettingCard("Audio", "Output route", color, muted, Icons.Default.GraphicEq) { navigate(SettingsPage.AUDIO) }
-            SettingCard("Appearance", "Theme and language", color, muted, Icons.Default.Palette) { navigate(SettingsPage.APPEARANCE) }
-            SettingCard("Library", "Folder management and scanning", color, muted, Icons.Default.Folder) { navigate(SettingsPage.LIBRARY) }
-            SettingCard("Other", "Battery optimization", color, muted, Icons.Default.Tune) { navigate(SettingsPage.OTHER) }
-            SettingCard("About", "Open-source licenses, credits and updates", color, muted, Icons.Default.Info) { navigate(SettingsPage.ABOUT) }
+            SettingCard(stringResource(R.string.appearance), stringResource(R.string.theme_and_language), color, muted, Icons.Default.Palette) { navigate(SettingsPage.APPEARANCE) }
+            SettingCard(stringResource(R.string.library), stringResource(R.string.folder_management_scanning), color, muted, Icons.Default.Folder) { navigate(SettingsPage.LIBRARY) }
+            SettingCard(stringResource(R.string.other), stringResource(R.string.battery_optimization), color, muted, Icons.Default.Tune) { navigate(SettingsPage.OTHER) }
+            SettingCard(stringResource(R.string.about), stringResource(R.string.open_source_credits_updates), color, muted, Icons.Default.Info) { navigate(SettingsPage.ABOUT) }
         }
         SettingsPage.AUDIO -> {
             SettingCard("Info Audio", "Source, decoder, PCM and active output details", color, muted, Icons.Default.Info) {
@@ -171,7 +178,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Text(
                         when (dsdUsbMode) {
                             DsdUsbOutputMode.Auto ->
-                                "Automatically prefer verified Native DSD, then descriptor-validated DoP 1.1 for compatible DSD64/128, then DSD-to-PCM."
+                                stringResource(R.string.automatically_prefer_verified_native_dsd)
                             DsdUsbOutputMode.NativeDsd ->
                                 "Require a verified Native DSD transport. Playback fails rather than silently switching to DoP or PCM when Native DSD is unsupported."
                             DsdUsbOutputMode.Dop ->
@@ -207,7 +214,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             label = { Text("PCM") }
                         )
                     }
-                    Text("Applies to the next USB playback session.", color = muted,
+                    Text(stringResource(R.string.applies_next_usb_session), color = muted,
                         style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -414,7 +421,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     )
                 }
                 Text(
-                    "ReplayGain affects Android AAudio playback only. USB Direct bypasses ReplayGain; DAC compatibility may still require sample-rate, bit-depth, or sample-format conversion.",
+                    "ReplayGain affects Android AAudio playback only.\nUSB Direct bypasses ReplayGain.\nDAC compatibility may still require sample-rate, bit-depth, or sample-format conversion.",
                     color = muted, style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -647,9 +654,9 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             }
         }
         SettingsPage.LIBRARY -> {
-            Text("FOLDER SELECTION", color = color, fontWeight = FontWeight.SemiBold,
+            Text(stringResource(R.string.folder_selection), color = color, fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
-            Text("Remove only removes a folder from Flowery's list. Original folders and audio files are never deleted.",
+            Text(stringResource(R.string.folder_removal_explanation),
                 color = muted, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -660,7 +667,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     shape = RoundedCornerShape(28.dp)
                 ) {
                     Icon(Icons.Default.Add, null)
-                    Text(" ADD")
+                    Text(stringResource(R.string.add))
                 }
                 val scanInProgress = libraryScanActive
                 val scanTransition = rememberInfiniteTransition(label = "library-scan")
@@ -682,10 +689,10 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                 ) {
                     Icon(Icons.Default.Refresh, null,
                         modifier = Modifier.graphicsLayer { rotationZ = if (scanInProgress) scanRotation else 0f })
-                    Text(if (scanInProgress) " Scanning…" else " Scan")
+                    Text(if (scanInProgress) " " + stringResource(R.string.scanning) else " " + stringResource(R.string.scan))
                 }
             }
-            Text("${folders.size} folders in library", color = muted,
+            Text(pluralStringResource(R.plurals.folders_in_library, folders.size, folders.size), color = muted,
                 style = MaterialTheme.typography.labelSmall)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -695,18 +702,18 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("LIBRARY SCAN", color = color, fontWeight = FontWeight.SemiBold,
+                    Text(stringResource(R.string.library_scan), color = color, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium)
                     Text(
-                        libraryScanStatus,
+                        localizedLibraryScanStatus(resourceContext, libraryScanStatus),
                         color = if (libraryScanActive) MaterialTheme.colorScheme.primary else muted,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
                         if (libraryScanActive) {
-                            "Indexed entries: ${tracks.size} · Configured folders: ${folders.count { it.enabled }}"
+                            stringResource(R.string.indexed_entries_configured_folders, tracks.size, folders.count { it.enabled })
                         } else {
-                            "Indexed · ${tracks.size} tracks · ${folders.count { it.enabled }} folders"
+                            stringResource(R.string.indexed_tracks_folders, tracks.size, folders.count { it.enabled })
                         },
                         color = muted,
                         style = MaterialTheme.typography.labelSmall
@@ -730,7 +737,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                             maxLines = 1
                         )
                         Text(
-                            if (folder.enabled) "Included in library" else "Disabled",
+                            if (folder.enabled) stringResource(R.string.included_in_library) else stringResource(R.string.disabled),
                             color = muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -738,35 +745,49 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     IconButton(onClick = { removeFolder(folder) }, enabled = !libraryScanActive) {
                         Icon(
                             Icons.Default.Close,
-                            "Remove folder from Flowery",
+                            resourceContext.getString(R.string.remove_folder_from_flowery),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                 }
             }
-            if (folders.isEmpty()) Text("No folders added yet. Tap ADD to choose a folder. You can add more folders at any time.",
+            if (folders.isEmpty()) Text(stringResource(R.string.no_folders_added_settings),
                 color = muted)
         }
         SettingsPage.APPEARANCE -> {
-            Text("Theme", color = color, fontWeight = FontWeight.SemiBold)
-            listOf("Light", "Dark", "System").forEach { option ->
+            Text(stringResource(R.string.theme), color = color, fontWeight = FontWeight.SemiBold)
+            listOf(
+                "Light" to stringResource(R.string.light),
+                "Dark" to stringResource(R.string.dark),
+                "System" to stringResource(R.string.system)
+            ).forEach { (option, label) ->
                 Row(Modifier.fillMaxWidth().clickable { changeTheme(option) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(theme == option, { changeTheme(option) }); Text(option, color = color)
+                    RadioButton(theme == option, { changeTheme(option) }); Text(label, color = color)
                 }
             }
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            Text("Language", color = color, fontWeight = FontWeight.SemiBold)
-            Text("Language selection is a concept for now. Localization will be implemented later.", color = muted)
-            Text("System default · English · Bahasa Indonesia", color = muted)
+            Text(stringResource(R.string.language), color = color, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.select_language), color = muted)
+            val languageCodes = stringArrayResource(R.array.app_language_codes)
+            val languageLabels = stringArrayResource(R.array.app_language_labels)
+            languageCodes.zip(languageLabels).forEach { (code, label) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { changeLanguage(code) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = language == code, onClick = { changeLanguage(code) })
+                    Text(label, color = color)
+                }
+            }
         }
         SettingsPage.OTHER -> {
-            Text("TEXT ENCODING", color = color, fontWeight = FontWeight.SemiBold)
-            Text("Choose the character encoding used to read CUE, M3U and PLS files. M3U8 is always decoded as UTF-8.", color = muted)
+            Text(stringResource(R.string.text_encoding), color = color, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.text_encoding_description), color = muted)
             Box {
                 OutlinedButton(onClick = { encodingExpanded = true }) {
                     Text(libraryEncoding, color = color)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose text encoding", tint = color)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = resourceContext.getString(R.string.choose_text_encoding), tint = color)
                 }
                 DropdownMenu(
                     expanded = encodingExpanded,
@@ -787,18 +808,18 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
                     }
                 }
             }
-            Text("Run Scan again after changing this setting to re-read playlist names and labels.", color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.rescan_after_encoding_change), color = muted, style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(color = muted.copy(alpha = .25f))
-            SettingCard("Battery optimization", "Open Android battery optimization settings", color, muted, Icons.Default.BatteryFull, battery)
+            SettingCard(stringResource(R.string.battery_optimization), stringResource(R.string.open_android_battery_settings), color, muted, Icons.Default.BatteryFull, battery)
         }
         SettingsPage.ABOUT -> {
             SettingCard("Open Source", "Libraries and licenses used by Flowery", color, muted, Icons.Default.Code) { navigate(SettingsPage.OPEN_SOURCE) }
-            SettingCard("Translator", "Translation credits · planned", color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
-            SettingCard("Contributor", "Project contributors", color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
-            SettingCard("Update", "Open GitHub releases in browser", color, muted, Icons.Default.SystemUpdate, update)
+            SettingCard(stringResource(R.string.translator), stringResource(R.string.translation_credits), color, muted, Icons.Default.Translate) { navigate(SettingsPage.TRANSLATOR) }
+            SettingCard(stringResource(R.string.contributor), stringResource(R.string.project_contributors), color, muted, Icons.Default.Groups) { navigate(SettingsPage.CONTRIBUTORS) }
+            SettingCard(stringResource(R.string.update), stringResource(R.string.open_github_releases), color, muted, Icons.Default.SystemUpdate, update)
         }
         SettingsPage.OPEN_SOURCE -> {
-            Text("Direct production dependencies and bundled runtime assets used by Flowery. Select License to read the complete applicable license text. Dual-licensed components include both license texts.", color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.open_source_dependencies_description), color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
             OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
             OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
@@ -831,8 +852,8 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
             Detail("AAudio", "Android NDK platform API · not bundled as a third-party library\nPlatform attribution: Android Open Source Project", color, muted)
             Text("Copyright attributions identify upstream projects and notices; they do not imply sole ownership. Transitive dependencies retain their own upstream notices.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
-        SettingsPage.TRANSLATOR -> Text("Translator credits will be listed when localization work begins.", color = muted)
-        SettingsPage.CONTRIBUTORS -> Text("Contributor credits will be listed when contributions are recorded and confirmed.", color = muted)
+        SettingsPage.TRANSLATOR -> Text(stringResource(R.string.translator_credits_pending), color = muted)
+        SettingsPage.CONTRIBUTORS -> Text(stringResource(R.string.contributor_credits_pending), color = muted)
     }
 }
 @Composable
@@ -926,6 +947,8 @@ private fun OpenSourceEntry(
     license: String, assetPaths: List<String>, sourceUrl: String?, color: Color, muted: Color
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var licenseText by remember(assetPaths) { mutableStateOf<String?>(null) }
     var licenseError by remember(assetPaths) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -946,7 +969,7 @@ private fun OpenSourceEntry(
                 try {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sourceUrl)))
                 } catch (_: android.content.ActivityNotFoundException) {
-                    android.widget.Toast.makeText(context, "No app available to open this source link.", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, resourceContext.getString(R.string.no_app_available_source), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Source") }
         }
@@ -954,12 +977,15 @@ private fun OpenSourceEntry(
     val visibleLicense = licenseText
     if (visibleLicense != null || licenseError != null) AlertDialog(
         onDismissRequest = { licenseText = null; licenseError = null },
-        title = { Text("$name · $license") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("$name · $license", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             if (visibleLicense != null) Text(visibleLicense, Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
             else Text(licenseError.orEmpty())
         },
-        confirmButton = { TextButton(onClick = { licenseText = null; licenseError = null }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { licenseText = null; licenseError = null }) { Text(stringResource(R.string.close)) } }
     )
 }
 
@@ -982,3 +1008,18 @@ internal fun Heading(title: String, color: Color) {
     )
 }
 
+private fun localizedLibraryScanStatus(resourceContext: android.content.Context, source: String): String {
+    val replacements = listOf(
+        "No library scan has been run" to R.string.library_scan_not_run,
+        "Refreshing library folder…" to R.string.refreshing_library_folder,
+        "Scanning selected folders…" to R.string.scanning_selected_folders,
+        "Folder refresh complete" to R.string.folder_refresh_complete,
+        "Scan complete" to R.string.scan_complete,
+        "Folder refresh failed" to R.string.folder_refresh_failed,
+        "Scan failed" to R.string.scan_failed,
+        "audio entries" to R.string.audio_entries
+    )
+    return replacements.fold(source) { current, (english, resourceId) ->
+        current.replace(english, resourceContext.getString(resourceId))
+    }
+}

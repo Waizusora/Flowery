@@ -31,6 +31,71 @@ The CI Rust and Kotlin/JVM suites cover these implementation boundaries. The tab
 | Lyrics and catalog | Parser golden fixtures, timed/plain lyric normalization, embedded/sidecar indexing, SQLite migration/invalidation, and queue-identity lookup |
 | Android integration | Kotlin/JNI declaration compatibility, JVM policy tests, APK assembly, Android lint, and SQLite emulator instrumentation |
 
+### JNI contract audit
+
+The CI JNI contract check scans `NativeAudio.kt` and all Rust source modules for the `NativeAudio` JNI exports. It verifies that the declared and exported method names match, that each method has the same parameter count and order, and that Kotlin primitive/reference types map to the corresponding Rust JNI ABI wrappers and return types. The current Kotlin surface contains 69 external declarations. Nullable Kotlin reference parameters and returns retain the same JNI reference ABI; null handling remains a runtime contract and is not proven by signature matching alone.
+
+The audit also inspects native handle ownership and teardown paths for stream decoders, playback sessions, playback queues, playback controllers, and USB sessions. Their registries use synchronized shared state; close/destroy paths remove registered handles, and worker-backed paths coordinate cancellation or shutdown. This source audit is not a substitute for runtime stress tests, Android device lifecycle tests, or physical USB disconnect testing.
+
+CI passed the JNI contract check and the complete workflow for the audited revision. Keep the checker in the local consistency commands below so later Kotlin or Rust signature changes are checked before merge.
+
+### Metadata and Lofty 0.26.0 audit
+
+The metadata regression fixtures cover 14 writable primary-tag formats and their Lofty tag families:
+
+| Audio formats | Primary tag family |
+|---|---|
+| AAC, AIFF, DFF, DSF, MP3, WAV | ID3v2 |
+| APE, Musepack (MPC), WavPack | APEv2 |
+| FLAC, Ogg Vorbis, Opus, Speex | Vorbis Comments |
+| MP4/M4A | MP4 `ilst` |
+
+The fixtures are pinned copies from the Lofty 0.26.0 test suite under `native/tests/fixtures/metadata/`. Each format regression test writes and reads back title, artist, album, album artist, genre, recording year, track, disc, comment, composer, lyrics, and embedded front-cover artwork. Artwork bytes are compared exactly, not only checked for presence.
+
+APE artwork requires a format-specific path: Lofty's generic `Tag::save_to_path()` path does not serialize `Tag::pictures()` into APEv2 items. Flowery converts the edited generic tag to `ApeTag` and saves through the concrete writer. The generic read representation also does not expose APE cover-art binary items as `Tag::pictures()`, so Flowery reads the APEv2 `Cover Art (Front)` item for metadata JSON.
+
+Descriptor staging now rewinds seekable duplicated descriptors to byte zero and restores the original offset after copying. Non-seekable descriptors that report `ESPIPE` retain streaming-copy behavior. Regression coverage verifies complete staging from a nonzero source offset and restoration of the caller's offset.
+
+Kotlin save verification now compares every metadata field sent to the native writer and checks exact artwork bytes when a new cover is supplied. Lyrics comparison normalizes CRLF/CR line endings. These are software-level file and metadata tests; they do not replace Android SAF provider testing or physical-device audio validation.
+
+### Base64 and JNI integration audit
+
+Artwork Base64 now has a shared Kotlin decoder, `decodeArtworkBase64()`, for the standard unwrapped Base64 representation used by native tag JSON and the tag editor. It rejects negative configured limits, checks the encoded-character upper bound before allocating the decoded byte array, then checks the actual decoded size. The application limit is 25 MiB. Empty input maps to an empty byte array; malformed input is rejected by the standard Base64 decoder.
+
+Regression tests cover empty input, exact byte preservation for valid Base64, acceptance at the exact decoded-size limit, rejection when the encoded length exceeds the preflight bound, rejection when the decoded payload exceeds the limit, malformed input, and a negative configured limit.
+
+On the native side, JNI byte-array conversion reads the Java array length and checks it before allocating or copying into a Rust `Vec<u8>`. Artwork input is limited to 25 MiB; USB descriptor snapshots are limited to 1 MiB. Native artwork-to-JSON encoding also refuses payloads above the 25 MiB artwork limit before Base64 expansion. JNI conversion errors are surfaced as Java argument errors on the validated entry points rather than silently truncating the payload.
+
+The JNI array helper copies bytes into Rust-owned memory; the resulting `Vec<u8>` owns its data independently of the Java array after conversion. The checks establish bounded copies for the covered entry points, but do not prove a global process-memory ceiling: JSON strings, Base64 text, decoder buffers, and other application allocations remain separate allocations. The tests are software-level regression coverage, not a stress test on every Android runtime or device.
+
+CI validates native tests, generated lyric fixtures, Kotlin/native JNI declaration compatibility, Android native builds, JVM tests, APK assembly, lint, and emulator instrumentation. JNI signature compatibility does not by itself prove runtime nullability, exception propagation, or all byte-array lifecycle behavior; those contracts require their own tests as coverage is expanded.
+
+### Ring buffer and streaming audit
+
+The USB PCM decode-to-submit path uses a bounded single-producer/single-consumer byte ring sized for 16,384 complete PCM frames. Decoder output is split into chunks of at most 2,048 frames, and both queue insertion and consumption enforce complete-frame alignment. The producer reserves the occupancy counter atomically before publishing bytes; when capacity is unavailable, backpressure waits for the USB consumer instead of dropping a chunk. Stop requests cancel a producer waiting for queue space. EOF and decoder errors are published as terminal state while already queued PCM remains available to drain.
+
+Regression coverage exercises exact-capacity and full-queue behavior, frame-alignment rejection, producer backpressure and cancellation, producer panic and terminal errors, FIFO transfer across producer/consumer threads, variable chunk sizes, repeated ring wraparound, and occupancy remaining within the configured capacity. The concurrent sequence tests compare the complete received byte stream with the producer's expected sequence to detect loss, duplication, or reordering.
+
+The AAudio output path uses an SPSC ring with a callback-owned consumer. The callback copies directly into the AAudio destination without allocating a temporary PCM vector, zero-fills a short read, and accounts only complete frames as played. Queue EOF stops the callback after the final queued bytes are consumed. A regression test covers the exact-boundary case where the final queued frames fill the callback request completely; this avoids an unnecessary additional silent callback after terminal EOF. Track EOF remains non-terminal for a retained queue output, allowing the next track to attach without stopping the stream.
+
+The callback and queue tests are software-level evidence. They do not establish physical-device callback timing, audible continuity, USB scheduling behavior, or disconnect recovery on every Android device. Those remain part of physical-device validation.
+
+### USB lifecycle and disconnect recovery audit
+
+USB Direct teardown is fail-closed. The native worker stops submitting new audio, requests cancellation for submitted audio and feedback transfers, and waits for every completion callback to be observed. A successful cancellation request, including `LIBUSB_ERROR_NOT_FOUND`, is not treated as callback completion. The transfer-drain deadline is 2 seconds; if any callback remains outstanding, submitted transfer allocations and the libusb session are retained.
+
+The worker join is bounded to 3 seconds. This applies both to an active session stop/close and to cleanup after startup validation fails, times out, or exits without a startup result. If the worker panics or exceeds the deadline, the session is marked unsafe and terminal: it cannot be restarted or removed from the native registry, and Kotlin retains the Android USB connection/file descriptor. The Android connection is closed only after native close confirms safe teardown.
+
+Regression coverage includes cancellation result classification, out-of-order audio and feedback callback draining, callback completion at the drain deadline, timeout resource retention, disconnect status mapping, event-loop failure, sticky unsafe-session state, repeated detach/reconnect policy, and bounded startup-worker join outcomes (clean exit, panic, and timeout). Kotlin tests verify that the Android connection closes only after native drain succeeds and is retained when native close fails or throws.
+
+These tests validate lifecycle policy and ownership handling in software. They do not simulate the kernel/libusb behavior of every Android host controller, prove that a physical detach always produces a particular callback sequence, or replace physical unplug/reconnect testing on supported Android devices and DACs.
+
+### Rust unit-test baseline
+
+The latest completed native regression suite ran `cargo test --locked`: **525 passed, 0 failed, 0 ignored**. Coverage includes decoder and streaming paths, metadata/artwork handling, PCM formatting and resampling, DSD/DST decoding and transport, UAC descriptor parsing and USB scheduling/feedback, queue lifecycle, playback policy, and gapless/session lifecycle. Representative test modules include `streaming`, `artwork_tag_tests`, `pcm_format`, `high_quality_resampler`, `dsd_engine`, `dsd_file_reader`, `dst_decoder`, `usb_audio`, `usb_feedback`, `usb_isochronous`, `usb_stream`, `queue`, and `playback_policy`.
+
+This is software regression evidence only. It does not replace physical USB/DAC validation, and it does not establish audible output or hardware timing.
+
 A passing unit test validates the code path it executes. A parser fixture does not simulate a DAC, a native Android cross-compile does not execute device callbacks, and an emulator test does not qualify physical audio output.
 
 ## Local automated checks
@@ -96,16 +161,17 @@ The AVD is named `medium_phone`. CI pins it to API 36 and x86_64, starts it with
 2. Validate Markdown structure, required documentation, physical test categories, ADB commands, and local file/heading links.
 3. Install the Android SDK packages and pinned NDK with Android CLI.
 4. Install Rust stable and the Android target triples.
-5. Run native Rust tests and generated lyric fixture checks.
-6. Verify Kotlin/native JNI declarations.
-7. Build shared libusb 1.0.30 libraries and verify both ELF ABIs.
-8. Run Android-target Clippy and compile native test targets for both ABIs.
-9. Build native Android libraries.
-10. Verify Android CLI, ADB, Build Tools, SDK metadata, and NDK compiler.
-11. Run Android JVM tests, compile instrumentation sources, assemble debug/release APKs, and run lint.
-12. Create and start the Android 36 emulator, then run SQLite instrumentation.
-13. Validate SQLite benchmark output (header plus three data rows) and audio benchmark output (header plus nine data rows).
-14. Upload APKs, both benchmark reports, and emulator startup diagnostics.
+5. Audit the locked Cargo dependency tree, duplicate transitive versions, and resolved features for both Android targets.
+6. Run native Rust tests and generated lyric fixture checks.
+7. Verify Kotlin/native JNI declarations.
+8. Build shared libusb 1.0.30 libraries and verify both ELF ABIs.
+9. Run Android-target Clippy and compile native test targets for both ABIs.
+10. Build native Android libraries.
+11. Verify Android CLI, ADB, Build Tools, SDK metadata, and NDK compiler.
+12. Run Android JVM tests, compile instrumentation sources, assemble debug/release APKs, and run lint.
+13. Create and start the Android 36 emulator, then run SQLite instrumentation.
+14. Validate SQLite benchmark output (header plus three data rows) and audio benchmark output (header plus nine data rows).
+15. Upload APKs, both benchmark reports, and emulator startup diagnostics.
 
 The emulator setup keeps the existing device profile and SwiftShader setting. QEMU shared-library dependencies are checked with the emulator's bundled library directories included in `LD_LIBRARY_PATH`.
 

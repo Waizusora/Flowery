@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +97,8 @@ fun FloweryNavigation(
     onRequestNotificationPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var destination by remember(context) {
         mutableStateOf(if (context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE)
             .getBoolean("welcome_complete", false) || folders.isNotEmpty()) Destination.PLAYER else Destination.WELCOME)
@@ -117,6 +120,9 @@ fun FloweryNavigation(
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .isIgnoringBatteryOptimizations(context.packageName)
     val prefs = remember(context) { context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE) }
+    var selectedLanguage by remember(prefs) {
+        mutableStateOf(prefs.getString("app_language", "en") ?: "en")
+    }
     var selectedFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     var virtualCueFolder by remember { mutableStateOf(false) }
     val navigateBack = {
@@ -233,14 +239,14 @@ fun FloweryNavigation(
     Scaffold(containerColor = background, bottomBar = {
         if (destination != Destination.WELCOME) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, "Library", destination == Destination.FOLDERS, foreground) {
+            NavIcon(Icons.AutoMirrored.Filled.QueueMusic, resourceContext.getString(R.string.library), destination == Destination.FOLDERS, foreground) {
                 destination = Destination.FOLDERS; selectedFolder = null; virtualCueFolder = false
             }
-            NavIcon(Icons.Default.Lyrics, "Lyrics", lyricsVisible, foreground) {
+            NavIcon(Icons.Default.Lyrics, resourceContext.getString(R.string.lyrics), lyricsVisible, foreground) {
                 if (destination != Destination.PLAYER) destination = Destination.PLAYER
                 lyricsVisible = !lyricsVisible
             }
-            NavIcon(Icons.Default.Settings, "Settings", destination == Destination.SETTINGS, foreground) {
+            NavIcon(Icons.Default.Settings, resourceContext.getString(R.string.settings), destination == Destination.SETTINGS, foreground) {
                 destination = Destination.SETTINGS; settingsPage = SettingsPage.ROOT
             }
         }
@@ -361,6 +367,14 @@ fun FloweryNavigation(
                     onPlay = onPlay
                 )
                 Destination.SETTINGS -> SettingsContent(settingsPage, foreground, muted, theme,
+                    language = selectedLanguage,
+                    changeLanguage = { selected ->
+                        if (selected != selectedLanguage) {
+                            selectedLanguage = selected
+                            prefs.edit().putString("app_language", selected).apply()
+                            (context as? Activity)?.recreate()
+                        }
+                    },
                     audioSourceLabel = audioSourceLabel,
                     currentTag = currentTag,
                     isPlaying = isPlaying,
@@ -427,7 +441,7 @@ fun FloweryNavigation(
                     }.onSuccess { parsed ->
                         downloadedLyrics = parsed
                         showLyricsSearch = false
-                        Toast.makeText(context, "Lyrics saved", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resourceContext.getString(R.string.lyrics_saved), Toast.LENGTH_SHORT).show()
                     }.onFailure { error ->
                         Toast.makeText(
                             context,

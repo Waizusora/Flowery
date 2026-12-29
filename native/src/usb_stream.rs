@@ -2313,6 +2313,62 @@ pub(super) fn close_session(session: i64) -> Result<(), String> {
     Ok(())
 }
 
+// The timed-out handle is consumed by Android startup cleanup; host unit tests
+// only assert the timeout state because that Android-only cleanup path is cfg-gated.
+#[cfg_attr(test, allow(dead_code))]
+#[cfg(any(target_os = "android", test))]
+enum WorkerJoinOutcome {
+    Joined,
+    Panicked,
+    TimedOut(JoinHandle<()>),
+}
+
+#[cfg(any(target_os = "android", test))]
+fn join_worker_with_timeout(worker: JoinHandle<()>, timeout: Duration) -> WorkerJoinOutcome {
+    let deadline = Instant::now() + timeout;
+    while !worker.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    if !worker.is_finished() {
+        WorkerJoinOutcome::TimedOut(worker)
+    } else if worker.join().is_err() {
+        WorkerJoinOutcome::Panicked
+    } else {
+        WorkerJoinOutcome::Joined
+    }
+}
+
+#[cfg(target_os = "android")]
+fn abort_startup_worker(
+    session: i64,
+    stop: &AtomicBool,
+    worker: JoinHandle<()>,
+    startup_error: String,
+) -> String {
+    stop.store(true, Ordering::Release);
+    match join_worker_with_timeout(worker, WORKER_JOIN_TIMEOUT) {
+        WorkerJoinOutcome::Joined => startup_error,
+        WorkerJoinOutcome::Panicked => {
+            failed_sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(session);
+            unsafe_sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(session);
+            format!(
+                "{startup_error}; USB worker panicked during startup cleanup, retaining the Android USB connection"
+            )
+        }
+        WorkerJoinOutcome::TimedOut(worker) => {
+            // Detach only after making the session permanently non-reusable.
+            // The worker still owns its Arc<UsbSession>; keep the registry and
+            // Java-owned fd alive because it may still reference libusb state.
+            drop(worker);
+            failed_sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(session);
+            unsafe_sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(session);
+            format!(
+                "{startup_error}; USB worker did not stop before the bounded startup-cleanup deadline, retaining the Android USB connection"
+            )
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 fn spawn_worker(
     session_handle: i64,
@@ -2360,19 +2416,23 @@ fn spawn_worker(
     match startup_rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(())) => {}
         Ok(Err(message)) => {
-            stop.store(true, Ordering::Release);
-            let _ = worker_thread.join();
-            return Err(message);
+            return Err(abort_startup_worker(session_handle, &stop, worker_thread, message));
         }
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            stop.store(true, Ordering::Release);
-            let _ = worker_thread.join();
-            return Err("Timed out waiting for USB decoder/serializer startup validation".into());
+            return Err(abort_startup_worker(
+                session_handle,
+                &stop,
+                worker_thread,
+                "Timed out waiting for USB decoder/serializer startup validation".into(),
+            ));
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            stop.store(true, Ordering::Release);
-            let _ = worker_thread.join();
-            return Err("USB worker exited before reporting startup validation".into());
+            return Err(abort_startup_worker(
+                session_handle,
+                &stop,
+                worker_thread,
+                "USB worker exited before reporting startup validation".into(),
+            ));
         }
     }
     workers().lock().unwrap_or_else(|e| e.into_inner()).insert(
@@ -2753,6 +2813,34 @@ mod tests {
     use super::PcmQueue;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
+
+    #[test]
+    fn bounded_worker_join_reports_clean_startup_shutdown() {
+        let worker = std::thread::spawn(|| {});
+        assert!(matches!(
+            super::join_worker_with_timeout(worker, Duration::from_secs(1)),
+            super::WorkerJoinOutcome::Joined
+        ));
+    }
+
+    #[test]
+    fn bounded_worker_join_reports_worker_panic() {
+        let worker = std::thread::spawn(|| panic!("injected startup worker panic"));
+        assert!(matches!(
+            super::join_worker_with_timeout(worker, Duration::from_secs(1)),
+            super::WorkerJoinOutcome::Panicked
+        ));
+    }
+
+    #[test]
+    fn bounded_worker_join_detaches_only_after_timeout() {
+        let worker = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(100)));
+        let outcome = super::join_worker_with_timeout(worker, Duration::from_millis(2));
+        assert!(matches!(outcome, super::WorkerJoinOutcome::TimedOut(_)));
+        // Dropping the timed-out handle detaches the worker; it must not block
+        // startup failure handling while the session is marked unsafe.
+        drop(outcome);
+    }
 
     #[test]
     fn absent_feedback_endpoint_is_not_reported_as_stale() {

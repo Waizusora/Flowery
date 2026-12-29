@@ -14,7 +14,6 @@ import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Build
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -91,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -105,6 +105,12 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("flowery_preferences", MODE_PRIVATE)
+            .getString("app_language", "en") ?: "en"
+        super.attachBaseContext(FloweryLocale.wrap(newBase, language))
+    }
+
     private val usbPermissionAction = "com.waizusora.flowery.USB_PERMISSION"
     private val usbPermissionTracker = UsbPermissionRequestTracker()
     private val usbPermissionReceiver = object : BroadcastReceiver() {
@@ -1354,7 +1360,7 @@ class MainActivity : ComponentActivity() {
                         descriptor.fd, extension, cacheDir.absolutePath, tag.title, tag.artist, tag.album,
                         tag.albumArtist, tag.genre, tag.year, tag.track, tag.disc, tag.comment, tag.composer,
                         tag.lyrics, if (tag.pictureBase64.isBlank()) byteArrayOf()
-                        else Base64.decode(tag.pictureBase64, Base64.DEFAULT)
+                        else decodeArtworkBase64(tag.pictureBase64)
                     )
                 } ?: throw IllegalStateException("Unable to open original audio file")
                 val stagedFile = java.io.File(stagedPath)
@@ -1378,13 +1384,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val updated = readTag(targetTrack)
-                val mismatches = buildList {
-                    if (updated.title.trim() != tag.title.trim()) add("Title")
-                    if (updated.artist.trim() != tag.artist.trim()) add("Artist")
-                    if (updated.album.trim() != tag.album.trim()) add("Album")
-                    if (updated.albumArtist.trim() != tag.albumArtist.trim()) add("Album artist")
-                    if (updated.genre.trim() != tag.genre.trim()) add("Genre")
-                }
+                val mismatches = tagReadbackMismatches(
+                    expected = tag.toTagReadbackFields(),
+                    actual = updated.toTagReadbackFields(),
+                )
                 if (mismatches.isNotEmpty()) {
                     throw IllegalStateException(
                         "The document provider accepted the write, but read-back verification failed for: ${mismatches.joinToString()}"
@@ -1505,15 +1508,15 @@ private fun FloweryApp(
                         ) {
                             val art = remember(currentTag?.pictureBase64) {
                                 runCatching {
-                                    val raw = currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { Base64.decode(it, Base64.DEFAULT) }
+                                    val raw = currentTag?.pictureBase64?.takeIf { it.isNotBlank() }?.let { decodeArtworkBase64(it) }
                                     raw?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
                                 }.getOrNull()
                             }
                             if (art != null) {
-                                androidx.compose.foundation.Image(bitmap = art, contentDescription = "Embedded album artwork", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                                androidx.compose.foundation.Image(bitmap = art, contentDescription = stringResource(R.string.embedded_album_artwork), modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                             } else {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF686C73)), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = "No artwork", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(72.dp))
+                                    Icon(Icons.Default.MusicNote, contentDescription = stringResource(R.string.no_artwork), tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(72.dp))
                                 }
                             }
                         }
@@ -1549,13 +1552,13 @@ private fun FloweryApp(
                     IconButton(onClick = onShuffle) {
                         Icon(
                             Icons.Default.Shuffle,
-                            contentDescription = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
+                            contentDescription = stringResource(if (shuffleEnabled) R.string.shuffle_on else R.string.shuffle_off),
                             tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                     IconButton(onClick = onPrevious) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous), tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     IconButton(
                         onClick = onTogglePlayback,
@@ -1563,18 +1566,18 @@ private fun FloweryApp(
                     ) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                             tint = Color.White,
                             modifier = Modifier.size(46.dp)
                         )
                     }
                     IconButton(onClick = onNext) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next), tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     IconButton(onClick = onRepeat) {
                         Icon(
                             if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            contentDescription = when (repeatMode) { 1 -> "Repeat all"; 2 -> "Repeat one"; else -> "Repeat off" },
+                            contentDescription = stringResource(when (repeatMode) { 1 -> R.string.repeat_all; 2 -> R.string.repeat_one; else -> R.string.repeat_off }),
                             tint = if (repeatMode == 0) Color.White else Color(0xFF1E90FF),
                             modifier = Modifier.size(25.dp)
                         )
@@ -1627,7 +1630,7 @@ private fun FloweryApp(
                     val currentLyric = LrcParser.currentLine(lyrics, playbackPositionMs)
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0x44FFFFFF))) {
                         Column(Modifier.padding(12.dp)) {
-                            Text("LYRICS · LRC", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.lyrics_lrc_title), color = Color.White, fontWeight = FontWeight.Bold)
                             Text(
                                 currentLyric?.text ?: "Waiting for the first lyric timestamp…",
                                 color = Color.White,
@@ -1637,26 +1640,26 @@ private fun FloweryApp(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = onAddFolder, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text(" Folder") }
-                    Button(onClick = onScan, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Refresh, null); Text(" Scan") }
+                    Button(onClick = onAddFolder, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text(" " + stringResource(R.string.folder)) }
+                    Button(onClick = onScan, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Refresh, null); Text(" " + stringResource(R.string.scan)) }
                 }
-                Text("MUSIC FOLDERS", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.music_folders), color = Color.White, fontWeight = FontWeight.Bold)
                 folders.forEach { folder ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = Color.White)
                         Text(folder.name, color = Color.White, modifier = Modifier.weight(1f).padding(start = 8.dp))
                         Checkbox(checked = folder.enabled, onCheckedChange = { onToggleFolder(folder, it) })
-                        IconButton(onClick = { onRemoveFolder(folder) }) { Icon(Icons.Default.Delete, "Remove folder", tint = Color.White) }
+                        IconButton(onClick = { onRemoveFolder(folder) }) { Icon(Icons.Default.Delete, stringResource(R.string.remove_folder), tint = Color.White) }
                     }
                 }
                 val cueTracks = tracks.filter { it.cuePlaylist != null }
                 if (cueTracks.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = Color.White)
-                        Text("CUE PLAYLISTS · ${cueTracks.mapNotNull { it.cuePlaylist }.distinct().size}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                        Text(stringResource(R.string.cue_playlists_count, cueTracks.mapNotNull { it.cuePlaylist }.distinct().size), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
                     }
                     cueTracks.groupBy { it.cuePlaylist }.forEach { (playlistName, entries) ->
-                        Text(playlistName ?: "CUE playlist", color = Gold, fontWeight = FontWeight.SemiBold)
+                        Text(playlistName ?: stringResource(R.string.cue_playlist), color = Gold, fontWeight = FontWeight.SemiBold)
                         entries.sortedBy { it.cueStartMs ?: 0L }.forEach { track ->
                             Row(
                                 Modifier.fillMaxWidth().combinedClickable(onClick = { onPlay(track) }, onLongClick = { onInspect(track) }).padding(vertical = 6.dp),
@@ -1670,7 +1673,7 @@ private fun FloweryApp(
                     }
                 }
                 val regularTracks = tracks.filter { it.cuePlaylist == null }
-                Text("LIBRARY · ${regularTracks.size} TRACKS", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.library_tracks_count, regularTracks.size), color = Color.White, fontWeight = FontWeight.Bold)
                 regularTracks.forEach { track ->
                     Row(
                         Modifier.fillMaxWidth().combinedClickable(onClick = { onPlay(track) }, onLongClick = { onInspect(track) }).padding(vertical = 6.dp),
@@ -1684,7 +1687,7 @@ private fun FloweryApp(
                         if (selectedTrack?.uri == track.uri) Icon(Icons.Default.PlayArrow, "Selected", tint = Gold)
                     }
                 }
-                Text("OUTPUT VOLUME", color = Color.White)
+                Text(stringResource(R.string.output_volume), color = Color.White)
                 val volumeSliderState = rememberSliderState(value = volume, trackRange = 0f..1f)
                 volumeSliderState.value = volume
                 Slider(state = volumeSliderState, onValueChange = onVolume)

@@ -25,10 +25,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /**
  * Database-index-backed folder browser.
@@ -64,6 +66,8 @@ internal fun FoldersDestination(
     onVirtualCueFolder: (Boolean) -> Unit,
     onPlay: (AudioTrackItem, List<AudioTrackItem>) -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val catalog = remember(context) { LibraryIndexStore(context) }
     var folderSummaries by remember { mutableStateOf<List<LibraryFolderSummary>>(emptyList()) }
     var folderSummaryLoading by remember { mutableStateOf(false) }
@@ -107,10 +111,10 @@ internal fun FoldersDestination(
             item(key = "folder-header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBackToPlayer) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Now playing", tint = foreground)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.now_playing), tint = foreground)
                     }
                     Text(
-                        "Library",
+                        stringResource(R.string.library),
                         color = foreground,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -119,7 +123,7 @@ internal fun FoldersDestination(
                     IconButton(onClick = onScan, enabled = !libraryScanActive) {
                         Icon(
                             Icons.Default.Refresh,
-                            if (libraryScanActive) "Scanning library" else "Scan library",
+                            if (libraryScanActive) stringResource(R.string.scanning_library) else stringResource(R.string.scan_library),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.graphicsLayer {
                                 rotationZ = if (libraryScanActive) refreshRotation else 0f
@@ -128,7 +132,7 @@ internal fun FoldersDestination(
                     }
                 }
                 Text(
-                    "SCANNED FOLDERS",
+                    stringResource(R.string.scanned_folders),
                     color = muted,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
@@ -146,14 +150,14 @@ internal fun FoldersDestination(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "CUE & Playlists",
+                                stringResource(R.string.playlists),
                                 color = foreground,
                                 fontWeight = FontWeight.Medium,
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1
                             )
                             Text(
-                                "Virtual library entries",
+                                stringResource(R.string.virtual_library_entries),
                                 color = muted,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1
@@ -171,7 +175,7 @@ internal fun FoldersDestination(
             if (folderSummaries.isEmpty() && folders.isEmpty() && !folderSummaryLoading) {
                 item(key = "empty-folders") {
                     Text(
-                        "No folders added. Add music folders in Settings → Library.",
+                        stringResource(R.string.no_folders_in_library),
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -179,7 +183,7 @@ internal fun FoldersDestination(
             } else if (folderSummaries.isEmpty() && !folderSummaryLoading) {
                 item(key = "empty-index") {
                     Text(
-                        "No songs indexed yet. Scan the Library after adding music folders in Settings → Library.",
+                        stringResource(R.string.no_songs_indexed_scan),
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -202,7 +206,7 @@ internal fun FoldersDestination(
                 val folderCount = summary.trackCount
                 val displayName = path.substringAfterLast('/').ifBlank { path }
                 val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "")
-                    .ifBlank { "FLOWERY LIBRARY" }
+                    .ifBlank { resourceContext.getString(R.string.flowery_library) }
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable {
@@ -248,13 +252,13 @@ internal fun FoldersDestination(
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            if (selectedPlaylistSource != null) "Back to Playlist" else "Back to Library",
+                            if (selectedPlaylistSource != null) stringResource(R.string.back_to_playlist) else stringResource(R.string.back_to_library),
                             tint = foreground
                         )
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            selectedName ?: "Playlist",
+                            selectedName ?: stringResource(R.string.playlist),
                             color = foreground,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -265,7 +269,7 @@ internal fun FoldersDestination(
                             if (selectedEntries != null) {
                                 "${selectedPlaylistSource?.substringAfterLast('.')?.uppercase()} · ${selectedEntries.size} tracks"
                             } else {
-                                "Imported playlists"
+                                stringResource(R.string.imported_playlists)
                             },
                             color = muted,
                             style = MaterialTheme.typography.labelMedium
@@ -304,7 +308,7 @@ internal fun FoldersDestination(
                         }
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            "Open playlist",
+                            stringResource(R.string.open_playlist),
                             tint = muted,
                             modifier = Modifier.graphicsLayer { rotationZ = 180f }
                         )
@@ -313,7 +317,7 @@ internal fun FoldersDestination(
                 if (playlistGroups.isEmpty()) {
                     item(key = "empty-playlists") {
                         Text(
-                            "No successfully scanned playlists. Scan the Library after adding music folders.",
+                            stringResource(R.string.no_playlists_scanned),
                             color = muted,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
@@ -326,7 +330,7 @@ internal fun FoldersDestination(
                 ) { item ->
                     TrackTextRow(
                         title = item.title,
-                        subtitle = item.artist.ifBlank { "Unknown artist" },
+                        subtitle = item.artist.ifBlank { resourceContext.getString(R.string.unknown_artist) },
                         foreground = foreground,
                         muted = muted,
                         playing = selectedTrack?.let {
@@ -383,7 +387,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: "Unable to load this folder from the library index."
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_folder_index)
             } finally {
                 pageLoading = false
             }
@@ -413,7 +417,7 @@ internal fun FoldersDestination(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        pageError = error.message ?: "Unable to load more songs."
+                        pageError = error.message ?: resourceContext.getString(R.string.unable_load_more_songs)
                         hasMoreSongs = false
                     } finally {
                         pageLoading = false
@@ -435,7 +439,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: "Unable to load category groups."
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_category_groups)
                 virtualGroups = emptyList()
             } finally {
                 groupLoading = false
@@ -457,7 +461,7 @@ internal fun FoldersDestination(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pageError = error.message ?: "Unable to load category tracks."
+                pageError = error.message ?: resourceContext.getString(R.string.unable_load_category_tracks)
             } finally {
                 groupPageLoading = false
             }
@@ -476,7 +480,7 @@ internal fun FoldersDestination(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            pageError = error.message ?: "Unable to load more category tracks."
+                            pageError = error.message ?: resourceContext.getString(R.string.unable_load_more_category_tracks)
                             hasMoreGroupTracks = false
                         } finally {
                             groupPageLoading = false
@@ -490,9 +494,9 @@ internal fun FoldersDestination(
             else -> emptyList()
         }
         val visibleCountLabel = when {
-            browseCategory == LibraryBrowseCategory.SONGS -> "$folderTrackCount songs"
-            selectedVirtualGroup != null -> "${virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size} songs"
-            else -> "${virtualGroups.size} ${browseCategory.label.lowercase()}"
+            browseCategory == LibraryBrowseCategory.SONGS -> stringResource(R.string.songs_count, folderTrackCount)
+            selectedVirtualGroup != null -> stringResource(R.string.songs_count, virtualGroups.firstOrNull { it.name == selectedVirtualGroup }?.trackCount ?: pagedGroupTracks.size)
+            else -> stringResource(R.string.category_count, virtualGroups.size, browseCategory.localizedLabel().lowercase())
         }
 
         LazyColumn(
@@ -507,7 +511,7 @@ internal fun FoldersDestination(
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            if (selectedVirtualGroup != null) "Back to ${browseCategory.label}" else "Back to Library",
+                            if (selectedVirtualGroup != null) resourceContext.getString(R.string.back_to_category_format, browseCategory.localizedLabel()) else resourceContext.getString(R.string.back_to_library),
                             tint = foreground
                         )
                     }
@@ -533,7 +537,7 @@ internal fun FoldersDestination(
                     ) {
                         Icon(
                             Icons.Default.Refresh,
-                            "Refresh folder",
+                            resourceContext.getString(R.string.refresh_folder),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.graphicsLayer {
                                 rotationZ = if (libraryScanActive) refreshRotation else 0f
@@ -559,7 +563,7 @@ internal fun FoldersDestination(
                                 selectedVirtualGroup = null
                                 folderListState.requestScrollToItem(0)
                             },
-                            label = { Text(category.label) }
+                            label = { Text(category.localizedLabel()) }
                         )
                     }
                 }
@@ -569,9 +573,9 @@ internal fun FoldersDestination(
                 items(virtualGroups, key = { "${browseCategory.name}:${it.name}" }) { group ->
                     val groupName = group.name
                     val subtitle = when (browseCategory) {
-                        LibraryBrowseCategory.ARTISTS -> "${group.trackCount} songs"
-                        LibraryBrowseCategory.ALBUMS -> "${group.trackCount} songs · ${group.artistLabel}"
-                        LibraryBrowseCategory.GENRES -> "${group.trackCount} songs"
+                        LibraryBrowseCategory.ARTISTS -> stringResource(R.string.songs_count, group.trackCount)
+                        LibraryBrowseCategory.ALBUMS -> stringResource(R.string.songs_with_artist_count, group.trackCount, group.artistLabel)
+                        LibraryBrowseCategory.GENRES -> stringResource(R.string.songs_count, group.trackCount)
                         LibraryBrowseCategory.SONGS -> ""
                     }
                     Row(
@@ -599,7 +603,7 @@ internal fun FoldersDestination(
                 }
             } else {
                 items(visibleTracks, key = { "track:${LibraryIndexStore.stableKey(it)}" }) { track ->
-                    val displayArtist = track.artist.ifBlank { "Unknown artist" }
+                    val displayArtist = track.artist.ifBlank { resourceContext.getString(R.string.unknown_artist) }
                     val queueCategory = browseCategory.name
                     val queueGroup = selectedVirtualGroup
                     TrackTextRow(
@@ -639,7 +643,7 @@ internal fun FoldersDestination(
             if (browseCategory == LibraryBrowseCategory.SONGS && pagedSongs.isEmpty() && !pageLoading) {
                 item(key = "empty-folder") {
                     Text(
-                        pageError ?: "No songs indexed in this folder. Use Refresh to update the library.",
+                        pageError ?: stringResource(R.string.no_songs_in_folder_refresh),
                         color = muted,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -663,6 +667,14 @@ internal fun FoldersDestination(
             }
         }
     }
+}
+
+@Composable
+private fun LibraryBrowseCategory.localizedLabel(): String = when (this) {
+    LibraryBrowseCategory.SONGS -> stringResource(R.string.songs)
+    LibraryBrowseCategory.ARTISTS -> stringResource(R.string.artists)
+    LibraryBrowseCategory.ALBUMS -> stringResource(R.string.albums)
+    LibraryBrowseCategory.GENRES -> stringResource(R.string.genres)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -701,7 +713,7 @@ private fun TrackTextRow(
         if (playing) {
             Icon(
                 Icons.Default.GraphicEq,
-                "Playing",
+                stringResource(R.string.playing),
                 tint = MaterialTheme.colorScheme.primary
             )
         }

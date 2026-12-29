@@ -35,6 +35,7 @@ class UsbLibusbSessionTest {
         assertTrue(result.exceptionOrNull()?.message?.contains("requested 44100 Hz, device reports 48000 Hz") == true)
         assertTrue(fake.rawRequests.contains("34:1:256:3:3"))
         assertTrue(fake.rawRequests.contains("162:129:256:3:3"))
+        assertEquals(listOf(0x44.toByte(), 0xAC.toByte(), 0x00.toByte()), fake.uac1SetPayloads.single().toList())
         assertEquals("uac1:44100", fake.writes.last())
         val snapshot = session.lastClockNegotiationSnapshot()
         assertEquals("unconfirmed", snapshot?.confidence)
@@ -278,6 +279,7 @@ class UsbLibusbSessionTest {
         val writes = mutableListOf<String>()
         val requests = mutableListOf<String>()
         val rawRequests = mutableListOf<String>()
+        val uac1SetPayloads = mutableListOf<ByteArray>()
         var failNextSourceWrite = false
         var failSourceRestore = false
         var failUac1Readback = false
@@ -299,6 +301,7 @@ class UsbLibusbSessionTest {
             if (requestType == 0x22 && request == 0x01 && value == 0x0100 &&
                 index in 1..127 && length == 3
             ) {
+                uac1SetPayloads += buffer.copyOf(length)
                 uac1CurrentRate = readU24(buffer)
                 writes += "uac1:$uac1CurrentRate"
                 return 3

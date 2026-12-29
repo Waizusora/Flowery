@@ -1,5 +1,9 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
@@ -23,7 +27,7 @@ import androidx.compose.ui.unit.dp
 private fun decodeArtworkPreview(encoded: String): androidx.compose.ui.graphics.ImageBitmap? {
     if (encoded.isBlank()) return null
     return runCatching {
-        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val bytes = decodeArtworkBase64(encoded)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0)
@@ -40,29 +44,29 @@ private fun decodeArtworkPreview(encoded: String): androidx.compose.ui.graphics.
 internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferenceState, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Audio File Information", color = MaterialTheme.colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.audio_file_information), color = MaterialTheme.colorScheme.onSurface) },
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "File" to tag.fileName, "Title" to tag.title, "Artist" to tag.artist,
-                    "Album" to tag.album, "Album artist" to tag.albumArtist, "Genre" to tag.genre,
-                    "Year" to tag.year, "Track" to tag.track, "Disc" to tag.disc,
-                    "Composer" to tag.composer, "Comment" to tag.comment, "Tag type" to tag.tagType,
-                    "Container" to tag.fileType, "Embedded lyrics" to tag.lyrics,
-                    "Artwork" to if (tag.pictureBase64.isBlank()) "Not embedded" else tag.pictureMime,
-                    "Tag writing" to if (tag.writable) "Supported by Lofty" else "Read-only for this format",
+                    "File" to tag.fileName, stringResource(R.string.tag_title) to tag.title, stringResource(R.string.tag_artist) to tag.artist,
+                    "Album" to tag.album, stringResource(R.string.album_artist) to tag.albumArtist, "Genre" to tag.genre,
+                    stringResource(R.string.year) to tag.year, stringResource(R.string.track) to tag.track, stringResource(R.string.disc) to tag.disc,
+                    stringResource(R.string.composer) to tag.composer, stringResource(R.string.comment) to tag.comment, stringResource(R.string.tag_type) to tag.tagType,
+                    stringResource(R.string.container) to tag.fileType, stringResource(R.string.embedded_lyrics) to tag.lyrics,
+                    stringResource(R.string.artwork) to if (tag.pictureBase64.isBlank()) stringResource(R.string.not_embedded) else tag.pictureMime,
+                    stringResource(R.string.tag_writing) to if (tag.writable) stringResource(R.string.supported_by_lofty) else stringResource(R.string.read_only_for_format),
                     "Sample rate" to tag.sampleRate.takeIf { it > 0 }?.let { "$it Hz" }.orEmpty(),
                     "Bit depth" to tag.bitDepth.takeIf { it > 0 }?.let { "$it bit" }.orEmpty(),
                     "Channels" to tag.channels.takeIf { it > 0 }?.toString().orEmpty(),
                     "Bitrate" to tag.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" }.orEmpty(),
                     "Duration" to tag.durationMs.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60000, (it / 1000) % 60) }.orEmpty(),
-                    "ReplayGain track gain" to tag.replayGainTrackGain,
-                    "ReplayGain track peak" to tag.replayGainTrackPeak,
-                    "ReplayGain album gain" to tag.replayGainAlbumGain,
-                    "ReplayGain album peak" to tag.replayGainAlbumPeak
+                    stringResource(R.string.replaygain_track_gain) to tag.replayGainTrackGain,
+                    stringResource(R.string.replaygain_track_peak) to tag.replayGainTrackPeak,
+                    stringResource(R.string.replaygain_album_gain) to tag.replayGainAlbumGain,
+                    stringResource(R.string.replaygain_album_peak) to tag.replayGainAlbumPeak
                 ).forEach { (label, value) ->
                     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium,
@@ -70,27 +74,27 @@ internal fun TagInfoDialog(tag: AudioTag, replayGainSettings: ReplayGainPreferen
                 }
                 val replayGainPlan = calculateReplayGainDisplay(tag, replayGainSettings)
                 HorizontalDivider()
-                Text("REPLAYGAIN PROCESSING", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text("Selected mode: ${replayGainPlan.modeLabel}", style = MaterialTheme.typography.bodyMedium)
-                Text("Effective gain: ${"%+.2f dB".format(java.util.Locale.ROOT, replayGainPlan.effectiveGainDb)}", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.replaygain_processing), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.selected_mode_format, replayGainPlan.modeLabel), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.effective_gain_format, "%+.2f dB".format(java.util.Locale.ROOT, replayGainPlan.effectiveGainDb)), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Peak protection: " + when {
-                        replayGainPlan.modeLabel == "Off" -> "Not active (ReplayGain is Off)"
-                        !replayGainPlan.clippingPreventionEnabled -> "Off"
-                        !replayGainPlan.peakMetadataAvailable -> "Enabled, but no valid peak tag is available"
-                        replayGainPlan.peakLimitApplied -> "Applied"
-                        else -> "Enabled; no gain reduction required"
-                    },
+                    stringResource(R.string.peak_protection_format, when {
+                        replayGainPlan.modeLabel == "Off" -> stringResource(R.string.not_active_replaygain_off)
+                        !replayGainPlan.clippingPreventionEnabled -> stringResource(R.string.off)
+                        !replayGainPlan.peakMetadataAvailable -> stringResource(R.string.enabled_no_valid_peak)
+                        replayGainPlan.peakLimitApplied -> stringResource(R.string.applied)
+                        else -> stringResource(R.string.enabled_no_gain_reduction)
+                    }),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "ReplayGain is applied to Android AAudio playback only. USB Direct bypasses this processing.",
+                    stringResource(R.string.replaygain_android_aaudio_only),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
     )
 }
 
@@ -103,6 +107,9 @@ internal fun TagEditorDialog(
     onAddArtwork: (Uri, (ByteArray?, String?, String?) -> Unit) -> Unit,
     onSearchArtwork: (AudioTag, (ByteArray?, String?, String?) -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     var title by remember(tag) { mutableStateOf(tag.title) }
     var artist by remember(tag) { mutableStateOf(tag.artist) }
     var album by remember(tag) { mutableStateOf(tag.album) }
@@ -122,15 +129,15 @@ internal fun TagEditorDialog(
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             artworkBusy = true
-            artworkStatus = "Loading selected image…"
+            artworkStatus = resourceContext.getString(R.string.loading_selected_image)
             onAddArtwork(uri) { bytes, mime, error ->
                 artworkBusy = false
                 if (bytes != null && mime != null) {
                     pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                     pictureMime = mime
-                    artworkStatus = "Artwork selected"
+                    artworkStatus = resourceContext.getString(R.string.artwork_selected)
                 } else {
-                    artworkStatus = error ?: "Unable to load selected image"
+                    artworkStatus = error ?: resourceContext.getString(R.string.unable_to_load_selected_image)
                 }
             }
         }
@@ -153,7 +160,7 @@ internal fun TagEditorDialog(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("ALBUM ART", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.album_art), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -162,7 +169,7 @@ internal fun TagEditorDialog(
                         if (artworkBitmap != null) {
                             Image(
                                 bitmap = artworkBitmap,
-                                contentDescription = "Album artwork preview",
+                                contentDescription = stringResource(R.string.album_artwork_preview),
                                 modifier = Modifier.size(104.dp),
                                 contentScale = ContentScale.Crop
                             )
@@ -173,7 +180,7 @@ internal fun TagEditorDialog(
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text("No artwork", style = MaterialTheme.typography.labelSmall)
+                                    Text(stringResource(R.string.no_artwork), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -182,22 +189,22 @@ internal fun TagEditorDialog(
                                 TextButton(
                                     enabled = !artworkBusy,
                                     onClick = { artworkPicker.launch(arrayOf("image/*")) }
-                                ) { Text("ADD") }
+                                ) { Text(stringResource(R.string.add)) }
                                 TextButton(
                                     enabled = !artworkBusy && pictureBase64.isNotBlank(),
                                     onClick = {
                                         pictureBase64 = ""
                                         pictureMime = ""
-                                        artworkStatus = "Artwork will be removed when saved"
+                                        artworkStatus = resourceContext.getString(R.string.artwork_removed_when_saved)
                                     }
-                                ) { Text("Remove") }
+                                ) { Text(stringResource(R.string.remove)) }
                             }
                             TextButton(
                                 enabled = !artworkBusy && album.isNotBlank() &&
                                     (albumArtist.isNotBlank() || artist.isNotBlank()),
                                 onClick = {
                                     artworkBusy = true
-                                    artworkStatus = "Searching MusicBrainz and Cover Art Archive…"
+                                    artworkStatus = resourceContext.getString(R.string.searching_artwork_sources)
                                     onSearchArtwork(
                                         tag.copy(album = album, albumArtist = albumArtist, artist = artist)
                                     ) { bytes, mime, error ->
@@ -205,30 +212,30 @@ internal fun TagEditorDialog(
                                         if (bytes != null && mime != null) {
                                             pictureBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                                             pictureMime = mime
-                                            artworkStatus = "Album artwork downloaded"
+                                            artworkStatus = resourceContext.getString(R.string.album_artwork_downloaded)
                                         } else {
-                                            artworkStatus = error ?: "No album artwork found"
+                                            artworkStatus = error ?: resourceContext.getString(R.string.no_album_artwork_found)
                                         }
                                     }
                                 }
-                            ) { Text(if (artworkBusy) "Searching…" else "Search") }
+                            ) { Text(if (artworkBusy) stringResource(R.string.searching) else stringResource(R.string.search)) }
                         }
                     }
                     if (artworkStatus.isNotBlank()) {
                         Text(artworkStatus, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TagEditorField("Title", title) { title = it }
-                    TagEditorField("Artist", artist) { artist = it }
+                    TagEditorField(stringResource(R.string.tag_title), title) { title = it }
+                    TagEditorField(stringResource(R.string.tag_artist), artist) { artist = it }
                     TagEditorField("Album", album) { album = it }
-                    TagEditorField("Album artist", albumArtist) { albumArtist = it }
+                    TagEditorField(stringResource(R.string.album_artist), albumArtist) { albumArtist = it }
                     TagEditorField("Genre", genre) { genre = it }
-                    TagEditorField("Year / release date", year) { year = it }
-                    TagEditorField("Track number", track) { track = it }
-                    TagEditorField("Disc number", disc) { disc = it }
-                    TagEditorField("Composer", composer) { composer = it }
-                    TagEditorField("Comment", comment, singleLine = false) { comment = it }
-                    TagEditorField("Lyrics", lyrics, singleLine = false) { lyrics = it }
+                    TagEditorField(stringResource(R.string.year_release_date), year) { year = it }
+                    TagEditorField(stringResource(R.string.track_number), track) { track = it }
+                    TagEditorField(stringResource(R.string.disc_number), disc) { disc = it }
+                    TagEditorField(stringResource(R.string.composer), composer) { composer = it }
+                    TagEditorField(stringResource(R.string.comment), comment, singleLine = false) { comment = it }
+                    TagEditorField(stringResource(R.string.lyrics), lyrics, singleLine = false) { lyrics = it }
                     Text(
                         "Artwork is embedded as the front cover. Unsupported image data or read-only tag formats will be rejected when saving.",
                         style = MaterialTheme.typography.labelSmall,
@@ -240,7 +247,7 @@ internal fun TagEditorDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+                    TextButton(onClick = onDismiss, enabled = !isSaving) { Text(stringResource(R.string.cancel)) }
                     TextButton(
                         enabled = !isSaving,
                         onClick = {
@@ -253,7 +260,7 @@ internal fun TagEditorDialog(
                                 pictureBase64 = pictureBase64, pictureMime = pictureMime
                             ))
                         }
-                    ) { Text(if (isSaving) "Saving…" else "Save") }
+                    ) { Text(if (isSaving) stringResource(R.string.saving) else stringResource(R.string.save)) }
                 }
             }
         }
@@ -261,10 +268,10 @@ internal fun TagEditorDialog(
     if (showReadOnlyTagDialog) {
         AlertDialog(
             onDismissRequest = { showReadOnlyTagDialog = false },
-            title = { Text("Read Only Tag") },
+            title = { Text(stringResource(R.string.read_only_tag)) },
             confirmButton = {
                 TextButton(onClick = { showReadOnlyTagDialog = false }) {
-                    Text("OK")
+                    Text(stringResource(R.string.ok))
                 }
             },
             containerColor = MaterialTheme.colorScheme.surface,

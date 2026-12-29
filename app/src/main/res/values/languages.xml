@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="app_language_codes">
+        <item>system</item>
+        <item>en</item>
+        <item>id</item>
+    </string-array>
+    <string-array name="app_language_labels">
+        <item>@string/system_default</item>
+        <item>@string/english</item>
+        <item>@string/bahasa_indonesia</item>
+    </string-array>
+</resources>

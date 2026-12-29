@@ -64,7 +64,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeValidateUac2
             return std::ptr::null_mut();
         }
     };
-    let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+    let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
         Ok(value) => value,
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -195,7 +195,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
-        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
             Ok(value) => value,
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -373,7 +373,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeStartUsbIsoc
                 return -1;
             }
         };
-        let descriptors = match env.convert_byte_array(&descriptor_snapshot) {
+        let descriptors = match jbytes_limited(env, &descriptor_snapshot, MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES, "USB descriptor snapshot") {
             Ok(value) => value,
             Err(error) => {
                 let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error.to_string());
@@ -1163,7 +1163,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativePlanUsbOutpu
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{Picture, PictureType};
-use lofty::tag::{ItemKey, Tag};
+use lofty::tag::{ItemKey, Tag, TagExt, TagType};
 use std::fs;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
@@ -1178,8 +1178,33 @@ fn temporary_audio_path(temp_dir: &str, extension: &str) -> PathBuf {
     PathBuf::from(temp_dir).join(format!("flowery-tag-{}-{}.{}", std::process::id(), id, safe_extension))
 }
 
+const MAX_ARTWORK_BYTES: usize = 25 * 1024 * 1024;
+const MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES: usize = 1024 * 1024;
+
+fn checked_jbyte_array_len(len: usize, max_len: usize, label: &str) -> Result<usize, String> {
+    if len > max_len {
+        return Err(format!("{label} exceeds the {} MiB limit", max_len / (1024 * 1024)));
+    }
+    Ok(len)
+}
+
 fn jbytes(env: &mut Env<'_>, input: &JByteArray) -> Result<Vec<u8>, String> {
+    jbytes_limited(
+        env,
+        input,
+        MAX_USB_DESCRIPTOR_SNAPSHOT_BYTES,
+        "USB descriptor snapshot",
+    )
+}
+
+fn jbytes_limited(
+    env: &mut Env<'_>,
+    input: &JByteArray,
+    max_len: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
     let len = input.len(env).map_err(|e| e.to_string())?;
+    let len = checked_jbyte_array_len(len, max_len, label)?;
     let mut signed = vec![0_i8; len];
     input.get_region(env, 0, &mut signed).map_err(|e| e.to_string())?;
     Ok(signed.into_iter().map(|v| v as u8).collect())
@@ -1196,13 +1221,119 @@ fn write_text_to_java(env: &mut Env<'_>, value: &str) -> jstring {
     }
 }
 
+fn read_ape_front_cover(path: &std::path::Path) -> Option<Picture> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if file_len < 32 {
+        return None;
+    }
+
+    // APEv2 normally ends immediately before an optional ID3v1/Lyrics3 trailer.
+    // Search a bounded tail window rather than loading a potentially large audio
+    // file solely to find the footer.
+    const SEARCH_WINDOW: u64 = 16 * 1024 * 1024;
+    let window_start = file_len.saturating_sub(SEARCH_WINDOW);
+    let window_len = usize::try_from(file_len - window_start).ok()?;
+    file.seek(SeekFrom::Start(window_start)).ok()?;
+    let mut tail = vec![0; window_len];
+    file.read_exact(&mut tail).ok()?;
+    if tail.len() < 32 {
+        return None;
+    }
+
+    for footer_offset in (0..=tail.len() - 32).rev() {
+        if tail.get(footer_offset..footer_offset + 8)? != b"APETAGEX" {
+            continue;
+        }
+
+        let footer = &tail[footer_offset..footer_offset + 32];
+        let version = u32::from_le_bytes(footer[8..12].try_into().ok()?);
+        let tag_size = u32::from_le_bytes(footer[12..16].try_into().ok()?) as usize;
+        let item_count = u32::from_le_bytes(footer[16..20].try_into().ok()?) as usize;
+        let footer_flags = u32::from_le_bytes(footer[20..24].try_into().ok()?);
+
+        const CONTAINS_FOOTER: u32 = 1 << 30;
+        if !matches!(version, 1000 | 2000)
+            || footer_flags & CONTAINS_FOOTER == 0
+            || tag_size < 32
+            || item_count > 1_000_000
+        {
+            continue;
+        }
+
+        let tag_end = footer_offset.checked_add(32)?;
+        let Some(mut cursor) = tag_end.checked_sub(tag_size) else {
+            continue;
+        };
+        if cursor > footer_offset {
+            continue;
+        }
+
+        for _ in 0..item_count {
+            let Some(value_size_bytes) = tail.get(cursor..cursor + 4) else {
+                break;
+            };
+            let value_size =
+                u32::from_le_bytes(value_size_bytes.try_into().ok()?) as usize;
+            cursor += 4;
+
+            let Some(item_flags_bytes) = tail.get(cursor..cursor + 4) else {
+                break;
+            };
+            let item_flags = u32::from_le_bytes(item_flags_bytes.try_into().ok()?);
+            cursor += 4;
+
+            let key_end = tail.get(cursor..footer_offset)?
+                .iter()
+                .position(|byte| *byte == 0)
+                .map(|offset| cursor + offset)?;
+            let key = std::str::from_utf8(tail.get(cursor..key_end)?).ok()?;
+            cursor = key_end + 1;
+
+            let value_end = cursor.checked_add(value_size)?;
+            let value = tail.get(cursor..value_end)?;
+            cursor = value_end;
+
+            // APE item value type 1 is binary. Only the front-cover key is
+            // surfaced as the selected album artwork in Flowery.
+            if key.eq_ignore_ascii_case("Cover Art (Front)")
+                && ((item_flags >> 1) & 0b11) == 1
+            {
+                if let Ok(picture) = Picture::from_ape_bytes(key, value) {
+                    if picture.pic_type() == PictureType::CoverFront {
+                        return Some(picture);
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn encode_artwork_base64(data: &[u8], max_len: usize) -> Option<String> {
+    (data.len() <= max_len)
+        .then(|| base64::engine::general_purpose::STANDARD.encode(data))
+}
+
 fn tag_json(path: &std::path::Path) -> Result<String, String> {
     let tagged = lofty::read_from_path(path).map_err(|e| format!("Lofty could not read this file: {e}"))?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     let value = if let Some(tag) = tag {
-        let picture = tag.pictures().iter()
-            .find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront)
-            .or_else(|| tag.pictures().first());
+        // Lofty's generic Tag view does not expose APEv2 cover items through
+        // Tag::pictures(); APE stores them as binary "Cover Art (...)" items.
+        let ape_picture = if tag.tag_type() == TagType::Ape {
+            read_ape_front_cover(path)
+        } else {
+            None
+        };
+        let picture = ape_picture.as_ref().or_else(|| {
+            tag.pictures().iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or_else(|| tag.pictures().first())
+        });
         serde_json::json!({
             "title": tag.get_string(ItemKey::TrackTitle).unwrap_or_default(),
             "artist": tag.get_string(ItemKey::TrackArtist).unwrap_or_default(),
@@ -1220,7 +1351,7 @@ fn tag_json(path: &std::path::Path) -> Result<String, String> {
             "replayGainAlbumGain": tag.get_string(ItemKey::ReplayGainAlbumGain).unwrap_or_default(),
             "replayGainAlbumPeak": tag.get_string(ItemKey::ReplayGainAlbumPeak).unwrap_or_default(),
             "pictureMime": picture.and_then(|p| p.mime_type()).map(|mime| format!("{mime:?}")).unwrap_or_default(),
-            "pictureBase64": picture.map(|p| base64::engine::general_purpose::STANDARD.encode(p.data())).unwrap_or_default(),
+            "pictureBase64": picture.and_then(|p| encode_artwork_base64(p.data(), MAX_ARTWORK_BYTES)).unwrap_or_default(),
             "tagType": format!("{:?}", tag.tag_type()),
             "fileType": format!("{:?}", tagged.file_type()),
             "sampleRate": tagged.properties().sample_rate(),
@@ -1286,11 +1417,25 @@ fn write_tags_to_path(path: &std::path::Path, values: Vec<String>, artwork: Vec<
     let lyric_key = if tag.tag_type() == lofty::tag::TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
     set_tag_text(tag, lyric_key, values.next().unwrap_or_default());
     replace_album_artwork(tag, &artwork)?;
-    // Save through Lofty's path API. Its generic save_to() API requires an
-    // already-open read/write handle; File::create() truncates the source first
-    // and opens it write-only, which is not a valid in-place update workflow.
-    tagged.save_to_path(path, WriteOptions::default().implicit_truncation(false))
-        .map_err(|e| format!("Lofty could not write tags without truncation: {e}"))?;
+    // Lofty 0.26.0's generic Tag writer omits Tag::pictures() for APEv2.
+    // Convert through ApeTag directly so Cover Art items are merged into the
+    // binary APE item list instead of silently dropping the artwork.
+    let ape_tag = if tag_type == TagType::Ape {
+        Some(tag.clone())
+    } else {
+        None
+    };
+    let write_options = WriteOptions::default().implicit_truncation(false);
+    if let Some(tag) = ape_tag {
+        let concrete: lofty::ape::ApeTag = tag.into();
+        concrete.save_to_path(path, write_options)
+            .map_err(|e| format!("Lofty could not write APEv2 tags without truncation: {e}"))?;
+    } else {
+        // The generic path API requires an already-open read/write handle;
+        // File::create() truncates the source before opening it write-only.
+        tagged.save_to_path(path, write_options)
+            .map_err(|e| format!("Lofty could not write tags without truncation: {e}"))?;
+    }
 
     Ok(())
 }
@@ -1299,10 +1444,53 @@ fn copy_descriptor_to_temp(fd: i32, extension: &str, temp_dir: &str) -> Result<P
     if fd < 0 { return Err("Invalid audio document descriptor".to_string()); }
     let duplicate = unsafe { libc::dup(fd) };
     if duplicate < 0 { return Err(format!("Unable to duplicate audio descriptor: {}", std::io::Error::last_os_error())); }
+
+    // dup() shares the open-file-description offset with the caller. Read the
+    // complete document from byte zero, then restore the caller's prior offset.
+    let current_offset = unsafe { libc::lseek(duplicate, 0, libc::SEEK_CUR) };
+    let restore_offset = if current_offset >= 0 {
+        if unsafe { libc::lseek(duplicate, 0, libc::SEEK_SET) } < 0 {
+            let error = std::io::Error::last_os_error();
+            unsafe { libc::close(duplicate); }
+            return Err(format!("Unable to rewind audio document descriptor: {error}"));
+        }
+        Some(current_offset)
+    } else {
+        let error = std::io::Error::last_os_error();
+        // Some SAF providers expose a pipe rather than a seekable file. Keep
+        // their previous streaming behavior; only regular/seekable descriptors
+        // can be rewound and have their caller offset restored.
+        if error.raw_os_error() == Some(libc::ESPIPE) {
+            None
+        } else {
+            unsafe { libc::close(duplicate); }
+            return Err(format!("Unable to inspect audio document descriptor offset: {error}"));
+        }
+    };
+
     let mut source = unsafe { std::fs::File::from_raw_fd(duplicate) };
     let path = temporary_audio_path(temp_dir, extension);
-    let mut destination = fs::File::create(&path).map_err(|e| format!("Unable to stage audio file: {e}"))?;
-    std::io::copy(&mut source, &mut destination).map_err(|e| format!("Unable to copy audio document: {e}"))?;
+    let copy_result = (|| -> Result<(), String> {
+        let mut destination = fs::File::create(&path)
+            .map_err(|e| format!("Unable to stage audio file: {e}"))?;
+        std::io::copy(&mut source, &mut destination)
+            .map_err(|e| format!("Unable to copy audio document: {e}"))?;
+        destination.sync_all()
+            .map_err(|e| format!("Unable to flush staged audio file: {e}"))?;
+        Ok(())
+    })();
+
+    if let Some(offset) = restore_offset {
+        if unsafe { libc::lseek(duplicate, offset, libc::SEEK_SET) } < 0 {
+            let error = std::io::Error::last_os_error();
+            let _ = fs::remove_file(&path);
+            return Err(format!("Unable to restore audio document descriptor offset: {error}"));
+        }
+    }
+    if let Err(error) = copy_result {
+        let _ = fs::remove_file(&path);
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -1399,14 +1587,10 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
             Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
         }
     }
-    let artwork = match jbytes(env, &artwork) {
+    let artwork = match jbytes_limited(env, &artwork, MAX_ARTWORK_BYTES, "Album artwork") {
         Ok(value) => value,
         Err(error) => { let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", error); return std::ptr::null_mut(); }
     };
-    if artwork.len() > 25 * 1024 * 1024 {
-        let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException", "Album artwork exceeds the 25 MiB limit");
-        return std::ptr::null_mut();
-    }
     let ext = values.remove(0);
     let temp_dir = values.remove(0);
     let path = match copy_descriptor_to_temp(file_descriptor, &ext, &temp_dir) {
@@ -1426,6 +1610,39 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeWriteTagsFro
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+
+#[cfg(test)]
+mod jni_byte_array_limit_tests {
+    use super::*;
+
+    #[test]
+    fn byte_array_limit_accepts_empty_and_exact_boundary() {
+        const LIMIT: usize = 25 * 1024 * 1024;
+        assert_eq!(checked_jbyte_array_len(0, LIMIT, "Album artwork"), Ok(0));
+        assert_eq!(checked_jbyte_array_len(LIMIT, LIMIT, "Album artwork"), Ok(LIMIT));
+    }
+
+    #[test]
+    fn byte_array_limit_rejects_oversized_input_before_copy() {
+        const LIMIT: usize = 25 * 1024 * 1024;
+        let error = checked_jbyte_array_len(LIMIT + 1, LIMIT, "Album artwork").unwrap_err();
+        assert!(error.contains("25 MiB"));
+    }
+
+    #[test]
+    fn artwork_base64_encoding_is_bounded() {
+        assert_eq!(encode_artwork_base64(&[1, 2, 3], 3).as_deref(), Some("AQID"));
+        assert_eq!(encode_artwork_base64(&[1, 2, 3, 4], 3), None);
+    }
+
+    #[test]
+    fn descriptor_snapshot_limit_is_one_mib() {
+        const LIMIT: usize = 1024 * 1024;
+        assert_eq!(checked_jbyte_array_len(LIMIT, LIMIT, "USB descriptor snapshot"), Ok(LIMIT));
+        assert!(checked_jbyte_array_len(LIMIT + 1, LIMIT, "USB descriptor snapshot")
+            .unwrap_err().contains("1 MiB"));
+    }
+}
 
 #[cfg(test)]
 mod artwork_tag_tests {
@@ -1460,5 +1677,175 @@ mod artwork_tag_tests {
 
         assert_eq!(tag.pictures().len(), 1);
         assert_eq!(tag.pictures()[0].pic_type(), PictureType::CoverFront);
+    }
+
+    fn metadata_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("metadata")
+            .join(name)
+    }
+
+    fn metadata_values() -> Vec<String> {
+        [
+            "Flowery regression title",
+            "Flowery regression artist",
+            "Flowery regression album",
+            "Flowery regression album artist",
+            "Regression genre",
+            "2024",
+            "3",
+            "2",
+            "Regression comment",
+            "Regression composer",
+            "Regression lyrics line 1\nRegression lyrics line 2",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    }
+
+    fn assert_metadata_round_trip(fixture: &str, extension: &str) {
+        let source = metadata_fixture(fixture);
+        assert!(source.is_file(), "missing metadata fixture: {}", source.display());
+        let target = std::env::temp_dir().join(format!(
+            "flowery-metadata-roundtrip-{}-{}.{}",
+            std::process::id(),
+            TAG_TEMP_ID.fetch_add(1, Ordering::Relaxed),
+            extension
+        ));
+        fs::copy(&source, &target).unwrap();
+
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jx1sAAAAASUVORK5CYII=")
+            .unwrap();
+        let expected_picture = base64::engine::general_purpose::STANDARD.encode(&png);
+        let result = write_tags_to_path(&target, metadata_values(), png);
+        assert!(result.is_ok(), "{fixture}: {result:?}");
+
+        let json: serde_json::Value = serde_json::from_str(&tag_json(&target).unwrap()).unwrap();
+        for (field, expected) in [
+            ("title", "Flowery regression title"),
+            ("artist", "Flowery regression artist"),
+            ("album", "Flowery regression album"),
+            ("albumArtist", "Flowery regression album artist"),
+            ("genre", "Regression genre"),
+            ("year", "2024"),
+            ("track", "3"),
+            ("disc", "2"),
+            ("comment", "Regression comment"),
+            ("composer", "Regression composer"),
+            ("lyrics", "Regression lyrics line 1\nRegression lyrics line 2"),
+        ] {
+            assert_eq!(json[field].as_str(), Some(expected), "{fixture}: field {field}");
+        }
+        assert_eq!(
+            json["pictureBase64"].as_str(),
+            Some(expected_picture.as_str()),
+            "{fixture}: written front cover bytes did not round-trip exactly"
+        );
+
+        let _ = fs::remove_file(target);
+    }
+
+    #[test]
+    fn aac_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.aac", "aac");
+    }
+
+    #[test]
+    fn aiff_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.aiff", "aiff");
+    }
+
+    #[test]
+    fn ape_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.ape", "ape");
+    }
+
+    #[test]
+    fn dff_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.dff", "dff");
+    }
+
+    #[test]
+    fn dsf_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.dsf", "dsf");
+    }
+
+    #[test]
+    fn mpc_ape_metadata_round_trips() {
+        assert_metadata_round_trip("mpc_sv7.mpc", "mpc");
+    }
+
+    #[test]
+    fn speex_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.spx", "spx");
+    }
+
+    #[test]
+    fn wavpack_ape_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.wv", "wv");
+    }
+
+    #[test]
+    fn mp3_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.mp3", "mp3");
+    }
+
+    #[test]
+    fn flac_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.flac", "flac");
+    }
+
+    #[test]
+    fn ogg_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.ogg", "ogg");
+    }
+
+    #[test]
+    fn opus_vorbis_comments_metadata_round_trips() {
+        assert_metadata_round_trip("full_test.opus", "opus");
+    }
+
+    #[test]
+    fn mp4_ilst_metadata_round_trips() {
+        assert_metadata_round_trip("m4a_codec_aac.m4a", "m4a");
+    }
+
+    #[test]
+    fn wav_id3v2_metadata_round_trips() {
+        assert_metadata_round_trip("wav_format_pcm.wav", "wav");
+    }
+
+    #[test]
+    fn descriptor_staging_reads_from_zero_and_restores_original_offset() {
+        use std::io::{Read, Seek, SeekFrom, Write};
+        use std::os::fd::AsRawFd;
+
+        let source_path = std::env::temp_dir().join(format!(
+            "flowery-tag-source-{}-{}.bin",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let mut source = fs::File::create(&source_path).unwrap();
+        let original = b"complete audio document bytes";
+        source.write_all(original).unwrap();
+        source.flush().unwrap();
+        drop(source);
+
+        let mut source = fs::File::open(&source_path).unwrap();
+        source.seek(SeekFrom::Start(9)).unwrap();
+        let staged_path = copy_descriptor_to_temp(source.as_raw_fd(), "bin", &std::env::temp_dir().to_string_lossy())
+            .unwrap();
+
+        assert_eq!(source.stream_position().unwrap(), 9);
+        let mut staged = Vec::new();
+        fs::File::open(&staged_path).unwrap().read_to_end(&mut staged).unwrap();
+        assert_eq!(staged, original);
+
+        let _ = fs::remove_file(staged_path);
+        let _ = fs::remove_file(source_path);
     }
 }

@@ -1,5 +1,7 @@
 package com.waizusora.flowery
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,14 +31,14 @@ internal fun WelcomeDestination(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            "Welcome to Flowery",
+            stringResource(R.string.welcome_title),
             color = foreground,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
         )
         Text(
-            "Your local Hi-Fi music player.",
+            stringResource(R.string.welcome_subtitle),
             color = muted,
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
@@ -47,14 +49,14 @@ internal fun WelcomeDestination(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("GET STARTED", color = foreground, fontWeight = FontWeight.Bold,
+                Text(stringResource(R.string.get_started), color = foreground, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
-                GuideStep(Icons.Default.FolderOpen, "Choose your music folder",
-                    "Open Folders, tap Add, then select the folder that contains your music.", foreground, muted)
-                GuideStep(Icons.Default.LibraryMusic, "Scan your library",
-                    "Tap Scan to index supported audio files and playlists.", foreground, muted)
-                GuideStep(Icons.Default.PlayCircle, "Start listening",
-                    "Choose a song in Folders. Playback controls are available in Now Playing.", foreground, muted)
+                GuideStep(Icons.Default.FolderOpen, stringResource(R.string.choose_music_folder),
+                    stringResource(R.string.choose_music_folder_description), foreground, muted)
+                GuideStep(Icons.Default.LibraryMusic, stringResource(R.string.scan_your_library),
+                    stringResource(R.string.scan_your_library_description), foreground, muted)
+                GuideStep(Icons.Default.PlayCircle, stringResource(R.string.start_listening),
+                    stringResource(R.string.start_listening_description), foreground, muted)
             }
         }
         Card(
@@ -63,15 +65,15 @@ internal fun WelcomeDestination(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("OPTIONAL", color = foreground, fontWeight = FontWeight.Bold,
+                Text(stringResource(R.string.optional), color = foreground, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
-                PermissionStatusRow(Icons.Default.Notifications, "Notifications",
-                    "Playback controls in the notification shade and lock screen.",
+                PermissionStatusRow(Icons.Default.Notifications, stringResource(R.string.notifications),
+                    stringResource(R.string.notifications_description),
                     notificationsGranted, foreground, muted)
                 if (!notificationsGranted && android.os.Build.VERSION.SDK_INT >= 33) {
                     OutlinedButton(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.NotificationsActive, contentDescription = null)
-                        Text("  ALLOW NOTIFICATIONS")
+                        Text(stringResource(R.string.allow_notifications))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -79,15 +81,15 @@ internal fun WelcomeDestination(
                     Icon(Icons.Default.BatteryFull, contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Background playback", color = foreground, fontWeight = FontWeight.SemiBold)
-                        Text("Exempt Flowery from battery optimization to help reduce playback interruptions.",
+                        Text(stringResource(R.string.background_playback), color = foreground, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.battery_optimization_explanation),
                             color = muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (!batteryOptimizationGranted) {
                     OutlinedButton(onClick = onRequestBatteryOptimization, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.BatteryChargingFull, contentDescription = null)
-                        Text("  ALLOW BACKGROUND PLAYBACK")
+                        Text(stringResource(R.string.allow_background_playback))
                     }
                 }
             }
@@ -97,7 +99,7 @@ internal fun WelcomeDestination(
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(28.dp)
-        ) { Text("NEXT") }
+        ) { Text(stringResource(R.string.next)) }
     }
 }
 
@@ -136,7 +138,7 @@ private fun PermissionStatusRow(
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, modifier = Modifier.weight(1f), color = foreground, fontWeight = FontWeight.SemiBold)
-                Text(if (granted) "Granted" else "Not granted",
+                Text(if (granted) stringResource(R.string.granted) else stringResource(R.string.not_granted),
                     color = if (granted) MaterialTheme.colorScheme.primary else muted,
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
