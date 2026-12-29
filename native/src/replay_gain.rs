@@ -23,6 +23,7 @@ pub struct ReplayGainSettings {
     pub mode: ReplayGainMode,
     pub track_preamp_db: f32,
     pub album_preamp_db: f32,
+    pub non_replaygain_preamp_db: f32,
     pub prevent_clipping: bool,
 }
 
@@ -39,6 +40,7 @@ impl Default for ReplayGainSettings {
             mode: ReplayGainMode::Off,
             track_preamp_db: 0.0,
             album_preamp_db: 0.0,
+            non_replaygain_preamp_db: 0.0,
             prevent_clipping: true,
         }
     }
@@ -82,7 +84,7 @@ impl ReplayGainMetadata {
             };
         }
 
-        let (tag_gain, tag_peak, preamp) = match settings.mode {
+        let (tag_gain, tag_peak, replaygain_preamp) = match settings.mode {
             ReplayGainMode::Off => unreachable!(),
             ReplayGainMode::Track => (
                 self.track_gain_db,
@@ -96,6 +98,12 @@ impl ReplayGainMetadata {
             ),
         };
 
+        // ReplayGain preamps only modify files with a usable gain tag. Files without
+        // a gain tag use their independent fallback preamp instead.
+        let (gain_source, preamp) = match tag_gain {
+            Some(_) => ("metadata", replaygain_preamp),
+            None => ("fallback", settings.non_replaygain_preamp_db),
+        };
         let mut gain_db = tag_gain.unwrap_or(0.0) + finite_preamp(preamp);
         let mut peak_limit_applied = false;
         if settings.prevent_clipping {
@@ -111,6 +119,7 @@ impl ReplayGainMetadata {
         }
 
         let linear_gain = 10.0_f32.powf(gain_db / 20.0);
+        let _ = gain_source; // Kept explicit to make the selected path auditable while planning.
         ReplayGainPlan {
             gain_db,
             linear_gain,
@@ -130,6 +139,7 @@ pub fn settings_from_native_values(
     mode: i32,
     track_preamp_db: f32,
     album_preamp_db: f32,
+    non_replaygain_preamp_db: f32,
     prevent_clipping: bool,
 ) -> Result<ReplayGainSettings, &'static str> {
     let mode = match mode {
@@ -138,13 +148,14 @@ pub fn settings_from_native_values(
         2 => ReplayGainMode::Album,
         _ => return Err("ReplayGain mode must be 0 (off), 1 (track), or 2 (album)"),
     };
-    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() {
+    if !track_preamp_db.is_finite() || !album_preamp_db.is_finite() || !non_replaygain_preamp_db.is_finite() {
         return Err("ReplayGain preamp values must be finite");
     }
     Ok(ReplayGainSettings {
         mode,
         track_preamp_db: track_preamp_db.clamp(-12.0, 12.0),
         album_preamp_db: album_preamp_db.clamp(-12.0, 12.0),
+        non_replaygain_preamp_db: non_replaygain_preamp_db.clamp(-12.0, 12.0),
         prevent_clipping,
     })
 }
@@ -273,21 +284,62 @@ mod tests {
 
     #[test]
     fn process_settings_round_trip_preserves_validated_preferences() {
-        let settings = super::settings_from_native_values(1, 3.5, -2.0, false).unwrap();
+        let settings = super::settings_from_native_values(1, 3.5, -2.0, 0.0, false).unwrap();
         super::set_settings(settings);
         assert_eq!(super::settings(), settings);
     }
 
     #[test]
     fn native_settings_validate_mode_finiteness_and_ui_preamp_bounds() {
-        let settings = super::settings_from_native_values(2, 18.0, -18.0, false).unwrap();
+        let settings = super::settings_from_native_values(2, 18.0, -18.0, 0.0, false).unwrap();
         assert_eq!(settings.mode, ReplayGainMode::Album);
         assert_eq!(settings.track_preamp_db, 12.0);
         assert_eq!(settings.album_preamp_db, -12.0);
+        assert_eq!(settings.non_replaygain_preamp_db, 0.0);
         assert!(!settings.prevent_clipping);
         assert!(super::settings_from_native_values(3, 0.0, 0.0, true).is_err());
-        assert!(super::settings_from_native_values(1, f32::NAN, 0.0, true).is_err());
-        assert!(super::settings_from_native_values(1, 0.0, f32::INFINITY, true).is_err());
+        assert!(super::settings_from_native_values(1, f32::NAN, 0.0, 0.0, true).is_err());
+        assert!(super::settings_from_native_values(1, 0.0, f32::INFINITY, 0.0, true).is_err());
+    }
+
+    #[test]
+    fn files_without_gain_metadata_use_only_non_replaygain_preamp() {
+        let metadata = ReplayGainMetadata::default();
+        let plan = metadata.plan(ReplayGainSettings {
+            mode: ReplayGainMode::Track,
+            track_preamp_db: 12.0,
+            album_preamp_db: 12.0,
+            non_replaygain_preamp_db: 0.0,
+            ..ReplayGainSettings::default()
+        });
+        assert_eq!(plan.gain_db, 0.0);
+        assert_eq!(plan.linear_gain, 1.0);
+    }
+
+    #[test]
+    fn non_replaygain_preamp_is_used_when_gain_tag_is_missing() {
+        let metadata = ReplayGainMetadata::default();
+        let plan = metadata.plan(ReplayGainSettings {
+            mode: ReplayGainMode::Album,
+            track_preamp_db: 12.0,
+            album_preamp_db: 12.0,
+            non_replaygain_preamp_db: 3.0,
+            prevent_clipping: false,
+        });
+        assert_eq!(plan.gain_db, 3.0);
+    }
+
+    #[test]
+    fn replaygain_preamp_is_used_when_gain_metadata_exists() {
+        let metadata = ReplayGainMetadata::from_values(Some("-5 dB"), None, None, None);
+        let plan = metadata.plan(ReplayGainSettings {
+            mode: ReplayGainMode::Track,
+            track_preamp_db: 2.0,
+            non_replaygain_preamp_db: 9.0,
+            prevent_clipping: false,
+            ..ReplayGainSettings::default()
+        });
+        assert_eq!(plan.gain_db, -3.0);
     }
 
     #[test]
