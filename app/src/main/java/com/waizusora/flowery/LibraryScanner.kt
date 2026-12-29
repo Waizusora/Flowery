@@ -106,8 +106,12 @@ internal class LibraryScanner(private val context: Context) {
                         readDisplayMetadata(uri, catalogTitle)
                     }
                     candidate.copy(
-                        title = catalogTitle,
-                        artist = candidate.artist.ifBlank { previous?.artist?.takeIf { it.isNotBlank() } ?: sourceMetadata.artist },
+                        // CUE track titles are authoritative. For M3U/M3U8/PLS,
+                        // audio tags take priority and catalogTitle is the playlist fallback.
+                        title = if (candidate.playlistName != null) sourceMetadata.title else catalogTitle,
+                        artist = candidate.artist.ifBlank {
+                            sourceMetadata.artist.ifBlank { previous?.artist?.takeIf { it.isNotBlank() }.orEmpty() }
+                        },
                         album = previous?.album?.takeIf { it.isNotBlank() } ?: sourceMetadata.album,
                         albumArtist = previous?.albumArtist?.takeIf { it.isNotBlank() } ?: sourceMetadata.albumArtist,
                         genre = previous?.genre?.takeIf { it.isNotBlank() } ?: sourceMetadata.genre,
