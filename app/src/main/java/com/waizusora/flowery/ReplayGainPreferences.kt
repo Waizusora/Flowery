@@ -61,6 +61,7 @@ internal object ReplayGainPreferences {
             mode = state.mode.coerceIn(0, 2),
             trackPreampDb = state.trackPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
             albumPreampDb = state.albumPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+            nonReplayGainPreampDb = state.nonReplayGainPreampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
         )
         return nativeSetter(
             safe.mode, safe.trackPreampDb, safe.albumPreampDb, safe.nonReplayGainPreampDb, safe.preventClipping
