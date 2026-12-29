@@ -36,7 +36,7 @@ internal data class LibraryScanResult(
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
 internal class LibraryScanner(private val context: Context) {
-    companion object { const val METADATA_VERSION = 1 }
+    companion object { const val METADATA_VERSION = 2 }
 
     fun scan(
         roots: List<LibraryFolder>,
@@ -211,22 +211,53 @@ internal class LibraryScanner(private val context: Context) {
     )
 
     private fun readDisplayMetadata(uri: Uri, fallbackTitle: String): DisplayMetadata {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim().orEmpty()
-            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim().orEmpty()
-            val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
-            val albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim().orEmpty()
-            val genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim().orEmpty()
-            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull()?.takeIf { it > 0L }
-            DisplayMetadata(title.ifBlank { fallbackTitle }, artist, album, albumArtist, genre, duration)
-        } catch (_: Exception) {
-            DisplayMetadata(fallbackTitle, "", "", "", "", null)
-        } finally {
-            runCatching { retriever.release() }.fold(onSuccess = {}, onFailure = {})
-        }
+        // Keep the library scanner on the same Lofty metadata path used by
+        // Audio File Information and Tag Editor. Android's retriever does not
+        // consistently expose tags for AAC, APE, AIFF, WAV, DSF, and DFF.
+        val extension = Uri.decode(uri.lastPathSegment.orEmpty())
+            .substringAfterLast('.', "").lowercase()
+        val loftyMetadata = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                JSONObject(
+                    NativeAudio.nativeReadTagsFromFd(
+                        descriptor.fd, extension, context.cacheDir.absolutePath
+                    )
+                )
+            }
+        }.getOrNull()
+
+        // Retain Android's retriever as a fallback for metadata not exposed by
+        // Lofty for a particular file/provider. Lofty values always take priority.
+        val retrieverMetadata = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                DisplayMetadata(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim().orEmpty(),
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim().orEmpty(),
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty(),
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim().orEmpty(),
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim().orEmpty(),
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.takeIf { it > 0L },
+                )
+            } finally {
+                retriever.release()
+            }
+        }.getOrNull()
+
+        val lofty = loftyMetadata
+        val fallback = retrieverMetadata
+        return DisplayMetadata(
+            title = lofty?.optString("title").orEmpty().ifBlank {
+                fallback?.title?.ifBlank { fallbackTitle } ?: fallbackTitle
+            },
+            artist = lofty?.optString("artist").orEmpty().ifBlank { fallback?.artist.orEmpty() },
+            album = lofty?.optString("album").orEmpty().ifBlank { fallback?.album.orEmpty() },
+            albumArtist = lofty?.optString("albumArtist").orEmpty().ifBlank { fallback?.albumArtist.orEmpty() },
+            genre = lofty?.optString("genre").orEmpty().ifBlank { fallback?.genre.orEmpty() },
+            durationMs = lofty?.optLong("durationMs")?.takeIf { it > 0L } ?: fallback?.durationMs,
+        )
     }
 
     private fun readEmbeddedLyrics(uri: Uri, sizeBytes: Long?, lastModifiedMs: Long?): TrackLyricsRecord? = runCatching {
