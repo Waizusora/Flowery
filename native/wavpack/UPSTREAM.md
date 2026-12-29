@@ -18,3 +18,7 @@ The initial decoder supports standalone lossless WavPack files (`.wv`) using the
 64-bit callback API. Hybrid files requiring a separate `.wvc` correction file
 are rejected explicitly; WavPack DSD streams are not part of this initial PCM
 playback integration.
+
+Flowery carries one portability-only source adjustment in `src/tag_utils.c`:
+include `<strings.h>` on non-Windows targets so the POSIX `strcasecmp`
+declaration is explicit when the upstream C code is compiled in strict C99 mode.

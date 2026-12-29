@@ -14,6 +14,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <strings.h>
+#endif
 
 #include "wavpack_local.h"
 
