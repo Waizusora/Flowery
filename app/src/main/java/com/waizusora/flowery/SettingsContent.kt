@@ -841,6 +841,7 @@ internal fun SettingsContent(page: SettingsPage, color: Color, muted: Color, the
         SettingsPage.OPEN_SOURCE -> {
             Text(stringResource(R.string.open_source_dependencies_description), color = muted, style = MaterialTheme.typography.bodySmall)
             Text("RUST / NATIVE RUNTIME", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            OpenSourceEntry("WavPack libwavpack", "5.9.0", "Native .wv lossless audio decoding through the official C library", "Copyright (c) 1998–2025 David Bryant and contributors", "BSD-3-Clause", listOf("licenses/license-wavpack.txt"), "https://github.com/dbry/WavPack/tree/5.9.0", color, muted)
             OpenSourceEntry("Symphonia", "0.6.1", "Audio demuxing and decoding", "The Project Symphonia Developers", "MPL-2.0", listOf("licenses/license-symphonia.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
             OpenSourceEntry("Symphonia Opus", "0.1.1", "Pure-Rust Opus decoding", "The Project Symphonia Developers; embedded RFC excerpts retain IETF Trust and RFC-author attribution", "MPL-2.0", listOf("licenses/license-symphonia-opus.txt", "licenses/license-MPL-2.0.txt"), null, color, muted)
             OpenSourceEntry("dsd-pcm", "=0.1.0", "DSD-to-PCM FIR decimation and DoP 1.1 packing/unpacking", "otoya-studio contributors", "MIT OR Apache-2.0", listOf("licenses/license-dsd-pcm.txt", "licenses/license-MIT.txt", "licenses/license-Apache-2.0.txt"), null, color, muted)
