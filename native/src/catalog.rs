@@ -271,6 +271,35 @@ mod tests {
     }
 
     #[test]
+    fn expands_all_m3u_and_pls_entries_in_original_order() {
+        let input = r##"{"roots":[{"name":"Music","entries":[
+            {"path":"Album/list.m3u","name":"list.m3u","uri":"content://m3u","mimeType":null,"directory":false,"text":"#EXTM3U\n#EXTINF:235,First title\n01.flac\n#EXTINF:281,Second title\n02.flac\n#EXTINF:250,Third title\n03.flac\n#EXTINF:234,Fourth title\n04.flac\n"},
+            {"path":"Album/list.pls","name":"list.pls","uri":"content://pls","mimeType":null,"directory":false,"text":"[playlist]\nFile1=01.flac\nTitle1=First title\nLength1=235\nFile2=02.flac\nTitle2=Second title\nLength2=281\nFile3=03.flac\nTitle3=Third title\nLength3=250\nFile4=04.flac\nTitle4=Fourth title\nLength4=234\nNumberOfEntries=4\nVersion=2\n"},
+            {"path":"Album/01.flac","name":"01.flac","uri":"content://track/1","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/02.flac","name":"02.flac","uri":"content://track/2","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/03.flac","name":"03.flac","uri":"content://track/3","mimeType":"audio/flac","directory":false,"text":null},
+            {"path":"Album/04.flac","name":"04.flac","uri":"content://track/4","mimeType":"audio/flac","directory":false,"text":null}
+        ]}]}"##;
+        let catalog = build(serde_json::from_str::<Snapshot>(input).unwrap());
+
+        let m3u_tracks: Vec<_> = catalog.tracks.iter()
+            .filter(|track| track.playlist_name.as_deref().is_some_and(|name| name.ends_with(".m3u")))
+            .collect();
+        let pls_tracks: Vec<_> = catalog.tracks.iter()
+            .filter(|track| track.playlist_name.as_deref().is_some_and(|name| name.ends_with(".pls")))
+            .collect();
+
+        assert_eq!(m3u_tracks.len(), 4);
+        assert_eq!(pls_tracks.len(), 4);
+        for (index, expected_title) in ["First title", "Second title", "Third title", "Fourth title"].iter().enumerate() {
+            assert_eq!(m3u_tracks[index].title, *expected_title);
+            assert_eq!(m3u_tracks[index].playlist_order, Some(index));
+            assert_eq!(pls_tracks[index].title, *expected_title);
+            assert_eq!(pls_tracks[index].playlist_order, Some(index));
+        }
+    }
+
+    #[test]
     fn preserves_cue_performer_on_virtual_catalog_tracks() {
         let input = r#"{"roots":[{"name":"Music","entries":[
             {"path":"Album/disc.cue","name":"disc.cue","uri":"content://cue","mimeType":null,"directory":false,"text":"PERFORMER \"Aiyo\"\nTITLE \"Yeah\"\nFILE \"disc.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Day\"\nINDEX 01 00:00:00\n"},
