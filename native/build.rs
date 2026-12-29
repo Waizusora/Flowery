@@ -26,4 +26,5 @@ fn main() {
     }
 
     build.compile("wavpack");
+    println!("cargo:rustc-link-lib=m");
 }

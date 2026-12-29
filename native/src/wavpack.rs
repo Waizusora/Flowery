@@ -25,7 +25,6 @@ struct WavpackStreamReader64 {
     close: Option<unsafe extern "C" fn(*mut c_void) -> i32>,
 }
 
-#[link(name = "wavpack", kind = "static")]
 extern "C" {
     fn WavpackOpenFileInputEx64(
         reader: *const WavpackStreamReader64,
@@ -151,7 +150,7 @@ unsafe extern "C" fn get_length(id: *mut c_void) -> i64 {
 }
 
 unsafe extern "C" fn can_seek(id: *mut c_void) -> i32 {
-    state_mut(id).map(|state| i32::from(state.length > 0)).unwrap_or(0)
+    state_mut(id).map(|state| if state.length > 0 { 1 } else { 0 }).unwrap_or(0)
 }
 
 static WAVPACK_READER: WavpackStreamReader64 = WavpackStreamReader64 {
