@@ -52,7 +52,7 @@ object NativeAudio {
     external fun nativePlaybackLowWatermarkFrames(sampleRate: Int, capacityFrames: Int): Int
     external fun nativeCreateStreamDecoder(fileDescriptor: Int, extension: String): Long
     external fun nativeDecodeStreamForBenchmark(fileDescriptor: Int, extension: String): LongArray
-    external fun nativeSetReplayGainSettings(mode: Int, trackPreampDb: Float, albumPreampDb: Float, preventClipping: Boolean): Int
+    external fun nativeSetReplayGainSettings(mode: Int, trackPreampDb: Float, albumPreampDb: Float, nonReplayGainPreampDb: Float, preventClipping: Boolean): Int
     external fun nativePreparePlaybackSession(decoder: Long): LongArray
     external fun nativePlaybackSessionCommand(session: Long, command: Int): Long
     external fun nativeRequestPlaybackSessionSeek(session: Long, positionMs: Long, maxFrames: Int, segmentStartMs: Long, segmentEndMs: Long): Long
