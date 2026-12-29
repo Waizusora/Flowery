@@ -213,6 +213,7 @@ impl Read for PositionalFileReader {
 pub(super) struct StreamDecoder {
     format: Option<Box<dyn FormatReader>>,
     decoder: Option<Box<dyn AudioDecoder>>,
+    wavpack: Option<crate::wavpack::WavpackDecoder>,
     dsd_source: Option<File>,
     dsd_reader: Option<crate::dsd_file_reader::DsdFileReader<PositionalFileReader>>,
     dsd_pcm_producer: Option<crate::dsd_pipeline::DsdPcmByteProducer<PositionalFileReader>>,
@@ -336,6 +337,31 @@ impl StreamDecoder {
         let replay_gain_metadata = read_replay_gain_metadata(fd);
 
         let normalized_extension = extension.trim_start_matches('.').to_ascii_lowercase();
+        if normalized_extension == "wv" {
+            let wavpack = crate::wavpack::WavpackDecoder::new(fd)?;
+            let source_rate = wavpack.sample_rate();
+            let channels = wavpack.channels();
+            let source_bits = wavpack.bits_per_sample();
+            let source_data_format = wavpack.data_format();
+            let duration_ms = wavpack.duration_ms();
+            return Ok(Self {
+                format: None,
+                decoder: None,
+                wavpack: Some(wavpack),
+                dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
+                dsd_output_format: None, dsd_usb_producer: None, dsd_usb_plan: None,
+                dsd_usb_pending_bytes: Vec::new(), dsd_dither_seed: 0,
+                dsd_pending_bytes: Vec::new(), dsd_eof: false, dsd_rate: 0,
+                dsd_default_pcm_rate: 0, dsd_position_frames: 0,
+                dsd_position_source_samples: 0, dsd_position_ms: 0,
+                dsd_pending_seek_ms: 0, track_id: 0, source_rate,
+                source_bits, source_data_format, channels, usb_pending: None,
+                eof: false, duration_ms, time_base: None,
+                discard_source_frames: 0, consecutive_decode_errors: 0,
+                #[cfg(target_os = "android")]
+                replay_gain_metadata,
+            });
+        }
         if matches!(normalized_extension.as_str(), "dsf" | "dff") {
             let duplicate = unsafe { libc::dup(fd) };
             if duplicate < 0 {
@@ -358,6 +384,7 @@ impl StreamDecoder {
             return Ok(Self {
                 format: None,
                 decoder: None,
+                wavpack: None,
                 dsd_source: Some(source),
                 dsd_reader: Some(reader),
                 dsd_pcm_producer: None,
@@ -471,7 +498,7 @@ impl StreamDecoder {
         let decoder = Some(codec_registry.make_audio_decoder(&params, &AudioDecoderOptions::default())
             .map_err(|error| format!("Unsupported audio codec: {error}"))?);
         Ok(Self {
-            format: Some(format), decoder,
+            format: Some(format), decoder, wavpack: None,
             dsd_source: None, dsd_reader: None, dsd_pcm_producer: None,
             dsd_output_format: None, dsd_usb_producer: None, dsd_usb_plan: None,
             dsd_usb_pending_bytes: Vec::new(), dsd_dither_seed: 0,
@@ -488,6 +515,14 @@ impl StreamDecoder {
 
     pub(super) fn seek_to(&mut self, position_ms: u64) -> Result<u64,String> {
         let requested_ms = if self.duration_ms > 0 { position_ms.min(self.duration_ms) } else { position_ms };
+        if let Some(wavpack) = self.wavpack.as_mut() {
+            let actual_ms = wavpack.seek_to_ms(requested_ms)?;
+            self.usb_pending = None;
+            self.eof = false;
+            self.discard_source_frames = 0;
+            self.consecutive_decode_errors = 0;
+            return Ok(actual_ms);
+        }
         if self.dsd_source.is_some() {
             self.seek_dsd_to(requested_ms)?;
             return Ok(self.dsd_position_ms);
@@ -902,6 +937,18 @@ impl StreamDecoder {
 
     #[cfg(target_os = "android")]
     fn decode_packet(&mut self) -> Result<bool,String> {
+        if let Some(wavpack) = self.wavpack.as_mut() {
+            let Some(samples) = wavpack.read_pcm()? else {
+                self.eof = true;
+                return Ok(false);
+            };
+            if let Some(pending) = self.usb_pending.as_mut() {
+                pending.append(samples).map_err(str::to_string)?;
+            } else {
+                self.usb_pending = Some(samples);
+            }
+            return Ok(true);
+        }
         loop {
             let format = self.format.as_mut().ok_or_else(|| "DSD source must use the DSD pipeline, not the packet decoder".to_string())?;
             let packet = match format.next_packet() {

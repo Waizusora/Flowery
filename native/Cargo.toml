@@ -24,3 +24,6 @@ yaml_serde = "0.10"
 dsd-pcm = "=0.1.0"
 dsd-file = "=0.1.0"
 dsd-dst = "=0.1.0"
+
+[build-dependencies]
+cc = "1.16.0"

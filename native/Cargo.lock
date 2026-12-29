@@ -186,6 +186,7 @@ name = "flowery_audio"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "cc",
  "dsd-dst",
  "dsd-file",
  "dsd-pcm",

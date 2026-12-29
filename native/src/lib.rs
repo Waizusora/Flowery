@@ -1,5 +1,6 @@
 mod jni_helpers;
 mod streaming;
+mod wavpack;
 mod lyrics;
 mod lyrics_api;
 mod library;
