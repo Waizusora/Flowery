@@ -1033,12 +1033,12 @@ impl StreamDecoder {
             bytes.extend_from_slice(&chunk);
             return Ok(true);
         }
-        let is_integer_pcm = matches!(self.source_bits, 16 | 24 | 32)
+        let is_integer_pcm = matches!(self.source_bits, 16 | 20 | 24 | 32)
             && self.source_data_format == 1;
         let is_float_pcm = self.source_bits == 32 && self.source_data_format == 3;
         if !is_integer_pcm && !is_float_pcm {
             return Err(format!(
-                "Android AAudio output requires supported integer PCM (16/24/32-bit) or float PCM32; source is {}-bit data format {}",
+                "Android AAudio output requires supported integer PCM (16/20/24/32-bit) or float PCM32; source is {}-bit data format {}",
                 self.source_bits, self.source_data_format
             ));
         }
