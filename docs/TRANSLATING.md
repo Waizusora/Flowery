@@ -9,7 +9,7 @@ Flowery uses Android string resources:
 - `app/src/main/res/values/strings.xml` — English source strings and fallback language.
 - `app/src/main/res/values-<language-tag>/strings.xml` — translated strings.
 
-Use standard Android resource qualifiers. For example, Indonesian uses `values-id`, Japanese uses `values-ja`, and Brazilian Portuguese uses `values-pt-rBR`.
+Use Android resource directory qualifiers. For example, Indonesian uses the legacy Android qualifier `values-in` (the language picker and locale preference still use the modern language tag `id`), Japanese uses `values-ja`, and Brazilian Portuguese uses `values-pt-rBR`.
 
 Do not add a language directory until the corresponding translation has been reviewed and accepted. Maintainers add accepted language tags and native display names to `app/src/main/res/values/languages.xml`; translation-only pull requests should not modify this registry.
 
