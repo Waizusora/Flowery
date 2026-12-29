@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.activity.compose.BackHandler
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
@@ -99,11 +101,11 @@ fun FloweryNavigation(
 ) {
     val configuration = LocalConfiguration.current
     val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-    var destination by remember(context) {
+    var destination by rememberSaveable {
         mutableStateOf(if (context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE)
             .getBoolean("welcome_complete", false) || folders.isNotEmpty()) Destination.PLAYER else Destination.WELCOME)
     }
-    var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
+    var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     var permissionRefresh by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {
         val owner = context as? LifecycleOwner
@@ -120,7 +122,7 @@ fun FloweryNavigation(
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .isIgnoringBatteryOptimizations(context.packageName)
     val prefs = remember(context) { context.getSharedPreferences("flowery_preferences", Context.MODE_PRIVATE) }
-    var selectedLanguage by remember(prefs) {
+    var selectedLanguage by rememberSaveable(prefs) {
         mutableStateOf(prefs.getString("app_language", "en") ?: "en")
     }
     var selectedFolder by remember { mutableStateOf<LibraryFolder?>(null) }
@@ -370,8 +372,14 @@ fun FloweryNavigation(
                     language = selectedLanguage,
                     changeLanguage = { selected ->
                         if (selected != selectedLanguage) {
+                            val previous = selectedLanguage
                             selectedLanguage = selected
                             prefs.edit().putString("app_language", selected).apply()
+                            val persisted = prefs.getString("app_language", null)
+                            Log.i(
+                                "FloweryLocale",
+                                "LANGUAGE_SELECTION previous=$previous selected=$selected persisted=$persisted destination=$destination settingsPage=$settingsPage"
+                            )
                             (context as? Activity)?.recreate()
                         }
                     },
