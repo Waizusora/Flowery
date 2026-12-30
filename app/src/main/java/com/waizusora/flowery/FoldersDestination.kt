@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,9 @@ internal fun FoldersDestination(
     val configuration = LocalConfiguration.current
     val resourceContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val catalog = remember(context) { LibraryIndexStore(context) }
+    DisposableEffect(catalog) {
+        onDispose { catalog.close() }
+    }
     var folderSummaries by remember { mutableStateOf<List<LibraryFolderSummary>>(emptyList()) }
     var folderSummaryLoading by remember { mutableStateOf(false) }
     LaunchedEffect(tracks) {
