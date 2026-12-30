@@ -128,6 +128,24 @@ class LibraryIndexStoreTransactionTest {
             assertEquals(correctionA.uri, store.findWavpackCorrection(trackA.uri))
             assertEquals(correctionB.uri, store.findWavpackCorrection(trackB.uri))
 
+            // ExternalStorageProvider encodes the complete relative document path
+            // into the final URI segment. Pairing must use only its final file name.
+            val safAudio = Uri.parse(
+                "content://com.android.externalstorage.documents/tree/6280-4971%3ATestaudio/document/6280-4971%3ATestaudio%2FDR0000_1521c%2FDR0000_1521c.wv"
+            )
+            val safCorrection = Uri.parse(
+                "content://com.android.externalstorage.documents/tree/6280-4971%3ATestaudio/document/6280-4971%3ATestaudio%2FDR0000_1521c%2FDR0000_1521c.wvc"
+            )
+            val safTrack = track(safAudio.toString(), "DR0000_1521c", "Testaudio/DR0000_1521c")
+            val safSidecar = WavpackCorrectionFile(
+                safCorrection, "Testaudio/DR0000_1521c", "DR0000_1521c"
+            )
+            store.save(
+                listOf(trackA, trackB, safTrack),
+                wavpackCorrections = listOf(correctionA, correctionB, safSidecar),
+            )
+            assertEquals(safCorrection, store.findWavpackCorrection(safAudio))
+
             store.save(
                 listOf(trackA, trackB),
                 wavpackCorrections = emptyList(),
