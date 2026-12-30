@@ -228,7 +228,8 @@ class MainActivity : ComponentActivity() {
     }
     private val folders = mutableStateListOf<LibraryFolder>()
     private val tracks = mutableStateListOf<AudioTrackItem>()
-    private val libraryIndexStore by lazy { LibraryIndexStore(this) }
+    private val libraryIndexStoreDelegate = lazy { LibraryIndexStore(this) }
+    private val libraryIndexStore by libraryIndexStoreDelegate
     private var status by mutableStateOf("Choose a music folder to begin")
     private var libraryScanActive by mutableStateOf(false)
     private var libraryScanStatus by mutableStateOf("No library scan has been run")
@@ -586,7 +587,7 @@ class MainActivity : ComponentActivity() {
         metadataIo.shutdownNow()
         lyricsIo.shutdownNow()
         io.shutdownNow()
-        runCatching { libraryIndexStore.close() }
+        if (libraryIndexStoreDelegate.isInitialized()) runCatching { libraryIndexStore.close() }
         super.onDestroy()
     }
 
