@@ -16,7 +16,7 @@ extern "C" {
 fn log_wavpack(message: &str) {
     if let Ok(message) = CString::new(message) {
         let tag = c"FloweryWavPack";
-        unsafe { __android_log_write(4, tag.as_ptr(), message.as_ptr()); }
+        unsafe { __android_log_write(4, tag.as_ptr().cast(), message.as_ptr().cast()); }
     }
 }
 
