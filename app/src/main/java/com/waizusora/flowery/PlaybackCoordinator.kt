@@ -61,12 +61,14 @@ internal class PlaybackCoordinator(
         initialPositionMs: Long = 0L,
         preparedResources: PreparedPlaybackResources? = null,
         retainOutputForNextTrack: Boolean = false,
+        correctionUri: Uri? = null,
     ) {
         transition(EVENT_PREPARE)
         engine.play(
             uri, segmentStartMs, segmentEndMs, initialPositionMs = initialPositionMs,
             preparedResources = preparedResources,
             retainOutputForNextTrack = retainOutputForNextTrack,
+            correctionUri = correctionUri,
         )
     }
 
