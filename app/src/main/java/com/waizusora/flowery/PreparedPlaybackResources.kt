@@ -2,6 +2,7 @@ package com.waizusora.flowery
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 
 /**
  * Owns every resource created while preparing one track for playback.
@@ -28,7 +29,9 @@ internal class PreparedPlaybackResources(
     private val releaseSession: (Long) -> Unit,
     private val releaseDecoder: (Long) -> Unit,
 ) : AutoCloseable {
-    private var closed = false
+    private var sessionReleased = false
+    private var decoderReleased = false
+    private var sourceReleased = false
 
     init {
         require(decoderHandle != 0L) { "Prepared decoder handle must be valid." }
@@ -44,13 +47,59 @@ internal class PreparedPlaybackResources(
 
     @Synchronized
     override fun close() {
-        if (closed) return
-        closed = true
+        if (sourceReleased) return
+        var failure: Throwable? = null
 
-        // Continue teardown even if an earlier native release reports an error.
-        try { releaseSession(sessionHandle) } catch (_: Throwable) { /* Continue releasing owned resources. */ }
-        try { releaseDecoder(decoderHandle) } catch (_: Throwable) { /* Continue releasing owned resources. */ }
-        try { closeSource.close() } catch (_: Throwable) { /* Source cleanup is best-effort after native teardown. */ }
+        if (!sessionReleased) {
+            try {
+                Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=begin handle=$sessionHandle")
+                releaseSession(sessionHandle)
+                sessionReleased = true
+                Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=success handle=$sessionHandle")
+            } catch (error: Throwable) {
+                Log.e("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=failed handle=$sessionHandle", error)
+                failure = error
+            }
+        }
+
+        if (!decoderReleased) {
+            try {
+                Log.i(
+                    "FloweryWavPack",
+                    "NATIVE_DECODER_CLOSE stage=prepared result=begin handle=$decoderHandle correctionFdPresent=${correctionFileDescriptor >= 0}"
+                )
+                releaseDecoder(decoderHandle)
+                decoderReleased = true
+                Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepared result=success handle=$decoderHandle")
+            } catch (error: Throwable) {
+                Log.e("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepared result=failed handle=$decoderHandle", error)
+                if (failure == null) failure = error else failure.addSuppressed(error)
+            }
+        }
+
+        // The SAF descriptors must remain open while either native owner may
+        // still reference the decoder. A failed native close is retryable:
+        // successful stages are remembered and are not released twice.
+        if (sessionReleased && decoderReleased && !sourceReleased) {
+            try {
+                closeSource.close()
+                sourceReleased = true
+                Log.i(
+                    "FloweryWavPack",
+                    "PREPARED_SOURCE_CLOSE result=success correctionFdPresent=${correctionFileDescriptor >= 0}"
+                )
+            } catch (error: Throwable) {
+                Log.e("FloweryWavPack", "PREPARED_SOURCE_CLOSE result=failed", error)
+                if (failure == null) failure = error else failure.addSuppressed(error)
+            }
+        } else if (!sessionReleased || !decoderReleased) {
+            Log.w(
+                "FloweryWavPack",
+                "PREPARED_SOURCE_CLOSE result=deferred sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
+            )
+        }
+
+        failure?.let { throw it }
     }
 
     companion object {
