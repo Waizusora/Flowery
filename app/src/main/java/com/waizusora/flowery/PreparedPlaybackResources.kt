@@ -158,9 +158,41 @@ internal class PreparedPlaybackResources(
                     releaseDecoder = NativeAudio::nativeCloseStreamDecoder,
                 )
             } catch (error: Throwable) {
-                if (sessionHandle != 0L) try { NativeAudio.nativeClosePlaybackSession(sessionHandle) } catch (_: Throwable) { /* Preserve the preparation failure. */ }
-                if (decoderHandle != 0L) try { NativeAudio.nativeCloseStreamDecoder(decoderHandle) } catch (_: Throwable) { /* Preserve the preparation failure. */ }
-                try { source.close() } catch (_: Throwable) { /* Preserve the preparation failure. */ }
+                var sessionReleased = sessionHandle == 0L
+                var decoderReleased = decoderHandle == 0L
+                if (!sessionReleased) {
+                    try {
+                        NativeAudio.nativeClosePlaybackSession(sessionHandle)
+                        sessionReleased = true
+                        Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepare_failure result=success handle=$sessionHandle")
+                    } catch (cleanupError: Throwable) {
+                        Log.e("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepare_failure result=failed handle=$sessionHandle", cleanupError)
+                        error.addSuppressed(cleanupError)
+                    }
+                }
+                if (!decoderReleased) {
+                    try {
+                        NativeAudio.nativeCloseStreamDecoder(decoderHandle)
+                        decoderReleased = true
+                        Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepare_failure result=success handle=$decoderHandle")
+                    } catch (cleanupError: Throwable) {
+                        Log.e("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepare_failure result=failed handle=$decoderHandle", cleanupError)
+                        error.addSuppressed(cleanupError)
+                    }
+                }
+                if (sessionReleased && decoderReleased) {
+                    try {
+                        source.close()
+                    } catch (cleanupError: Throwable) {
+                        error.addSuppressed(cleanupError)
+                    }
+                } else {
+                    Log.w(
+                        "FloweryWavPack",
+                        "PREPARED_SOURCE_CLOSE result=deferred stage=prepare_failure " +
+                            "sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
+                    )
+                }
                 throw error
             }
         }
