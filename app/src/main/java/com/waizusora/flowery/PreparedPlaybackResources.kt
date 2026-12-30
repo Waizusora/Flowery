@@ -4,6 +4,20 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 
+private const val WAVPACK_RESOURCE_LOG_TAG = "FloweryWavPack"
+
+// Android Log is unavailable in plain JVM unit tests. Diagnostics must never
+// interrupt resource teardown when the Android logging runtime is absent.
+private fun logResourceInfo(message: String) {
+    runCatching { Log.i(WAVPACK_RESOURCE_LOG_TAG, message) }
+}
+private fun logResourceWarn(message: String) {
+    runCatching { Log.w(WAVPACK_RESOURCE_LOG_TAG, message) }
+}
+private fun logResourceError(message: String, error: Throwable) {
+    runCatching { Log.e(WAVPACK_RESOURCE_LOG_TAG, message, error) }
+}
+
 /**
  * Owns every resource created while preparing one track for playback.
  *
@@ -52,27 +66,25 @@ internal class PreparedPlaybackResources(
 
         if (!sessionReleased) {
             try {
-                Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=begin handle=$sessionHandle")
+                logResourceInfo("NATIVE_SESSION_CLOSE stage=prepared result=begin handle=$sessionHandle")
                 releaseSession(sessionHandle)
                 sessionReleased = true
-                Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=success handle=$sessionHandle")
+                logResourceInfo("NATIVE_SESSION_CLOSE stage=prepared result=success handle=$sessionHandle")
             } catch (error: Throwable) {
-                Log.e("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepared result=failed handle=$sessionHandle", error)
+                logResourceError("NATIVE_SESSION_CLOSE stage=prepared result=failed handle=$sessionHandle", error)
                 failure = error
             }
         }
 
         if (!decoderReleased) {
             try {
-                Log.i(
-                    "FloweryWavPack",
-                    "NATIVE_DECODER_CLOSE stage=prepared result=begin handle=$decoderHandle correctionFdPresent=${correctionFileDescriptor >= 0}"
+                logResourceInfo("NATIVE_DECODER_CLOSE stage=prepared result=begin handle=$decoderHandle correctionFdPresent=${correctionFileDescriptor >= 0}"
                 )
                 releaseDecoder(decoderHandle)
                 decoderReleased = true
-                Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepared result=success handle=$decoderHandle")
+                logResourceInfo("NATIVE_DECODER_CLOSE stage=prepared result=success handle=$decoderHandle")
             } catch (error: Throwable) {
-                Log.e("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepared result=failed handle=$decoderHandle", error)
+                logResourceError("NATIVE_DECODER_CLOSE stage=prepared result=failed handle=$decoderHandle", error)
                 if (failure == null) failure = error else failure.addSuppressed(error)
             }
         }
@@ -84,18 +96,14 @@ internal class PreparedPlaybackResources(
             try {
                 closeSource.close()
                 sourceReleased = true
-                Log.i(
-                    "FloweryWavPack",
-                    "PREPARED_SOURCE_CLOSE result=success correctionFdPresent=${correctionFileDescriptor >= 0}"
+                logResourceInfo("PREPARED_SOURCE_CLOSE result=success correctionFdPresent=${correctionFileDescriptor >= 0}"
                 )
             } catch (error: Throwable) {
-                Log.e("FloweryWavPack", "PREPARED_SOURCE_CLOSE result=failed", error)
+                logResourceError("PREPARED_SOURCE_CLOSE result=failed", error)
                 if (failure == null) failure = error else failure.addSuppressed(error)
             }
         } else if (!sessionReleased || !decoderReleased) {
-            Log.w(
-                "FloweryWavPack",
-                "PREPARED_SOURCE_CLOSE result=deferred sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
+            logResourceWarn("PREPARED_SOURCE_CLOSE result=deferred sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
             )
         }
 
@@ -164,9 +172,9 @@ internal class PreparedPlaybackResources(
                     try {
                         NativeAudio.nativeClosePlaybackSession(sessionHandle)
                         sessionReleased = true
-                        Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepare_failure result=success handle=$sessionHandle")
+                        logResourceInfo("NATIVE_SESSION_CLOSE stage=prepare_failure result=success handle=$sessionHandle")
                     } catch (cleanupError: Throwable) {
-                        Log.e("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=prepare_failure result=failed handle=$sessionHandle", cleanupError)
+                        logResourceError("NATIVE_SESSION_CLOSE stage=prepare_failure result=failed handle=$sessionHandle", cleanupError)
                         error.addSuppressed(cleanupError)
                     }
                 }
@@ -174,9 +182,9 @@ internal class PreparedPlaybackResources(
                     try {
                         NativeAudio.nativeCloseStreamDecoder(decoderHandle)
                         decoderReleased = true
-                        Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepare_failure result=success handle=$decoderHandle")
+                        logResourceInfo("NATIVE_DECODER_CLOSE stage=prepare_failure result=success handle=$decoderHandle")
                     } catch (cleanupError: Throwable) {
-                        Log.e("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=prepare_failure result=failed handle=$decoderHandle", cleanupError)
+                        logResourceError("NATIVE_DECODER_CLOSE stage=prepare_failure result=failed handle=$decoderHandle", cleanupError)
                         error.addSuppressed(cleanupError)
                     }
                 }
@@ -187,11 +195,9 @@ internal class PreparedPlaybackResources(
                         error.addSuppressed(cleanupError)
                     }
                 } else {
-                    Log.w(
-                        "FloweryWavPack",
-                        "PREPARED_SOURCE_CLOSE result=deferred stage=prepare_failure " +
+                    logResourceWarn("PREPARED_SOURCE_CLOSE result=deferred stage=prepare_failure " +
                             "sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
-                    )
+            )
                 }
                 throw error
             }
