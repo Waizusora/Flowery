@@ -706,25 +706,63 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                     }
                 }
                 if (preparedResources != null) {
-                    // PreparedPlaybackResources owns session, decoder and source descriptor
-                    // as one unit; close it once after all native workers have stopped.
-                    if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
-                    if (decoderHandle == handle) decoderHandle = 0L
+                    // PreparedPlaybackResources owns session, decoder and both SAF descriptors.
+                    // It remembers successful stages and keeps the descriptors open if a
+                    // native release fails, so a subsequent close attempt remains safe.
                     try {
                         preparedResources.close()
+                        if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
+                        if (decoderHandle == handle) decoderHandle = 0L
                     } catch (error: Throwable) {
-                        Log.w("FloweryPlayer", "Failed to close prepared playback resources", error)
+                        Log.e("FloweryWavPack", "PREPARED_RESOURCE_CLOSE result=failed generation=$generation", error)
+                        try {
+                            preparedResources.close()
+                            if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
+                            if (decoderHandle == handle) decoderHandle = 0L
+                            Log.i("FloweryWavPack", "PREPARED_RESOURCE_CLOSE result=recovered generation=$generation")
+                        } catch (retryError: Throwable) {
+                            Log.e("FloweryWavPack", "PREPARED_RESOURCE_CLOSE result=retry_failed generation=$generation", retryError)
+                            error.addSuppressed(retryError)
+                        }
                     }
                 } else {
-                    if (sessionHandle != 0L) {
-                        if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
-                        NativeAudio.nativeClosePlaybackSession(sessionHandle)
+                    var sessionReleased = sessionHandle == 0L
+                    var decoderReleased = handle == 0L
+                    if (!sessionReleased) {
+                        try {
+                            Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=playback result=begin handle=$sessionHandle")
+                            NativeAudio.nativeClosePlaybackSession(sessionHandle)
+                            sessionReleased = true
+                            if (nativeSessionHandle == sessionHandle) nativeSessionHandle = 0L
+                            Log.i("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=playback result=success handle=$sessionHandle")
+                        } catch (error: Throwable) {
+                            Log.e("FloweryWavPack", "NATIVE_SESSION_CLOSE stage=playback result=failed handle=$sessionHandle", error)
+                        }
                     }
-                    if (handle != 0L) {
-                        if (decoderHandle == handle) decoderHandle = 0L
-                        NativeAudio.nativeCloseStreamDecoder(handle)
+                    if (!decoderReleased) {
+                        try {
+                            Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=playback result=begin handle=$handle")
+                            NativeAudio.nativeCloseStreamDecoder(handle)
+                            decoderReleased = true
+                            if (decoderHandle == handle) decoderHandle = 0L
+                            Log.i("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=playback result=success handle=$handle")
+                        } catch (error: Throwable) {
+                            Log.e("FloweryWavPack", "NATIVE_DECODER_CLOSE stage=playback result=failed handle=$handle", error)
+                        }
                     }
-                    sourceDescriptor?.close()
+                    if (sessionReleased && decoderReleased) {
+                        try {
+                            sourceDescriptor?.close()
+                        } catch (error: Throwable) {
+                            Log.e("FloweryWavPack", "SOURCE_DESCRIPTOR_CLOSE result=failed generation=$generation", error)
+                        }
+                    } else {
+                        Log.w(
+                            "FloweryWavPack",
+                            "SOURCE_DESCRIPTOR_CLOSE result=deferred generation=$generation " +
+                                "sessionReleased=$sessionReleased decoderReleased=$decoderReleased"
+                        )
+                    }
                 }
                 if (playbackGeneration.get() == generation && !outputRetainedForQueue) {
                     if (aaudioQueueOutputOwner.phase() != AAudioQueueOutputOwner.Phase.CLOSED) {
