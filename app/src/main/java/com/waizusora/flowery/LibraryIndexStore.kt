@@ -134,8 +134,14 @@ internal class LibraryIndexStore(context: Context) {
 
     /** Resolve by the indexed audio folder and exact basename, never basename alone. */
     fun findWavpackCorrection(audioUri: Uri): Uri? {
-        val basename = Uri.decode(audioUri.lastPathSegment.orEmpty())
-            .substringBeforeLast('.', "").takeIf { it.isNotBlank() } ?: return null
+        // SAF document IDs may encode the entire relative path in the final URI
+        // segment (for example volume:Music/Album/Track.wv), not just the file name.
+        // Strip the document path before removing the extension so the value matches
+        // the basename captured by LibraryScanner from DocumentFile.name.
+        val documentName = Uri.decode(audioUri.lastPathSegment.orEmpty())
+            .substringAfterLast('/')
+        val basename = documentName.substringBeforeLast('.', "")
+            .takeIf { it.isNotBlank() } ?: return null
         val folder = helper.readableDatabase.rawQuery(
             "SELECT folder FROM $TABLE_TRACKS WHERE uri = ? ORDER BY stable_key LIMIT 1",
             arrayOf(audioUri.toString()),
