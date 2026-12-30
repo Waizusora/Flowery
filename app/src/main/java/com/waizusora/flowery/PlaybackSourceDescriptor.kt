@@ -9,13 +9,59 @@ import android.util.Log
 internal class PlaybackSourceDescriptor private constructor(
     private val descriptor: ParcelFileDescriptor,
     private val correctionDescriptor: ParcelFileDescriptor?,
+    private val sourceUri: Uri,
+    private val correctionUri: Uri?,
     val extension: String,
 ) : AutoCloseable {
     val fileDescriptor: Int get() = descriptor.fd
     val correctionFileDescriptor: Int get() = correctionDescriptor?.fd ?: -1
 
+    private var sourceClosed = false
+    private var correctionClosed = correctionDescriptor == null
+
+    @Synchronized
     override fun close() {
-        try { correctionDescriptor?.close() } finally { descriptor.close() }
+        var failure: Throwable? = null
+
+        if (!correctionClosed) {
+            try {
+                correctionDescriptor?.close()
+                correctionClosed = true
+                Log.i(
+                    "FloweryWavPack",
+                    "DESCRIPTOR_CLOSE type=correction result=success uri=${correctionUri?.lastPathSegment}"
+                )
+            } catch (error: Throwable) {
+                Log.e(
+                    "FloweryWavPack",
+                    "DESCRIPTOR_CLOSE type=correction result=failed uri=${correctionUri?.lastPathSegment}",
+                    error
+                )
+                failure = error
+            }
+        } else if (correctionDescriptor == null) {
+            Log.i("FloweryWavPack", "DESCRIPTOR_CLOSE type=correction result=not_opened")
+        }
+
+        if (!sourceClosed) {
+            try {
+                descriptor.close()
+                sourceClosed = true
+                Log.i(
+                    "FloweryWavPack",
+                    "DESCRIPTOR_CLOSE type=source result=success uri=${sourceUri.lastPathSegment}"
+                )
+            } catch (error: Throwable) {
+                Log.e(
+                    "FloweryWavPack",
+                    "DESCRIPTOR_CLOSE type=source result=failed uri=${sourceUri.lastPathSegment}",
+                    error
+                )
+                if (failure == null) failure = error else failure.addSuppressed(error)
+            }
+        }
+
+        failure?.let { throw it }
     }
 
     companion object {
@@ -35,8 +81,12 @@ internal class PlaybackSourceDescriptor private constructor(
                         .onFailure { error -> Log.w("FloweryWavPack", "CORRECTION_OPEN_FAILED uri=$it", error) }
                         .getOrNull()
                 }
-                Log.i("FloweryWavPack", "DESCRIPTOR_OPEN audio=${uri.lastPathSegment} correctionRequested=${correctionUri != null} correctionOpened=${correction != null}")
-                PlaybackSourceDescriptor(descriptor, correction, resolveExtension(uri))
+                Log.i(
+                    "FloweryWavPack",
+                    "DESCRIPTOR_OPEN audio=${uri.lastPathSegment} correctionRequested=${correctionUri != null} " +
+                        "correctionOpened=${correction != null}"
+                )
+                PlaybackSourceDescriptor(descriptor, correction, uri, correctionUri, resolveExtension(uri))
             } catch (error: Throwable) {
                 try { correction?.close() } catch (_: Throwable) { }
                 try { descriptor.close() } catch (_: Throwable) { }
