@@ -1,4 +1,6 @@
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
+#[cfg(target_os = "android")]
+use std::ffi::CString;
 use std::fs::File;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd};
