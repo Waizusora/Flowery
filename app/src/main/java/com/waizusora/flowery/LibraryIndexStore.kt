@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -136,10 +137,12 @@ internal class LibraryIndexStore(context: Context) {
             "SELECT folder FROM $TABLE_TRACKS WHERE uri = ? ORDER BY stable_key LIMIT 1",
             arrayOf(audioUri.toString()),
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return null
-        return helper.readableDatabase.rawQuery(
+        val correction = helper.readableDatabase.rawQuery(
             "SELECT uri FROM $TABLE_WAVPACK_CORRECTIONS WHERE folder = ? AND basename = ? LIMIT 1",
             arrayOf(folder, basename),
         ).use { cursor -> if (cursor.moveToFirst()) Uri.parse(cursor.getString(0)) else null }
+        Log.i("FloweryWavPack", "RESOLVE audio=${audioUri.lastPathSegment} folder=$folder basename=$basename matched=${correction != null}")
+        return correction
     }
 
     /** Load only source identity/freshness metadata for incremental scans. */
