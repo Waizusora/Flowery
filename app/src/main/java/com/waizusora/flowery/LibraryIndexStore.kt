@@ -54,6 +54,8 @@ internal class LibraryIndexStore(context: Context) {
     fun save(
         tracks: List<AudioTrackItem>,
         lyricsUpdates: Map<String, TrackLyricsUpdate>? = null,
+        wavpackCorrections: List<WavpackCorrectionFile>? = null,
+        correctionFolderScopes: Set<String>? = null,
     ) {
         val database = helper.writableDatabase
         database.beginTransaction()
@@ -98,6 +100,23 @@ internal class LibraryIndexStore(context: Context) {
             database.execSQL(
                 "DELETE FROM $TABLE_TRACKS WHERE stable_key NOT IN (SELECT stable_key FROM scan_track_keys)"
             )
+            if (wavpackCorrections != null) {
+                if (correctionFolderScopes == null) database.delete(TABLE_WAVPACK_CORRECTIONS, null, null)
+                else correctionFolderScopes.forEach { scope ->
+                    database.delete(TABLE_WAVPACK_CORRECTIONS,
+                        "folder = ? OR folder LIKE ?",
+                        arrayOf(scope, "$scope/%"))
+                }
+                wavpackCorrections.forEach { correction ->
+                    val inserted = database.insertWithOnConflict(TABLE_WAVPACK_CORRECTIONS, null,
+                        ContentValues().apply {
+                            put("uri", correction.uri.toString())
+                            put("folder", correction.folder)
+                            put("basename", correction.basename)
+                        }, SQLiteDatabase.CONFLICT_REPLACE)
+                    if (inserted == -1L) throw SQLiteException("Failed to persist WavPack correction: ${correction.uri}")
+                }
+            }
             database.setTransactionSuccessful()
         } finally {
             database.endTransaction()
@@ -107,6 +126,20 @@ internal class LibraryIndexStore(context: Context) {
             .putBoolean("sqlite_catalog_migrated", true)
             .remove("scanned_tracks")
             .apply()
+    }
+
+    /** Resolve by the indexed audio folder and exact basename, never basename alone. */
+    fun findWavpackCorrection(audioUri: Uri): Uri? {
+        val basename = Uri.decode(audioUri.lastPathSegment.orEmpty())
+            .substringBeforeLast('.', "").takeIf { it.isNotBlank() } ?: return null
+        val folder = helper.readableDatabase.rawQuery(
+            "SELECT folder FROM $TABLE_TRACKS WHERE uri = ? ORDER BY stable_key LIMIT 1",
+            arrayOf(audioUri.toString()),
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return null
+        return helper.readableDatabase.rawQuery(
+            "SELECT uri FROM $TABLE_WAVPACK_CORRECTIONS WHERE folder = ? AND basename = ? LIMIT 1",
+            arrayOf(folder, basename),
+        ).use { cursor -> if (cursor.moveToFirst()) Uri.parse(cursor.getString(0)) else null }
     }
 
     /** Load only source identity/freshness metadata for incremental scans. */
@@ -348,6 +381,7 @@ internal class LibraryIndexStore(context: Context) {
             db.execSQL("CREATE INDEX idx_tracks_folder_title ON $TABLE_TRACKS(folder, title COLLATE NOCASE, uri)")
             createCategoryIndexes(db)
             createLyricsTable(db)
+            createWavpackCorrectionsTable(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -376,6 +410,14 @@ internal class LibraryIndexStore(context: Context) {
             }
             if (oldVersion < 5) createLyricsTable(db)
             if (oldVersion < 6) ensureColumn(db, TABLE_TRACK_LYRICS, "source_size_bytes", "INTEGER")
+            if (oldVersion < 7) createWavpackCorrectionsTable(db)
+        }
+
+        private fun createWavpackCorrectionsTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS $TABLE_WAVPACK_CORRECTIONS (uri TEXT PRIMARY KEY NOT NULL, folder TEXT NOT NULL, basename TEXT NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_wavpack_corrections_pair ON $TABLE_WAVPACK_CORRECTIONS(folder, basename)")
         }
 
         private fun createLyricsTable(db: SQLiteDatabase) {
@@ -461,13 +503,14 @@ internal class LibraryIndexStore(context: Context) {
     }
 
     companion object {
-        const val INDEX_VERSION = 6
+        const val INDEX_VERSION = 7
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 500
         private const val DATABASE_NAME = "flowery_music_catalog.db"
-        private const val DATABASE_VERSION = 6
+        private const val DATABASE_VERSION = 7
         private const val TABLE_TRACKS = "tracks"
         private const val TABLE_TRACK_LYRICS = "track_lyrics"
+        private const val TABLE_WAVPACK_CORRECTIONS = "wavpack_corrections"
 
         fun stableKey(track: AudioTrackItem): String =
             listOf(

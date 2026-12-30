@@ -29,9 +29,12 @@ data class AudioTrackItem(
     val metadataVersion: Int = 0,
 )
 
+internal data class WavpackCorrectionFile(val uri: Uri, val folder: String, val basename: String)
+
 internal data class LibraryScanResult(
     val tracks: List<AudioTrackItem>,
     val lyricsUpdates: Map<String, TrackLyricsUpdate>,
+    val wavpackCorrections: List<WavpackCorrectionFile>,
 )
 
 /** SAF adapter. Rust owns catalog policy; Kotlin enumerates documents and maps results. */
@@ -45,6 +48,7 @@ internal class LibraryScanner(private val context: Context) {
     ): LibraryScanResult {
         val previousByKey = previousIndex.associateBy { LibraryIndexStore.stableKey(it) }
         val documentStats = HashMap<String, Pair<Long?, Long?>>()
+        val wavpackCorrections = mutableListOf<WavpackCorrectionFile>()
         val snapshot = JSONArray()
         roots.filter { it.enabled }.forEach { root ->
             val rootUri = Uri.parse(root.uri)
@@ -60,7 +64,7 @@ internal class LibraryScanner(private val context: Context) {
                 throw SecurityException("Selected folder is no longer readable: ${root.name}")
             }
             val entries = JSONArray()
-            collect(document, "", entries, documentStats)
+            collect(document, "", entries, documentStats, wavpackCorrections, root.name)
             snapshot.put(JSONObject().put("name", root.name).put("entries", entries))
         }
 
@@ -202,7 +206,7 @@ internal class LibraryScanner(private val context: Context) {
                 add(track)
             }
         }
-        return LibraryScanResult(scannedTracks, lyricsUpdates)
+        return LibraryScanResult(scannedTracks, lyricsUpdates, wavpackCorrections)
     }
 
     private data class DisplayMetadata(
@@ -303,6 +307,8 @@ internal class LibraryScanner(private val context: Context) {
         parentPath: String,
         output: JSONArray,
         documentStats: MutableMap<String, Pair<Long?, Long?>>,
+        wavpackCorrections: MutableList<WavpackCorrectionFile>,
+        rootFolder: String,
     ) {
         val children = runCatching { directory.listFiles() }.getOrElse { emptyArray() }
         children.forEach { child ->
@@ -311,6 +317,14 @@ internal class LibraryScanner(private val context: Context) {
             if (child.isFile) {
                 documentStats[child.uri.toString()] =
                     child.length().takeIf { it >= 0L } to child.lastModified().takeIf { it > 0L }
+                if (name.substringAfterLast('.', "").equals("wvc", ignoreCase = true)) {
+                    val basename = name.substringBeforeLast('.', name).trim()
+                    if (basename.isNotEmpty()) wavpackCorrections += WavpackCorrectionFile(
+                        child.uri,
+                        if (path.contains('/')) "$rootFolder/${path.substringBeforeLast('/')}" else rootFolder,
+                        basename,
+                    )
+                }
             }
             val entry = JSONObject()
                 .put("path", path).put("name", name).put("uri", child.uri.toString())
@@ -327,7 +341,7 @@ internal class LibraryScanner(private val context: Context) {
                 }.getOrNull()?.let { entry.put("text", it) }
             }
             output.put(entry)
-            if (child.isDirectory) collect(child, path, output, documentStats)
+            if (child.isDirectory) collect(child, path, output, documentStats, wavpackCorrections, rootFolder)
         }
     }
 

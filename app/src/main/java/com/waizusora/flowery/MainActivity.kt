@@ -726,7 +726,7 @@ class MainActivity : ComponentActivity() {
                 val scan = LibraryScanner(this).scan(
                     roots, previousIndex = tracks.toList(), previousLyrics = previousLyrics,
                 )
-                libraryIndexStore.save(scan.tracks, scan.lyricsUpdates)
+                libraryIndexStore.save(scan.tracks, scan.lyricsUpdates, scan.wavpackCorrections)
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(scan.tracks)
@@ -751,7 +751,10 @@ class MainActivity : ComponentActivity() {
                 val mergedTracks = previousTracks.filterNot {
                     it.folder == folder.name || it.folder.startsWith("${folder.name}/")
                 } + refreshed.tracks
-                libraryIndexStore.save(mergedTracks, refreshed.lyricsUpdates)
+                libraryIndexStore.save(
+                    mergedTracks, refreshed.lyricsUpdates, refreshed.wavpackCorrections,
+                    correctionFolderScopes = setOf(folder.name),
+                )
                 runOnUiThread {
                     tracks.clear()
                     tracks.addAll(mergedTracks)

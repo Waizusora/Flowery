@@ -4,21 +4,17 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 
-/**
- * Owns the SAF file descriptor for the complete lifetime of a native decoder.
- *
- * The descriptor must remain open until the native decoder has stopped and
- * released its duplicated/retained file access. Callers should use this class
- * with try/finally or close it after native decoder teardown.
- */
+/** Owns both SAF descriptors until the native decoder has been closed. */
 internal class PlaybackSourceDescriptor private constructor(
     private val descriptor: ParcelFileDescriptor,
+    private val correctionDescriptor: ParcelFileDescriptor?,
     val extension: String,
 ) : AutoCloseable {
     val fileDescriptor: Int get() = descriptor.fd
+    val correctionFileDescriptor: Int get() = correctionDescriptor?.fd ?: -1
 
     override fun close() {
-        descriptor.close()
+        try { correctionDescriptor?.close() } finally { descriptor.close() }
     }
 
     companion object {
@@ -26,17 +22,20 @@ internal class PlaybackSourceDescriptor private constructor(
             context: Context,
             uri: Uri,
             resolveExtension: (Uri) -> String,
+            correctionUri: Uri? = null,
         ): PlaybackSourceDescriptor {
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: throw IllegalStateException("Unable to open the selected audio document")
+            var correction: ParcelFileDescriptor? = null
             return try {
-                PlaybackSourceDescriptor(descriptor, resolveExtension(uri))
-            } catch (error: Throwable) {
-                try {
-                    descriptor.close()
-                } catch (_: Throwable) {
-                    // Preserve the original construction failure if descriptor cleanup also fails.
+                // A stale or inaccessible sidecar falls back to hybrid lossy playback.
+                correction = correctionUri?.let {
+                    runCatching { context.contentResolver.openFileDescriptor(it, "r") }.getOrNull()
                 }
+                PlaybackSourceDescriptor(descriptor, correction, resolveExtension(uri))
+            } catch (error: Throwable) {
+                try { correction?.close() } catch (_: Throwable) { }
+                try { descriptor.close() } catch (_: Throwable) { }
                 throw error
             }
         }

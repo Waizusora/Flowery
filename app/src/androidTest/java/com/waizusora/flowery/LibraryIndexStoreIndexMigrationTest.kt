@@ -341,6 +341,76 @@ class LibraryIndexStoreIndexMigrationTest {
         }
     }
 
+    @Test
+    fun versionSixCatalogCreatesWavpackCorrectionIndexWithoutDroppingTracks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseFile = context.getDatabasePath(DATABASE_NAME)
+        context.deleteDatabase(DATABASE_NAME)
+        databaseFile.parentFile?.mkdirs()
+
+        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
+            database.execSQL(
+                """
+                CREATE TABLE tracks (
+                    stable_key TEXT PRIMARY KEY NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album_artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    genre TEXT NOT NULL,
+                    metadata_version INTEGER NOT NULL,
+                    folder TEXT NOT NULL,
+                    mime_type TEXT,
+                    lyrics_uri TEXT,
+                    cue_start_ms INTEGER,
+                    cue_end_ms INTEGER,
+                    cue_playlist TEXT,
+                    playlist_name TEXT,
+                    playlist_order INTEGER,
+                    duration_ms INTEGER,
+                    size_bytes INTEGER,
+                    last_modified_ms INTEGER,
+                    cover_cache_path TEXT
+                )
+                """.trimIndent()
+            )
+            database.execSQL(
+                "INSERT INTO tracks (stable_key, uri, title, artist, album_artist, album, genre, metadata_version, folder) VALUES ('v6', 'content://music/v6/Track.wv', 'Track', '', '', '', '', 6, 'Music')"
+            )
+            database.execSQL("PRAGMA user_version = 6")
+        }
+
+        val store = LibraryIndexStore(context)
+        try {
+            store.countFolder("Music") // Force SQLiteOpenHelper to apply the v6 -> v7 migration.
+            val database = SQLiteDatabase.openDatabase(
+                databaseFile.path, null, SQLiteDatabase.OPEN_READONLY,
+            )
+            try {
+                val columns = database.rawQuery("PRAGMA table_info(wavpack_corrections)", null).use { cursor ->
+                    buildSet {
+                        while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+                    }
+                }
+                assertEquals(setOf("uri", "folder", "basename"), columns)
+                val indexExists = database.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_wavpack_corrections_pair'",
+                    null,
+                ).use { it.moveToFirst() }
+                assertTrue("WavPack correction pair index is missing after v6 migration", indexExists)
+                assertEquals(1, database.rawQuery("SELECT COUNT(*) FROM tracks", null).use {
+                    it.moveToFirst(); it.getInt(0)
+                })
+            } finally {
+                database.close()
+            }
+        } finally {
+            store.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
+    }
+
     private companion object {
         const val DATABASE_NAME = "flowery_music_catalog.db"
     }

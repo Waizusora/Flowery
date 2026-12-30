@@ -113,6 +113,34 @@ class LibraryIndexStoreTransactionTest {
         }
     }
 
+    @Test
+    fun correctionPairingUsesFolderAndBasenameAndRefreshScope() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "flowery_music_catalog.db"
+        context.deleteDatabase(databaseName)
+        val store = LibraryIndexStore(context)
+        try {
+            val trackA = track("content://music/a/Track%2001.wv", "Track 01", "Music/A")
+            val trackB = track("content://music/b/Track%2001.wv", "Track 01", "Music/B")
+            val correctionA = WavpackCorrectionFile(Uri.parse("content://music/a/Track%2001.wvc"), "Music/A", "Track 01")
+            val correctionB = WavpackCorrectionFile(Uri.parse("content://music/b/Track%2001.wvc"), "Music/B", "Track 01")
+            store.save(listOf(trackA, trackB), wavpackCorrections = listOf(correctionA, correctionB))
+            assertEquals(correctionA.uri, store.findWavpackCorrection(trackA.uri))
+            assertEquals(correctionB.uri, store.findWavpackCorrection(trackB.uri))
+
+            store.save(
+                listOf(trackA, trackB),
+                wavpackCorrections = emptyList(),
+                correctionFolderScopes = setOf("Music/A"),
+            )
+            assertEquals(null, store.findWavpackCorrection(trackA.uri))
+            assertEquals(correctionB.uri, store.findWavpackCorrection(trackB.uri))
+        } finally {
+            store.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
     private fun track(uri: String, title: String, folder: String) = AudioTrackItem(
         uri = Uri.parse(uri),
         title = title,

@@ -6,7 +6,7 @@ import org.junit.Test
 class PreparedPlaybackResourcesTest {
     private fun create(
         events: MutableList<String>,
-        closeSource: () -> Unit = { events += "source" },
+        closeSource: () -> Unit = { events += "source+correction" },
         releaseSession: (Long) -> Unit = { events += "session:$it" },
         releaseDecoder: (Long) -> Unit = { events += "decoder:$it" },
     ) = PreparedPlaybackResources(
@@ -14,6 +14,7 @@ class PreparedPlaybackResourcesTest {
         sessionHandle = 22L,
         route = 0,
         sourceFileDescriptor = 7,
+        correctionFileDescriptor = 8,
         sourceSampleRateHz = 96_000,
         channels = 2,
         sourceValidBits = 24,
@@ -29,7 +30,7 @@ class PreparedPlaybackResourcesTest {
 
         create(events).close()
 
-        assertEquals(listOf("session:22", "decoder:11", "source"), events)
+        assertEquals(listOf("session:22", "decoder:11", "source+correction"), events)
     }
 
     @Test
@@ -40,7 +41,7 @@ class PreparedPlaybackResourcesTest {
         resources.close()
         resources.close()
 
-        assertEquals(listOf("session:22", "decoder:11", "source"), events)
+        assertEquals(listOf("session:22", "decoder:11", "source+correction"), events)
     }
 
     @Test
@@ -54,6 +55,6 @@ class PreparedPlaybackResourcesTest {
 
         resources.close()
 
-        assertEquals(listOf("session:22", "decoder:11", "source"), events)
+        assertEquals(listOf("session:22", "decoder:11", "source+correction"), events)
     }
 }

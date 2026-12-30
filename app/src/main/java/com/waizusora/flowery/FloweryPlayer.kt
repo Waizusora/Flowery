@@ -117,7 +117,7 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
         NativeAudio.nativeSetOutputVolume(softwareVolume * gain)
     }
 
-    internal fun play(uri: Uri, segmentStartMs: Long = 0L, segmentEndMs: Long? = null, startPaused: Boolean = false, initialPositionMs: Long = 0L, preparedResources: PreparedPlaybackResources? = null, retainOutputForNextTrack: Boolean = false) {
+    internal fun play(uri: Uri, segmentStartMs: Long = 0L, segmentEndMs: Long? = null, startPaused: Boolean = false, initialPositionMs: Long = 0L, preparedResources: PreparedPlaybackResources? = null, retainOutputForNextTrack: Boolean = false, correctionUri: Uri? = null) {
         val previousWorker = worker
         stop(preserveRetainedOutput = true)
         stopped.set(false)
@@ -183,12 +183,13 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         "The prefetched decoder or playback session is no longer valid."
                     }
                 } else {
-                    val openedSourceDescriptor = PlaybackSourceDescriptor.open(context, uri) { sourceUri ->
-                        sourceResolver.resolveExtension(sourceUri)
-                    }
+                    val openedSourceDescriptor = PlaybackSourceDescriptor.open(
+                        context, uri, sourceResolver::resolveExtension, correctionUri,
+                    )
                     sourceDescriptor = openedSourceDescriptor
                     handle = NativeAudio.nativeCreateStreamDecoder(
-                        openedSourceDescriptor.fileDescriptor, openedSourceDescriptor.extension,
+                        openedSourceDescriptor.fileDescriptor, openedSourceDescriptor.correctionFileDescriptor,
+                        openedSourceDescriptor.extension,
                     )
                     check(handle != 0L) { "The native decoder could not be created" }
                     val preparedSession = NativeAudio.nativePreparePlaybackSession(handle)

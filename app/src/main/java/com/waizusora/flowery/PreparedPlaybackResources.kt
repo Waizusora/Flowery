@@ -19,6 +19,7 @@ internal class PreparedPlaybackResources(
     val sessionHandle: Long,
     val route: Int,
     val sourceFileDescriptor: Int,
+    val correctionFileDescriptor: Int,
     val sourceSampleRateHz: Int,
     val channels: Int,
     val sourceValidBits: Int,
@@ -34,6 +35,7 @@ internal class PreparedPlaybackResources(
         require(sessionHandle != 0L) { "Prepared playback session handle must be valid." }
         require(route in 0..3) { "Prepared playback route is unsupported." }
         require(sourceFileDescriptor >= 0) { "Prepared source file descriptor is invalid." }
+        require(correctionFileDescriptor >= -1) { "Prepared correction file descriptor is invalid." }
         require(sourceSampleRateHz > 0) { "Prepared source sample rate must be positive." }
         require(channels in 1..8) { "Prepared source channel count must be between 1 and 8." }
         require(sourceValidBits in 1..32) { "Prepared source bit depth must be between 1 and 32." }
@@ -61,13 +63,14 @@ internal class PreparedPlaybackResources(
             context: Context,
             uri: Uri,
             resolveExtension: (Uri) -> String,
+            correctionUri: Uri? = null,
         ): PreparedPlaybackResources {
             check(ReplayGainPreferences.apply(context)) { "ReplayGain preferences could not be applied to the native audio engine." }
-            val source = PlaybackSourceDescriptor.open(context, uri, resolveExtension)
+            val source = PlaybackSourceDescriptor.open(context, uri, resolveExtension, correctionUri)
             var decoderHandle = 0L
             var sessionHandle = 0L
             try {
-                decoderHandle = NativeAudio.nativeCreateStreamDecoder(source.fileDescriptor, source.extension)
+                decoderHandle = NativeAudio.nativeCreateStreamDecoder(source.fileDescriptor, source.correctionFileDescriptor, source.extension)
                 check(decoderHandle != 0L) { "The prefetched native decoder could not be created." }
 
                 val session = NativeAudio.nativePreparePlaybackSession(decoderHandle)
@@ -96,6 +99,7 @@ internal class PreparedPlaybackResources(
                     sessionHandle = sessionHandle,
                     route = route,
                     sourceFileDescriptor = source.fileDescriptor,
+                    correctionFileDescriptor = source.correctionFileDescriptor,
                     sourceSampleRateHz = sampleRate,
                     channels = channels,
                     sourceValidBits = validBits,

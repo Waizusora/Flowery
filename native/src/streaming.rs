@@ -332,13 +332,13 @@ fn gapless_format_options() -> FormatOptions {
 }
 
 impl StreamDecoder {
-    fn new(fd: i32, extension: &str) -> Result<Self,String> {
+    fn new(fd: i32, correction_fd: i32, extension: &str) -> Result<Self,String> {
         #[cfg(target_os = "android")]
         let replay_gain_metadata = read_replay_gain_metadata(fd);
 
         let normalized_extension = extension.trim_start_matches('.').to_ascii_lowercase();
         if normalized_extension == "wv" {
-            let wavpack = crate::wavpack::WavpackDecoder::new(fd)?;
+            let wavpack = crate::wavpack::WavpackDecoder::new(fd, correction_fd)?;
             let source_rate = wavpack.sample_rate();
             let channels = wavpack.channels();
             let source_bits = wavpack.bits_per_sample();
@@ -1248,12 +1248,12 @@ fn register_decoder(decoder: StreamDecoder) -> jlong {
 
 #[no_mangle]
 pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeCreateStreamDecoder(
-    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, extension: JString
+    mut unowned_env: EnvUnowned<'_>, _class: JClass, fd: jint, correction_fd: jint, extension: JString
 ) -> jlong {
     unowned_env.with_env(|env| -> jni::errors::Result<jlong> {
         Ok({
     let ext=match extension.try_to_string(env) { Ok(v)=>v.to_string(),Err(_)=>return Ok(0) };
-    match StreamDecoder::new(fd,&ext) {
+    match StreamDecoder::new(fd, correction_fd, &ext) {
         Ok(decoder)=>register_decoder(decoder),
         Err(error)=>{let _=crate::jni_helpers::throw_new(env, "java/lang/IllegalArgumentException",error);0}
     }
@@ -1790,7 +1790,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("flowery-dsd-stream-{}.dff", std::process::id()));
         std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
         let file = File::open(&path).unwrap();
-        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), -1, "dff").unwrap();
 
         assert!(decoder.is_dsd());
         assert_eq!(decoder.channels, 2);
@@ -1863,7 +1863,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("flowery-dsd-usb-stream-{}.dff", std::process::id()));
         std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
         let file = File::open(&path).unwrap();
-        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), -1, "dff").unwrap();
 
         decoder.configure_dsd_usb_output(4, 44_100, 2, 64, 8).unwrap();
         let first = decoder.read_dsd_usb_bytes(64).unwrap().unwrap();
@@ -1930,7 +1930,7 @@ mod tests {
         ));
         std::fs::write(&path, build_stream_test_dff(&raw)).unwrap();
         let file = File::open(&path).unwrap();
-        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), "dff").unwrap();
+        let mut decoder = super::StreamDecoder::new(file.as_raw_fd(), -1, "dff").unwrap();
 
         let profile = Uac2NativeDsdProfile {
             vendor_id: 0x1234,
@@ -2288,7 +2288,7 @@ pub extern "system" fn Java_com_waizusora_flowery_NativeAudio_nativeDecodeStream
             return std::ptr::null_mut();
         }
     };
-    let mut decoder = match StreamDecoder::new(fd, &extension) {
+    let mut decoder = match StreamDecoder::new(fd, -1, &extension) {
         Ok(value) => value,
         Err(error) => {
             let _ = crate::jni_helpers::throw_new(env, "java/lang/IllegalStateException", error);

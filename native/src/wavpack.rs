@@ -176,6 +176,7 @@ static WAVPACK_READER: WavpackStreamReader64 = WavpackStreamReader64 {
 pub(super) struct WavpackDecoder {
     context: *mut WavpackContext,
     _file_state: Box<FileState>,
+    _correction_file_state: Option<Box<FileState>>,
     sample_rate: u32,
     channels: usize,
     bits_per_sample: u8,
@@ -187,7 +188,7 @@ pub(super) struct WavpackDecoder {
 unsafe impl Send for WavpackDecoder {}
 
 impl WavpackDecoder {
-    pub(super) fn new(fd: i32) -> Result<Self, String> {
+    pub(super) fn new(fd: i32, correction_fd: i32) -> Result<Self, String> {
         let duplicate = unsafe { libc::dup(fd) };
         if duplicate < 0 {
             return Err(format!("Unable to duplicate the WavPack document descriptor: {}", std::io::Error::last_os_error()));
@@ -206,13 +207,34 @@ impl WavpackDecoder {
             position: 0,
             length: stat.st_size as i64,
         });
+        let mut correction_file_state = if correction_fd >= 0 {
+            let duplicate = unsafe { libc::dup(correction_fd) };
+            if duplicate < 0 {
+                return Err(format!("Unable to duplicate the WavPack correction descriptor: {}", std::io::Error::last_os_error()));
+            }
+            let correction_file = unsafe { File::from_raw_fd(duplicate) };
+            let mut correction_stat = MaybeUninit::<libc::stat>::zeroed();
+            if unsafe { libc::fstat(duplicate, correction_stat.as_mut_ptr()) } != 0 {
+                return Err(format!("Unable to inspect the WavPack correction document: {}", std::io::Error::last_os_error()));
+            }
+            let correction_stat = unsafe { correction_stat.assume_init() };
+            if (correction_stat.st_mode & libc::S_IFMT) != libc::S_IFREG || correction_stat.st_size <= 0 {
+                return Err("WavPack correction playback requires a seekable document descriptor".into());
+            }
+            Some(Box::new(FileState {
+                file: correction_file, position: 0, length: correction_stat.st_size as i64,
+            }))
+        } else { None };
         let state_ptr = (&mut *file_state) as *mut FileState as *mut c_void;
+        let correction_state_ptr = correction_file_state.as_mut()
+            .map(|state| (&mut **state) as *mut FileState as *mut c_void)
+            .unwrap_or(ptr::null_mut());
         let mut error = [0i8; 80];
         let context = unsafe {
             WavpackOpenFileInputEx64(
                 &WAVPACK_READER,
                 state_ptr,
-                ptr::null_mut(),
+                correction_state_ptr,
                 error.as_mut_ptr(),
                 OPEN_NORMALIZE,
                 0,
@@ -231,13 +253,15 @@ impl WavpackDecoder {
         }
 
         let mode = unsafe { WavpackGetMode(context) };
-        if mode & MODE_HYBRID != 0 && mode & MODE_WVC == 0 {
+        // A hybrid stream without its correction sidecar is still playable as
+        // lossy base audio. Never treat that mode as lossless.
+        if mode & MODE_HYBRID == 0 && mode & MODE_LOSSLESS == 0 {
             unsafe { WavpackCloseFile(context); }
-            return Err("Hybrid WavPack playback requires its matching .wvc correction file; only standalone lossless .wv is supported currently".into());
+            return Err("The selected WavPack stream is neither lossless nor a supported hybrid stream".into());
         }
-        if mode & MODE_LOSSLESS == 0 {
+        if correction_file_state.is_some() && mode & MODE_WVC == 0 {
             unsafe { WavpackCloseFile(context); }
-            return Err("The selected WavPack stream is not lossless".into());
+            return Err("The selected .wvc file does not match this WavPack stream".into());
         }
 
         let sample_rate = unsafe { WavpackGetSampleRate(context) };
@@ -256,6 +280,7 @@ impl WavpackDecoder {
         Ok(Self {
             context,
             _file_state: file_state,
+            _correction_file_state: correction_file_state,
             sample_rate,
             channels: channels as usize,
             bits_per_sample: bits as u8,
