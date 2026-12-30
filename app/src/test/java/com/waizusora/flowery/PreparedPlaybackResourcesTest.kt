@@ -45,16 +45,59 @@ class PreparedPlaybackResourcesTest {
     }
 
     @Test
-    fun teardownContinuesWhenNativeReleaseFails() {
+    fun failedNativeReleaseDefersSourceCloseAndSuccessfulStagesAreNotRepeated() {
         val events = mutableListOf<String>()
+        var sessionAttempts = 0
         val resources = create(
             events,
-            releaseSession = { events += "session:$it"; error("session close failed") },
-            releaseDecoder = { events += "decoder:$it"; error("decoder close failed") },
+            releaseSession = {
+                events += "session:$it"
+                sessionAttempts += 1
+                if (sessionAttempts == 1) error("transient session close failure")
+            },
         )
+
+        try {
+            resources.close()
+        } catch (_: IllegalStateException) {
+            // The descriptor must remain open while the session may still own the decoder.
+        }
+
+        assertEquals(listOf("session:22", "decoder:11"), events)
+
+        resources.close()
+        resources.close()
+
+        assertEquals(
+            listOf("session:22", "decoder:11", "session:22", "source+correction"),
+            events,
+        )
+    }
+
+    @Test
+    fun sourceCloseFailureCanBeRetriedWithoutReleasingNativeHandlesAgain() {
+        val events = mutableListOf<String>()
+        var sourceAttempts = 0
+        val resources = create(
+            events,
+            closeSource = {
+                sourceAttempts += 1
+                events += "source+correction"
+                if (sourceAttempts == 1) error("transient descriptor close failure")
+            },
+        )
+
+        try {
+            resources.close()
+        } catch (_: IllegalStateException) {
+            // Native owners are already released; retry only the source close.
+        }
 
         resources.close()
 
-        assertEquals(listOf("session:22", "decoder:11", "source+correction"), events)
+        assertEquals(
+            listOf("session:22", "decoder:11", "source+correction", "source+correction"),
+            events,
+        )
     }
 }
