@@ -587,7 +587,10 @@ class MainActivity : ComponentActivity() {
         metadataIo.shutdownNow()
         lyricsIo.shutdownNow()
         io.shutdownNow()
-        if (libraryIndexStoreDelegate.isInitialized()) runCatching { libraryIndexStore.close() }
+        if (libraryIndexStoreDelegate.isInitialized()) {
+            runCatching { libraryIndexStore.close() }
+                .onFailure { Log.w("FloweryDiagnostics", "Failed to close library index store", it) }
+        }
         super.onDestroy()
     }
 
