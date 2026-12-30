@@ -4,6 +4,7 @@ use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::ptr;
 
+#[cfg(target_os = "android")]
 use crate::pcm_format::UsbPcmSamples;
 
 #[repr(C)]
