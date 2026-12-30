@@ -586,6 +586,7 @@ class MainActivity : ComponentActivity() {
         metadataIo.shutdownNow()
         lyricsIo.shutdownNow()
         io.shutdownNow()
+        runCatching { libraryIndexStore.close() }
         super.onDestroy()
     }
 
