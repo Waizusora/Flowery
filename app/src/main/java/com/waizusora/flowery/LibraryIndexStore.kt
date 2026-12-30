@@ -122,6 +122,9 @@ internal class LibraryIndexStore(context: Context) {
         } finally {
             database.endTransaction()
         }
+        if (wavpackCorrections != null) {
+            Log.i("FloweryWavPack", "INDEX_SAVE corrections=${wavpackCorrections.size} folderScopes=${correctionFolderScopes?.size ?: -1}")
+        }
         legacyPreferences.edit()
             .putLong("last_scan_time", System.currentTimeMillis())
             .putBoolean("sqlite_catalog_migrated", true)
@@ -136,7 +139,11 @@ internal class LibraryIndexStore(context: Context) {
         val folder = helper.readableDatabase.rawQuery(
             "SELECT folder FROM $TABLE_TRACKS WHERE uri = ? ORDER BY stable_key LIMIT 1",
             arrayOf(audioUri.toString()),
-        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return null
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        if (folder == null) {
+            Log.w("FloweryWavPack", "RESOLVE_TRACK_NOT_INDEXED audio=${audioUri.lastPathSegment}")
+            return null
+        }
         val correction = helper.readableDatabase.rawQuery(
             "SELECT uri FROM $TABLE_WAVPACK_CORRECTIONS WHERE folder = ? AND basename = ? LIMIT 1",
             arrayOf(folder, basename),
