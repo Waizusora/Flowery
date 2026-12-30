@@ -712,12 +712,14 @@ class PlaybackService : Service() {
         val key = "$nextUriText|$nextStartMs|${nextEndMs ?: -1L}"
         val targetUri = Uri.parse(nextUriText)
 
+        val correctionUri = wavpackCorrectionIndex.findWavpackCorrection(targetUri)
+        Log.i("FloweryWavPack", "PREFETCH_SOURCE audio=${targetUri.lastPathSegment} correctionMatched=${correctionUri != null}")
         val accepted = playbackPrefetch.prefetch(generation, key) {
             PreparedPlaybackResources.prepare(
                 applicationContext,
                 targetUri,
                 prefetchSourceResolver::resolveExtension,
-                wavpackCorrectionIndex.findWavpackCorrection(targetUri),
+                correctionUri,
             )
         }
         if (accepted) {
