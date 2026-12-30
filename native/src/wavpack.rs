@@ -206,7 +206,7 @@ impl WavpackDecoder {
         let mut file_state = Box::new(FileState {
             file,
             position: 0,
-            length: stat.st_size as i64,
+            length: stat.st_size,
         });
         let mut correction_file_state = if correction_fd >= 0 {
             let duplicate = unsafe { libc::dup(correction_fd) };
@@ -223,7 +223,7 @@ impl WavpackDecoder {
                 return Err("WavPack correction playback requires a seekable document descriptor".into());
             }
             Some(Box::new(FileState {
-                file: correction_file, position: 0, length: correction_stat.st_size as i64,
+                file: correction_file, position: 0, length: correction_stat.st_size,
             }))
         } else { None };
         let state_ptr = (&mut *file_state) as *mut FileState as *mut c_void;
@@ -351,7 +351,7 @@ impl WavpackDecoder {
                 20 => UsbPcmSamples::S32(decoded.into_iter().map(left_align_20bit_sample).collect()),
                 24 => UsbPcmSamples::S24(decoded),
                 32 => UsbPcmSamples::S32(decoded),
-                _ => return Err(format!("Unsupported WavPack integer bit depth: {}", self.bits_per_sample).into()),
+                _ => return Err(format!("Unsupported WavPack integer bit depth: {}", self.bits_per_sample)),
             }
         };
         Ok(Some(samples))
