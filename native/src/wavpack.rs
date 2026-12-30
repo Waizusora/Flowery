@@ -387,9 +387,22 @@ impl WavpackDecoder {
 impl Drop for WavpackDecoder {
     fn drop(&mut self) {
         if !self.context.is_null() {
+            #[cfg(target_os = "android")]
+            log_wavpack(&format!(
+                "NATIVE_DECODER_CLOSE stage=wavpack_context result=begin correctionFdPresent={}",
+                self._correction_file_state.is_some(),
+            ));
             unsafe { WavpackCloseFile(self.context); }
             self.context = ptr::null_mut();
+            #[cfg(target_os = "android")]
+            log_wavpack(&format!(
+                "NATIVE_DECODER_CLOSE stage=wavpack_context result=success correctionFdPresent={}",
+                self._correction_file_state.is_some(),
+            ));
         }
+        // The retained source and optional correction FileState values are
+        // dropped immediately after this method, after WavpackCloseFile has
+        // released the decoder's references to both reader IDs.
     }
 }
 
