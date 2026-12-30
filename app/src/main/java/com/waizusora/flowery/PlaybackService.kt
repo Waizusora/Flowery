@@ -813,12 +813,14 @@ class PlaybackService : Service() {
                     return@execute
                 }
                 Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_start index=$selectedIndex")
+                val correctionUri = if (preparedCurrent == null) wavpackCorrectionIndex.findWavpackCorrection(uri) else null
+                Log.i("FloweryWavPack", "PLAY_SOURCE audio=${uri.lastPathSegment} prepared=${preparedCurrent != null} correctionMatched=${correctionUri != null}")
                 player.play(
                     uri, segmentStartMs, segmentEndMs,
                     initialPositionMs = initialPositionMs,
                     preparedResources = preparedCurrent,
                     retainOutputForNextTrack = hasNextQueueItem,
-                    correctionUri = if (preparedCurrent == null) wavpackCorrectionIndex.findWavpackCorrection(uri) else null,
+                    correctionUri = correctionUri,
                 )
                 if (requestGeneration != playRequestGeneration) return@execute
                 Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_return index=$selectedIndex; waiting_for_engine_started_callback=true")
