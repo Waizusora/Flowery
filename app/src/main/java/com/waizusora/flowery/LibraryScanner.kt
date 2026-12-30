@@ -3,6 +3,7 @@ package com.waizusora.flowery
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -205,6 +206,10 @@ internal class LibraryScanner(private val context: Context) {
                 }
                 add(track)
             }
+        }
+        Log.i("FloweryWavPack", "SCAN_COMPLETE tracks=${scannedTracks.size} correctionFiles=${wavpackCorrections.size}")
+        wavpackCorrections.forEach { correction ->
+            Log.d("FloweryWavPack", "SCAN_CORRECTION folder=${correction.folder} basename=${correction.basename} uri=${correction.uri}")
         }
         return LibraryScanResult(scannedTracks, lyricsUpdates, wavpackCorrections)
     }
