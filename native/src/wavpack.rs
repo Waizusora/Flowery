@@ -1,8 +1,22 @@
-use std::ffi::c_void;
+use std::ffi::{c_void, CString};
 use std::fs::File;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::ptr;
+
+#[cfg(target_os = "android")]
+#[link(name = "log")]
+extern "C" {
+    fn __android_log_write(priority: i32, tag: *const i8, text: *const i8) -> i32;
+}
+
+#[cfg(target_os = "android")]
+fn log_wavpack(message: &str) {
+    if let Ok(message) = CString::new(message) {
+        let tag = c"FloweryWavPack";
+        unsafe { __android_log_write(4, tag.as_ptr(), message.as_ptr()); }
+    }
+}
 
 #[cfg(target_os = "android")]
 use crate::pcm_format::UsbPcmSamples;
@@ -254,6 +268,14 @@ impl WavpackDecoder {
         }
 
         let mode = unsafe { WavpackGetMode(context) };
+        #[cfg(target_os = "android")]
+        log_wavpack(&format!(
+            "DECODER_OPEN correctionFdPresent={} mode=0x{mode:x} hybrid={} lossless={} wvc={} ",
+            correction_file_state.is_some(),
+            mode & MODE_HYBRID != 0,
+            mode & MODE_LOSSLESS != 0,
+            mode & MODE_WVC != 0,
+        ));
         // A hybrid stream without its correction sidecar is still playable as
         // lossy base audio. Never treat that mode as lossless.
         if mode & MODE_HYBRID == 0 && mode & MODE_LOSSLESS == 0 {
