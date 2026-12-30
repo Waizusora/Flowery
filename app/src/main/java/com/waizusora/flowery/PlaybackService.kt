@@ -816,7 +816,15 @@ class PlaybackService : Service() {
                 }
                 Log.i("FloweryDiagnostics", "PLAY_PHASE phase=engine_play_start index=$selectedIndex")
                 val correctionUri = if (preparedCurrent == null) wavpackCorrectionIndex.findWavpackCorrection(uri) else null
-                Log.i("FloweryWavPack", "PLAY_SOURCE audio=${uri.lastPathSegment} prepared=${preparedCurrent != null} correctionMatched=${correctionUri != null}")
+                val correctionDescriptorPresent = preparedCurrent?.correctionFileDescriptor?.let { it >= 0 }
+                val correctionAvailable = correctionDescriptorPresent ?: (correctionUri != null)
+                val correctionSource = if (preparedCurrent != null) "prefetch_descriptor" else "library_resolver"
+                Log.i(
+                    "FloweryWavPack",
+                    "PLAY_SOURCE audio=${uri.lastPathSegment} prepared=${preparedCurrent != null} " +
+                        "correctionMatched=$correctionAvailable correctionSource=$correctionSource " +
+                        "correctionDescriptorPresent=${correctionDescriptorPresent ?: "not_prepared"}"
+                )
                 player.play(
                     uri, segmentStartMs, segmentEndMs,
                     initialPositionMs = initialPositionMs,
