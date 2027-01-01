@@ -140,6 +140,10 @@ internal class LibraryIndexStore(context: Context) {
         // the basename captured by LibraryScanner from DocumentFile.name.
         val documentName = Uri.decode(audioUri.lastPathSegment.orEmpty())
             .substringAfterLast('/')
+        if (!documentName.endsWith(".wv", ignoreCase = true)) {
+            Log.d("FloweryWavPack", "RESOLVE_SKIPPED_NON_WAVPACK audio=$documentName")
+            return null
+        }
         val basename = documentName.substringBeforeLast('.', "")
             .takeIf { it.isNotBlank() } ?: return null
         val folder = helper.readableDatabase.rawQuery(
