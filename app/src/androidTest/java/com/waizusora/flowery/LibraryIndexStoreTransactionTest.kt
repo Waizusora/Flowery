@@ -137,14 +137,19 @@ class LibraryIndexStoreTransactionTest {
                 "content://com.android.externalstorage.documents/tree/6280-4971%3ATestaudio/document/6280-4971%3ATestaudio%2FDR0000_1521c%2FDR0000_1521c.wvc"
             )
             val safTrack = track(safAudio.toString(), "DR0000_1521c", "Testaudio/DR0000_1521c")
+            val safWav = Uri.parse(
+                "content://com.android.externalstorage.documents/tree/6280-4971%3ATestaudio/document/6280-4971%3ATestaudio%2FDR0000_1521c%2FDR0000_1521c.wav"
+            )
+            val safWavTrack = track(safWav.toString(), "DR0000_1521c", "Testaudio/DR0000_1521c")
             val safSidecar = WavpackCorrectionFile(
                 safCorrection, "Testaudio/DR0000_1521c", "DR0000_1521c"
             )
             store.save(
-                listOf(trackA, trackB, safTrack),
+                listOf(trackA, trackB, safTrack, safWavTrack),
                 wavpackCorrections = listOf(correctionA, correctionB, safSidecar),
             )
             assertEquals(safCorrection, store.findWavpackCorrection(safAudio))
+            assertEquals(null, store.findWavpackCorrection(safWav))
 
             store.save(
                 listOf(trackA, trackB),
