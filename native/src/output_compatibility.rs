@@ -127,6 +127,14 @@ fn candidate_rates(format: &UsbAudioFormat, source_rate: u32, forced_output_rate
     let mut rates = format.sample_rates.clone();
     if let Some((min, max)) = format.continuous_rate_range {
         rates.extend([min, max, source_rate.clamp(min, max)]);
+        // A continuous UAC1 range supports intermediate family rates even
+        // though the descriptor does not enumerate them individually.
+        for rate in [44_100, 88_200, 176_400, 352_800, 705_600,
+                     48_000, 96_000, 192_000, 384_000, 768_000] {
+            if (min..=max).contains(&rate) && rate <= source_rate {
+                rates.push(rate);
+            }
+        }
     } else if matches!(format.protocol, 0x20 | 0x30) && rates.is_empty() {
         // UAC2/UAC3 AudioStreaming descriptors do not carry sample-rate lists.
         // The authoritative range belongs to the Clock Source entity and is
@@ -183,23 +191,35 @@ fn rate_distance(a: u32, b: u32) -> u64 {
     u64::from(a.abs_diff(b))
 }
 
+fn same_rate_family(source_rate: u32, output_rate: u32) -> bool {
+    let family = |rate: u32, base: u32| rate >= base && rate % base == 0;
+    (family(source_rate, 44_100) && family(output_rate, 44_100))
+        || (family(source_rate, 48_000) && family(output_rate, 48_000))
+}
+
 fn plan_score(
     source: SourcePcm,
     rate: u32,
     bits: u8,
     data_format: UsbAudioDataFormat,
-) -> (u8, u8, u8, u8, u64) {
+) -> (u8, u8, u8, u8, u8, u64) {
     let precision_reduction = u8::from(bits < source.valid_bits);
     let rate_changed = u8::from(rate != source.sample_rate);
+    // When the native rate is unavailable, prefer a lower rate in the same
+    // 44.1-kHz or 48-kHz family before considering cross-family conversion.
+    // This gives 176.4 -> 88.2 -> 44.1 and 192 -> 96 -> 48.
+    let family_fallback = u8::from(
+        rate != source.sample_rate
+            && !(rate < source.sample_rate && same_rate_family(source.sample_rate, rate)),
+    );
     let sample_format_changed = u8::from(
         (source.sample_format == SourceSampleFormat::Float32)
             != (data_format == UsbAudioDataFormat::IeeeFloat),
     );
     let depth_changed = u8::from(bits != source.valid_bits);
-    // Preserve the source sample rate whenever the DAC supports it.
-    // Bit-depth conversion is preferable to unnecessary sample-rate conversion.
     (
         rate_changed,
+        family_fallback,
         precision_reduction,
         sample_format_changed,
         depth_changed,
@@ -510,6 +530,66 @@ mod tests {
         assert_eq!(fallback.output_sample_rate, Some(48_000));
         assert!(fallback.requires_resampling);
     }
+    #[test]
+    fn high_rate_sources_downsample_within_their_native_rate_family() {
+        let formats = [
+            format(44_100, 24, 3),
+            format(48_000, 24, 3),
+            format(88_200, 24, 3),
+            format(96_000, 24, 3),
+        ];
+        let source = |sample_rate| SourcePcm {
+            sample_rate,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+
+        let plan_176_to_88 = plan_from_usb_formats(&formats, Vec::new(), source(176_400));
+        assert_eq!(plan_176_to_88.output_sample_rate, Some(88_200));
+        assert!(plan_176_to_88.requires_resampling);
+
+        let plan_176_to_44 = plan_from_usb_formats(
+            &[format(44_100, 24, 3), format(48_000, 24, 3)],
+            Vec::new(),
+            source(176_400),
+        );
+        assert_eq!(plan_176_to_44.output_sample_rate, Some(44_100));
+        assert!(plan_176_to_44.requires_resampling);
+
+        let plan_88_to_44 = plan_from_usb_formats(
+            &[format(44_100, 24, 3), format(48_000, 24, 3)],
+            Vec::new(),
+            source(88_200),
+        );
+        assert_eq!(plan_88_to_44.output_sample_rate, Some(44_100));
+
+        let plan_192_to_96 = plan_from_usb_formats(&formats, Vec::new(), source(192_000));
+        assert_eq!(plan_192_to_96.output_sample_rate, Some(96_000));
+
+        let plan_192_to_48 = plan_from_usb_formats(
+            &[format(44_100, 24, 3), format(48_000, 24, 3)],
+            Vec::new(),
+            source(192_000),
+        );
+        assert_eq!(plan_192_to_48.output_sample_rate, Some(48_000));
+    }
+
+    #[test]
+    fn confirmed_clock_rate_overrides_family_preference() {
+        let formats = [format(44_100, 24, 3), format(48_000, 24, 3)];
+        let source = SourcePcm {
+            sample_rate: 176_400,
+            channels: 2,
+            valid_bits: 24,
+            sample_format: SourceSampleFormat::Integer,
+        };
+        let plan = plan_from_usb_formats_with_rate(&formats, Vec::new(), source, Some(48_000));
+        assert!(plan.ok);
+        assert_eq!(plan.output_sample_rate, Some(48_000));
+        assert!(plan.requires_resampling);
+    }
+
     #[test]
     fn dsd_pcm_source_prefers_88200_when_dac_advertises_it() {
         let source = SourcePcm {
