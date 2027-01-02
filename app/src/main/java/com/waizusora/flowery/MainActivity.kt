@@ -1024,6 +1024,8 @@ class MainActivity : ComponentActivity() {
         val playbackTracks = when {
             track.cuePlaylist != null -> folderTracks.filter { it.cuePlaylist == track.cuePlaylist }.sortedBy { it.cueStartMs ?: 0L }
             track.playlistName != null -> folderTracks.filter { it.playlistName == track.playlistName }.sortedBy { it.playlistOrder ?: Int.MAX_VALUE }
+            folderTracks.size == libraryIndexStore.countFolder(track.folder) ->
+                libraryIndexStore.loadFolderTreeTracks(track.folder.substringBefore('/'))
             else -> folderTracks.filter { it.cuePlaylist == null && it.playlistName == null }
         }
         val queueIndex = playbackTracks.indexOfFirst { sameTrackSelection(it, track) }.coerceAtLeast(0)
