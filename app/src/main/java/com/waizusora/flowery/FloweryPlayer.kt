@@ -697,13 +697,14 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
                         Log.i("FloweryDiagnostics", "AAUDIO_QUEUE_OUTPUT_RETAINED generation=$generation")
                     }
                 }
-                if (sessionHandle != 0L && !stopped.get()) {
-                    val stopResult = NativeAudio.nativePlaybackSessionCommand(
+                val stopResult = synchronized(outputLifecycleLock) {
+                    if (sessionHandle == 0L || stopped.get()) 0
+                    else NativeAudio.nativePlaybackSessionCommand(
                         sessionHandle, if (sessionFailed) 7 else 5
                     ).toInt()
-                    if (stopResult != 0) {
-                        Log.w("FloweryPlayer", "Native playback session stop command failed result=$stopResult")
-                    }
+                }
+                if (stopResult != 0) {
+                    Log.w("FloweryPlayer", "Native playback session stop command failed result=$stopResult")
                 }
                 if (preparedResources != null) {
                     // PreparedPlaybackResources owns session, decoder and both SAF descriptors.
@@ -1027,14 +1028,22 @@ class FloweryPlayer(private val context: Context, private val onState: (String) 
 
     fun stop(preserveRetainedOutput: Boolean = false) {
         playbackGeneration.incrementAndGet()
-        stopped.set(true)
-        pauseRequested.set(false)
-        synchronized(outputLifecycleLock) { outputReady = false }
+        synchronized(outputLifecycleLock) {
+            stopped.set(true)
+            pauseRequested.set(false)
+            outputReady = false
+            // Serialize cancellation with the worker's terminal transition. This prevents
+            // EOF completion and teardown from issuing conflicting native phase commands.
+            if (nativeSessionHandle != 0L) {
+                runCatching { NativeAudio.nativePlaybackSessionCommand(nativeSessionHandle, 6) }
+                    .onFailure { error ->
+                        Log.w("FloweryPlayer", "Native playback session cancellation was already terminal", error)
+                    }
+            }
+        }
         // Do not synchronously stop USB transfers here. The playback worker owns the
         // session and its finally block calls native close, which performs the complete
-        // stop, transfer drain, and session removal sequence. Calling stop first duplicated
-        // that teardown and could hold the session monitor while close waited for transfers.
-        if (nativeSessionHandle != 0L) NativeAudio.nativePlaybackSessionCommand(nativeSessionHandle, 6)
+        // stop, transfer drain, and session removal sequence.
         if (preserveRetainedOutput && aaudioQueueOutputOwner.phase() == AAudioQueueOutputOwner.Phase.RETAINED) {
             Log.i("FloweryDiagnostics", "AAUDIO_QUEUE_OUTPUT_PRESERVED_FOR_NEXT_TRACK")
         } else if (aaudioQueueOutputOwner.phase() != AAudioQueueOutputOwner.Phase.CLOSED) {
