@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "app/src/test/resources/lyrics"
-SOURCE = FIXTURES / "Idol.lrc"
+SOURCE = FIXTURES / "ヒトリゴト.lrc"
 STAMP = re.compile(r"^\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
 WORD_STAMP = re.compile(r"<\d{1,3}:\d{2}(?:\.\d{1,3})?>")
 
@@ -18,18 +18,18 @@ def parse_lrc(text: str):
             continue
         match = STAMP.match(raw)
         if not match:
-            raise ValueError(f"Idol.lrc:{number}: invalid line timestamp")
+            raise ValueError(f"ヒトリゴト.lrc:{number}: invalid line timestamp")
         minutes, seconds, fraction = match.groups()
         if int(seconds) > 59:
-            raise ValueError(f"Idol.lrc:{number}: seconds out of range")
+            raise ValueError(f"ヒトリゴト.lrc:{number}: seconds out of range")
         ms = int(minutes) * 60_000 + int(seconds) * 1_000
         ms += int((fraction or "").ljust(3, "0") or "0")
         lyric = WORD_STAMP.sub("", raw[match.end():]).strip()
         if not lyric:
-            raise ValueError(f"Idol.lrc:{number}: empty lyric")
+            raise ValueError(f"ヒトリゴト.lrc:{number}: empty lyric")
         result.append((ms, lyric))
-    if len(result) != 87:
-        raise ValueError(f"Expected 87 golden LRC lines, found {len(result)}")
+    if len(result) != 41:
+        raise ValueError(f"Expected 41 golden LRC lines, found {len(result)}")
     return sorted(result, key=lambda item: item[0])
 
 def clock(ms: int, sep: str = ".") -> str:
@@ -54,8 +54,8 @@ def ass_escape(s: str) -> str:
 
 def generate():
     lines = parse_lrc(SOURCE.read_text(encoding="utf-8"))
-    if len(WORD_STAMP.findall(SOURCE.read_text(encoding="utf-8"))) != 597:
-        raise ValueError("Expected all 597 enhanced-LRC word markers")
+    if len(WORD_STAMP.findall(SOURCE.read_text(encoding="utf-8"))) != 93:
+        raise ValueError("Expected all 93 enhanced-LRC word markers")
     timed = [(start, max(start + 1, lines[i + 1][0] if i + 1 < len(lines) else start + 3_000), lyric)
              for i, (start, lyric) in enumerate(lines)]
     expected = "".join(f"{start}\t{lyric}\n" for start, lyric in lines)
@@ -64,7 +64,7 @@ def generate():
     vtt = "WEBVTT\n\n" + "\n\n".join(f"{clock(a)} --> {clock(b)}\n{lyric}"
                                       for a, b, lyric in timed) + "\n"
     ass_header = [
-        "[Script Info]", "Title: Idol lyrics", "ScriptType: v4.00+", "WrapStyle: 2", "",
+        "[Script Info]", "Title: ヒトリゴト lyrics", "ScriptType: v4.00+", "WrapStyle: 2", "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         "Style: Default,Arial,48,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1", "",
@@ -94,7 +94,7 @@ def generate():
                       for a, b, lyric in timed)
             + f'  <SYNC Start={timed[-1][1]}><P Class=ENCC>&nbsp;</P>\n</BODY>\n</SAMI>\n')
     return {
-        "Idol.expected.tsv": expected, "Idol.srt": srt, "Idol.vtt": vtt,
+        "ヒトリゴト.expected.tsv": expected, "Idol.srt": srt, "Idol.vtt": vtt,
         "Idol.ass": ass, "Idol.ssa": ssa, "Idol.ttml": ttml,
         "Idol.sami": sami, "Idol.smi": sami,
         "Idol.txt": "".join(lyric + "\n" for _, lyric in lines),
@@ -117,7 +117,7 @@ def main():
     if failed:
         raise SystemExit("Stale lyric fixtures: " + ", ".join(failed) +
                          ". Run scripts/generate_lyrics_fixtures.py --write.")
-    print(f"Verified {len(generated)} generated lyric fixtures from 87 authoritative LRC lines.")
+    print(f"Verified {len(generated)} generated lyric fixtures from 41 authoritative LRC lines.")
 
 if __name__ == "__main__":
     main()

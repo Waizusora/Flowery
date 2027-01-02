@@ -1,0 +1,52 @@
+[Script Info]
+Title: ヒトリゴト lyrics
+ScriptType: v4.00
+WrapStyle: 2
+
+[V4 Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding
+Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,1,2,0,2,10,10,10,0,1
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:01.12,0:00:06.95,Default,,0,0,0,,ヒトリゴトだよ 恥ずかしいこと 聞かないでよね
+Dialogue: Marked=0,0:00:06.95,0:00:24.45,Default,,0,0,0,,キミノコトだよ でもその先は 言わないけどね
+Dialogue: Marked=0,0:00:24.45,0:00:30.13,Default,,0,0,0,,掛け違えてる ボタンみたいなもどかしさを
+Dialogue: Marked=0,0:00:30.13,0:00:35.98,Default,,0,0,0,,ほどけないまま また難しくしようとしてる
+Dialogue: Marked=0,0:00:35.98,0:00:41.74,Default,,0,0,0,,伝えたい気持ちは今日も
+Dialogue: Marked=0,0:00:41.74,0:00:47.59,Default,,0,0,0,,言葉になる直前に 変換ミスの連続で
+Dialogue: Marked=0,0:00:47.59,0:00:54.52,Default,,0,0,0,,ため息と一緒に飲みこんだら ほろ苦い...
+Dialogue: Marked=0,0:00:54.52,0:00:57.54,Default,,0,0,0,,ふとしたときに 探しているよ
+Dialogue: Marked=0,0:00:57.54,0:01:00.68,Default,,0,0,0,,君の笑顔を 探しているよ
+Dialogue: Marked=0,0:01:00.68,0:01:06.45,Default,,0,0,0,,無意識の中 その理由は まだ言えないけど
+Dialogue: Marked=0,0:01:06.45,0:01:09.23,Default,,0,0,0,,ひとりでいると 会いたくなるよ
+Dialogue: Marked=0,0:01:09.23,0:01:12.13,Default,,0,0,0,,誰といたって 会いたくなるよ
+Dialogue: Marked=0,0:01:12.13,0:01:16.28,Default,,0,0,0,,たった一言 ねえどうして Ah
+Dialogue: Marked=0,0:01:16.28,0:01:23.65,Default,,0,0,0,,言えないその言葉 言えないこの気持ち Ah
+Dialogue: Marked=0,0:01:23.65,0:01:41.45,Default,,0,0,0,,早く気づいてほしいのに
+Dialogue: Marked=0,0:01:41.45,0:01:47.17,Default,,0,0,0,,1000ピースある パズルみたいな選択肢と
+Dialogue: Marked=0,0:01:47.17,0:01:53.02,Default,,0,0,0,,想像力が 判断力の邪魔をしちゃう
+Dialogue: Marked=0,0:01:53.02,0:01:58.81,Default,,0,0,0,,つかめない気持ちは今日も
+Dialogue: Marked=0,0:01:58.81,0:02:04.71,Default,,0,0,0,,可愛くない顔みせて 自己嫌悪＋後悔で
+Dialogue: Marked=0,0:02:04.71,0:02:11.65,Default,,0,0,0,,ため込んだ「ごめんね」を吐きだすには ほど遠い...
+Dialogue: Marked=0,0:02:11.65,0:02:14.76,Default,,0,0,0,,耳をすませば 聞こえてくるよ
+Dialogue: Marked=0,0:02:14.76,0:02:17.63,Default,,0,0,0,,君の声だけ 聞こえてくるよ
+Dialogue: Marked=0,0:02:17.63,0:02:23.42,Default,,0,0,0,,雑踏の中 気づかない ふりしているけど
+Dialogue: Marked=0,0:02:23.42,0:02:26.33,Default,,0,0,0,,隣にいると 嬉しくなるよ
+Dialogue: Marked=0,0:02:26.33,0:02:29.11,Default,,0,0,0,,遠くにいると 寂しくなるよ
+Dialogue: Marked=0,0:02:29.11,0:02:33.37,Default,,0,0,0,,単純なこと でもどうして Ah
+Dialogue: Marked=0,0:02:33.37,0:02:40.62,Default,,0,0,0,,言えないその言葉 言えないこの気持ち Ah
+Dialogue: Marked=0,0:02:40.62,0:02:46.83,Default,,0,0,0,,もっと素直になりたい
+Dialogue: Marked=0,0:02:46.83,0:02:52.63,Default,,0,0,0,,泣き出しそうな 空模様...
+Dialogue: Marked=0,0:02:52.63,0:02:57.68,Default,,0,0,0,,頬に一粒 雨かな...
+Dialogue: Marked=0,0:02:57.68,0:03:01.25,Default,,0,0,0,,不安定な心 傘で隠した
+Dialogue: Marked=0,0:03:01.25,0:03:04.09,Default,,0,0,0,,ヒトリゴトに 全部隠した
+Dialogue: Marked=0,0:03:04.09,0:03:15.14,Default,,0,0,0,,君のこと ほんとはずっと Ah
+Dialogue: Marked=0,0:03:15.14,0:03:18.09,Default,,0,0,0,,ふとしたときに 探しているよ
+Dialogue: Marked=0,0:03:18.09,0:03:20.97,Default,,0,0,0,,君の笑顔を 探しているよ
+Dialogue: Marked=0,0:03:20.97,0:03:26.78,Default,,0,0,0,,無意識の中 その理由は まだ言えないけど
+Dialogue: Marked=0,0:03:26.78,0:03:29.58,Default,,0,0,0,,ひとりでいると 会いたくなるよ
+Dialogue: Marked=0,0:03:29.58,0:03:32.50,Default,,0,0,0,,誰といたって 会いたくなるよ
+Dialogue: Marked=0,0:03:32.50,0:03:36.63,Default,,0,0,0,,たった一言 ねえどうして Ah
+Dialogue: Marked=0,0:03:36.63,0:03:43.97,Default,,0,0,0,,言えないその言葉 言えないこの気持ち Ah
+Dialogue: Marked=0,0:03:43.97,0:03:46.97,Default,,0,0,0,,早く気づいてほしいのに

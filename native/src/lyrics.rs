@@ -215,8 +215,8 @@ mod tests {
 
     #[test]
     fn parses_authoritative_enhanced_lrc_golden_fixture_without_timing_or_text_loss() {
-        let source = include_str!("../../app/src/test/resources/lyrics/Idol.lrc");
-        let expected = include_str!("../../app/src/test/resources/lyrics/Idol.expected.tsv");
+        let source = include_str!("../../app/src/test/resources/lyrics/ヒトリゴト.lrc");
+        let expected = include_str!("../../app/src/test/resources/lyrics/ヒトリゴト.expected.tsv");
         let lines = parse_lrc(source);
         let expected_lines: Vec<(i64, String)> = expected.lines().map(|row| {
             let (time, text) = row.split_once('\t').expect("expected TSV row");
