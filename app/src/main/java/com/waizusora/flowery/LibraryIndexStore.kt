@@ -265,6 +265,17 @@ internal class LibraryIndexStore(context: Context) {
         arrayOf(folder)
     ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
 
+    /** Complete playable queue across one selected library root, ordered by folder then track. */
+    fun loadFolderTreeTracks(rootFolder: String): List<AudioTrackItem> = helper.readableDatabase.rawQuery(
+        """
+        SELECT * FROM $TABLE_TRACKS
+        WHERE (folder = ? OR folder LIKE ?)
+          AND cue_playlist IS NULL AND playlist_name IS NULL
+        ORDER BY folder COLLATE NOCASE, title COLLATE NOCASE, uri
+        """.trimIndent(),
+        arrayOf(rootFolder, "$rootFolder/%")
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toAudioTrackItem()) } }
+
     /** Complete virtual-category playback queue, loaded only on user playback. */
     fun loadFolderCategoryTracks(folder: String, category: String, groupName: String): List<AudioTrackItem> {
         val expression = categoryExpression(category) ?: return emptyList()
