@@ -134,10 +134,9 @@ fn valid_feedback_association(
             synchronization_address.is_none() && feedback_endpoints.is_empty()
         }
         // UAC2/UAC3 have no bSynchAddress. Prefer the USB 2.0 §9.6.6 same
-        // endpoint-number pair in the opposite direction. Many UAC2 DACs
-        // (for example JadeAudio JA11) advertise a single feedback IN on a
-        // different endpoint number in the same alternate; accept that sole
-        // opposite-direction feedback endpoint so playback is not rejected.
+        // endpoint-number pair in the opposite direction. If the alternate
+        // exposes exactly one opposite-direction feedback endpoint, accept it
+        // as the explicit feedback association.
         // Implicit feedback still requires a separate associated IN data path
         // and is not treated as explicit feedback here.
         (0x20 | 0x30, Some(1), Some(data_address)) => {
@@ -1204,10 +1203,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_uac2_async_feedback_on_different_endpoint_number() {
-        // JadeAudio JA11-style alternate: OUT ep 4 + explicit feedback IN ep 5.
-        // USB 2.0 prefers the same endpoint number, but many UAC2 DACs use a
-        // distinct feedback address in the same alternate setting.
+    fn accepts_uac2_async_feedback_with_single_opposite_direction_endpoint() {
+        // UAC2 alternate: OUT endpoint 4 + explicit feedback IN endpoint 5.
+        // The sole opposite-direction feedback endpoint is associated with
+        // the asynchronous data endpoint in this alternate.
         let descriptors = vec![
             9, 0x04, 2, 1, 2, 0x01, 0x02, 0x20, 0, // AS iface 2 alt 1, 2 endpoints
             16, 0x24, 1, 1, 1, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // AS_GENERAL stereo PCM
@@ -1224,7 +1223,7 @@ mod tests {
                     && format.feedback_endpoint_address == Some(0x85)
                     && format.synchronization_type == Some(1)
             }),
-            "expected JA11-style async OUT with feedback on a different endpoint number, got {:?}",
+            "expected asynchronous OUT with a sole opposite-direction feedback endpoint, got {:?}",
             parsed.formats
         );
         assert!(
@@ -1425,10 +1424,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_uac2_explicit_feedback_with_distinct_endpoint_numbers() {
-        // JadeAudio JA11-style: OUT 0x04 with sole feedback IN 0x85 in the same
-        // alternate. Prefer same-number pairing when available; otherwise accept
-        // the sole opposite-direction feedback endpoint.
+    fn accepts_uac2_explicit_feedback_with_single_opposite_direction_endpoint() {
+        // OUT 0x04 with sole feedback IN 0x85 in the same UAC2 alternate.
+        // Prefer same-number pairing when available; otherwise accept the sole
+        // opposite-direction feedback endpoint.
         let descriptors = [
             9, 4, 0, 0, 0, 1, 1, 0x20, 0,
             9, 4, 2, 1, 2, 1, 2, 0x20, 0,
@@ -2104,7 +2103,7 @@ mod tests {
 
 
     #[test]
-    fn parses_and_plans_the_captured_physical_uac1_dac_descriptor() {
+    fn parses_and_plans_captured_uac1_descriptor_fixture() {
         let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
         let compact: String = hex.lines()
             .filter(|line| !line.trim_start().starts_with('#'))
@@ -2217,13 +2216,13 @@ mod tests {
 
 
     #[test]
-    fn parses_and_plans_the_captured_physical_ab13x_uac1_descriptor() {
+    fn parses_and_plans_captured_uac1_descriptor_with_capture_endpoint() {
         let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b21.hex");
         let compact: String = hex.lines()
             .filter(|line| !line.trim_start().starts_with('#'))
             .flat_map(|line| line.chars().filter(|character| character.is_ascii_hexdigit()))
             .collect();
-        assert_eq!(compact.len(), 478, "AB13X descriptor must remain byte-exact");
+        assert_eq!(compact.len(), 478, "captured UAC1 descriptor must remain byte-exact");
         let descriptors: Vec<u8> = compact
             .as_bytes()
             .as_chunks::<2>().0.iter()
@@ -2243,13 +2242,13 @@ mod tests {
         assert_eq!(parsed.uac_version, Some("UAC1"));
         assert!(
             parsed.warnings.is_empty(),
-            "captured AB13X descriptor should parse without warnings: {:?}",
+            "captured UAC1 descriptor should parse without warnings: {:?}",
             parsed.warnings
         );
 
         let playback = parsed.formats.iter().find(|format| {
             format.interface_number == 1 && format.alternate_setting == 1
-        }).expect("AB13X playback alternate");
+        }).expect("UAC1 playback alternate");
         assert_eq!(playback.protocol, 0x00);
         assert_eq!(playback.channels, Some(2));
         assert_eq!(playback.subslot_bytes, Some(2));
