@@ -419,7 +419,7 @@ mod tests {
         }
     }
 
-    fn captured_uac1_dac_formats() -> Vec<UsbAudioFormat> {
+    fn captured_uac1_descriptor_formats() -> Vec<UsbAudioFormat> {
         let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
         let compact: String = hex.lines()
             .filter(|line| !line.trim_start().starts_with('#'))
@@ -437,7 +437,7 @@ mod tests {
 
         let parsed = crate::usb_audio::parse_configuration_descriptors(&descriptors);
         assert_eq!(parsed.uac_version, Some("UAC1"));
-        assert!(parsed.warnings.is_empty(), "captured DAC descriptor warnings: {:?}", parsed.warnings);
+        assert!(parsed.warnings.is_empty(), "captured UAC1 descriptor warnings: {:?}", parsed.warnings);
         parsed.formats
     }
 
@@ -463,8 +463,8 @@ mod tests {
     }
 
     #[test]
-    fn captured_uac1_dac_keeps_native_rates_and_resamples_high_rate_sources_to_48khz() {
-        let formats = captured_uac1_dac_formats();
+    fn captured_uac1_descriptor_keeps_native_rates_and_resamples_high_rate_sources_to_48khz() {
+        let formats = captured_uac1_descriptor_formats();
 
         for source_rate in [44_100, 48_000] {
             let source = SourcePcm {
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn dsd_pcm_preference_selects_44100_when_available_and_falls_back_to_48000() {
-        let formats = captured_uac1_dac_formats();
+        let formats = captured_uac1_descriptor_formats();
         let preferred = SourcePcm {
             sample_rate: 44_100,
             channels: 2,
