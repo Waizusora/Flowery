@@ -9,13 +9,25 @@ private const val WAVPACK_RESOURCE_LOG_TAG = "FloweryWavPack"
 // Android Log is unavailable in plain JVM unit tests. Diagnostics must never
 // interrupt resource teardown when the Android logging runtime is absent.
 private fun logResourceInfo(message: String) {
-    runCatching { Log.i(WAVPACK_RESOURCE_LOG_TAG, message) }
+    try {
+        Log.i(WAVPACK_RESOURCE_LOG_TAG, message)
+    } catch (_: Throwable) {
+        // Logging must never interrupt resource teardown.
+    }
 }
 private fun logResourceWarn(message: String) {
-    runCatching { Log.w(WAVPACK_RESOURCE_LOG_TAG, message) }
+    try {
+        Log.w(WAVPACK_RESOURCE_LOG_TAG, message)
+    } catch (_: Throwable) {
+        // Logging must never interrupt resource teardown.
+    }
 }
 private fun logResourceError(message: String, error: Throwable) {
-    runCatching { Log.e(WAVPACK_RESOURCE_LOG_TAG, message, error) }
+    try {
+        Log.e(WAVPACK_RESOURCE_LOG_TAG, message, error)
+    } catch (_: Throwable) {
+        // Logging must never interrupt resource teardown.
+    }
 }
 
 /**
