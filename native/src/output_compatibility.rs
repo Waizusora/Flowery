@@ -941,25 +941,25 @@ mod tests {
     }
 
     #[test]
-    fn multi_rate_dac_uses_confirmed_rate_and_skips_resampling_when_source_matches() {
+    fn multi_rate_uac2_output_uses_confirmed_rate_and_skips_resampling_when_source_matches() {
         let source = SourcePcm {
             sample_rate: 44_100,
             channels: 2,
             valid_bits: 24,
             sample_format: SourceSampleFormat::Integer,
         };
-        let mut dac = [format(44_100, 24, 3), format(48_000, 24, 3)];
-        for alternate in &mut dac {
+        let mut alternates = [format(44_100, 24, 3), format(48_000, 24, 3)];
+        for alternate in &mut alternates {
             alternate.protocol = 0x20;
             alternate.sample_rates.clear();
         }
-        let native_rate = plan_from_usb_formats_with_rate(&dac, Vec::new(), source, Some(44_100));
+        let native_rate = plan_from_usb_formats_with_rate(&alternates, Vec::new(), source, Some(44_100));
         assert!(native_rate.ok);
         assert_eq!(native_rate.output_sample_rate, Some(44_100));
         assert!(!native_rate.requires_resampling);
         assert_eq!(native_rate.bit_perfect, BitPerfectAssessment::Candidate);
 
-        let alternate_rate = plan_from_usb_formats_with_rate(&dac, Vec::new(), source, Some(48_000));
+        let alternate_rate = plan_from_usb_formats_with_rate(&alternates, Vec::new(), source, Some(48_000));
         assert!(alternate_rate.ok);
         assert_eq!(alternate_rate.output_sample_rate, Some(48_000));
         assert!(alternate_rate.requires_resampling);
@@ -968,7 +968,7 @@ mod tests {
 
 
     #[test]
-    fn captured_uac1_dac_resamples_96_and_192khz_sources_to_48khz_24bit() {
+    fn captured_uac1_descriptor_resamples_unsupported_high_rates_to_advertised_48khz() {
         let hex = include_str!("../tests/fixtures/uac1_dac_001f_0b23.hex");
         let compact: String = hex.lines()
             .filter(|line| !line.trim_start().starts_with('#'))
