@@ -23,18 +23,18 @@ class UsbLibusbSessionTest {
     }
 
     @Test
-    fun rejectsAb13x44100SetCurWhenGetCurRemainsAt48000() {
-        // AB13X playback endpoint is 0x03. SET_CUR transfers the requested
-        // 44.1 kHz value, but the device reports 48 kHz through GET_CUR.
+    fun rejectsUac1SetCurWhenGetCurReportsDifferentSampleRate() {
+        // SET_CUR transfers the requested 44.1 kHz value, but GET_CUR
+        // reports 48 kHz. The session must reject the unverified clock rate.
         val fake = FakeUsbControl().apply { uac1ReadbackOverride = 48_000 }
         val session = UsbLibusbSession(null, 1L, fake)
 
-        val result = session.setUac1SampleRate(0x03, 44_100)
+        val result = session.setUac1SampleRate(0x02, 44_100)
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message?.contains("requested 44100 Hz, device reports 48000 Hz") == true)
-        assertTrue(fake.rawRequests.contains("34:1:256:3:3"))
-        assertTrue(fake.rawRequests.contains("162:129:256:3:3"))
+        assertTrue(fake.rawRequests.contains("34:1:256:2:3"))
+        assertTrue(fake.rawRequests.contains("162:129:256:2:3"))
         assertEquals(listOf(0x44.toByte(), 0xAC.toByte(), 0x00.toByte()), fake.uac1SetPayloads.single().toList())
         assertEquals("uac1:44100", fake.writes.last())
         val snapshot = session.lastClockNegotiationSnapshot()
