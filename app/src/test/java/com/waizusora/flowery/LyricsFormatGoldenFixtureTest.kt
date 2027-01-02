@@ -10,7 +10,7 @@ class LyricsFormatGoldenFixtureTest {
             ?: error("Missing golden lyric fixture: $name")
 
     private fun expectedLines(): List<Pair<Long, String>> =
-        fixture("Idol.expected.tsv").lineSequence()
+        fixture("ヒトリゴト.expected.tsv").lineSequence()
             .filter { it.isNotEmpty() }
             .map { row ->
                 val separator = row.indexOf('\t')
@@ -22,7 +22,7 @@ class LyricsFormatGoldenFixtureTest {
     fun everySynchronizedSidecarFormatMatchesLrcLineTextAndTimestamps() {
         val expected = expectedLines()
         for (extension in listOf("srt", "vtt", "ass", "ssa", "ttml", "sami", "smi")) {
-            val parsed = LrcParser.parseDownloaded(fixture("Idol.$extension"), extension)
+            val parsed = LrcParser.parseDownloaded(fixture("ヒトリゴト.$extension"), extension)
             assertEquals("$extension line count", expected.size, parsed.size)
             assertEquals("$extension timestamps and text", expected, parsed.map { it.timeMs to it.text })
             assertTrue("$extension must remain synchronized", parsed.all { it.synchronized })
@@ -32,7 +32,7 @@ class LyricsFormatGoldenFixtureTest {
     @Test
     fun plainTextExportPreservesEveryLyricLineWithoutInventingTiming() {
         val expectedText = expectedLines().map { it.second }
-        val plainText = fixture("Idol.txt").trimEnd('\n', '\r')
+        val plainText = fixture("ヒトリゴト.txt").trimEnd('\n', '\r')
         assertEquals(expectedText, plainText.split(Regex("\\r?\\n")))
     }
 }

@@ -74,7 +74,7 @@ def generate():
         f"Dialogue: 0,{ass_clock(a)},{ass_clock(b)},Default,,0,0,0,,{ass_escape(lyric)}"
         for a, b, lyric in timed]) + "\n"
     ssa_header = [
-        "[Script Info]", "Title: Idol lyrics", "ScriptType: v4.00", "WrapStyle: 2", "",
+        "[Script Info]", "Title: ヒトリゴト lyrics", "ScriptType: v4.00", "WrapStyle: 2", "",
         "[V4 Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding",
         "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,1,2,0,2,10,10,10,0,1", "",
@@ -85,19 +85,19 @@ def generate():
         for a, b, lyric in timed]) + "\n"
     ttml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:timeBase="media">\n'
-            '  <head><metadata><title>Idol lyrics</title></metadata></head>\n  <body><div>\n'
+            '  <head><metadata><title>ヒトリゴト lyrics</title></metadata></head>\n  <body><div>\n'
             + "".join(f'    <p begin="{a}ms" end="{b}ms">{xml_escape(lyric)}</p>\n'
                       for a, b, lyric in timed)
             + '  </div></body>\n</tt>\n')
-    sami = ('<SAMI>\n<HEAD><TITLE>Idol lyrics</TITLE><STYLE TYPE="text/css"><!-- P { margin-left: 0; } --></STYLE></HEAD>\n<BODY>\n'
+    sami = ('<SAMI>\n<HEAD><TITLE>ヒトリゴト lyrics</TITLE><STYLE TYPE="text/css"><!-- P { margin-left: 0; } --></STYLE></HEAD>\n<BODY>\n'
             + "".join(f'  <SYNC Start={a}><P Class=ENCC>{xml_escape(lyric)}</P>\n'
                       for a, b, lyric in timed)
             + f'  <SYNC Start={timed[-1][1]}><P Class=ENCC>&nbsp;</P>\n</BODY>\n</SAMI>\n')
     return {
-        "ヒトリゴト.expected.tsv": expected, "Idol.srt": srt, "Idol.vtt": vtt,
-        "Idol.ass": ass, "Idol.ssa": ssa, "Idol.ttml": ttml,
-        "Idol.sami": sami, "Idol.smi": sami,
-        "Idol.txt": "".join(lyric + "\n" for _, lyric in lines),
+        "ヒトリゴト.expected.tsv": expected, "ヒトリゴト.srt": srt, "ヒトリゴト.vtt": vtt,
+        "ヒトリゴト.ass": ass, "ヒトリゴト.ssa": ssa, "ヒトリゴト.ttml": ttml,
+        "ヒトリゴト.sami": sami, "ヒトリゴト.smi": sami,
+        "ヒトリゴト.txt": "".join(lyric + "\n" for _, lyric in lines),
     }
 
 def main():
