@@ -192,7 +192,7 @@ fn rate_distance(a: u32, b: u32) -> u64 {
 }
 
 fn same_rate_family(source_rate: u32, output_rate: u32) -> bool {
-    let family = |rate: u32, base: u32| rate >= base && rate % base == 0;
+    let family = |rate: u32, base: u32| rate >= base && rate.is_multiple_of(base);
     (family(source_rate, 44_100) && family(output_rate, 44_100))
         || (family(source_rate, 48_000) && family(output_rate, 48_000))
 }
