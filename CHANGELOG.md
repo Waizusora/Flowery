@@ -8,6 +8,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+# 2027-01-02
+# 0.2.1
+### Added
+
+- Added a configurable Non-ReplayGain preamp setting, adjustable from -12 dB to +12 dB.
+- Added per-track ReplayGain diagnostic logging to report the selected gain source, preamp, effective gain, and clipping protection status.
+- Added Audio File Information support for all audio formats available in the "/native" module.
+- Added Tag Editor functionality.
+- Added Title and Artist metadata display in Now Playing.
+- Added Title and Artist metadata display in Library.
+- Added AAudio playback support for WavPack (".wv") files.
+- Added WavPack format detection.
+- Added DSD artwork display in Now Playing.
+- Added the native WavPack decoder.
+- Improved USB audio sample-rate planning to prioritize the exact source sample rate when supported by the DAC.
+- Added same-family lower sample-rate fallback:
+  - 176.4 kHz → 88.2 kHz → 44.1 kHz.
+  - 352.8 kHz → 176.4 kHz → 88.2 kHz → 44.1 kHz.
+  - 192 kHz → 96 kHz → 48 kHz.
+  - 384 kHz → 192 kHz → 96 kHz → 48 kHz.
+- Improved sample-rate selection when the DAC supports only lower rates.
+- Made the actual negotiated DAC sample rate authoritative over the planner's preferred rate.
+
+### Fixed
+
+- Fixed M3U and PLS playlists displaying only one track instead of expanding all playlist entries.
+- Fixed playlist entries failing to resolve when exported file paths differ from the paths indexed by Flowery.
+- Fixed M3U and M3U8 track titles incorrectly prioritizing playlist filenames over audio metadata.
+- Improved playlist metadata fallback: audio tags take priority, followed by playlist metadata ("#EXTINF" for M3U/M3U8 and "TitleN" for PLS), then the filename.
+- Preserved CUE track title and artist handling while improving metadata priority for M3U, M3U8, and PLS playlists.Fixed
+- Fixed the language selection flow navigating away from Settings > Appearance after a language was selected.
+- Fixed Indonesian translations not being applied on Android 14 due to an incompatible Android resource qualifier.
+- Updated the Indonesian resource directory to use "values-in", while keeping "id" as the language code in the app's language preference.
+- Fixed UI strings not updating correctly when switching between Indonesian, English, and System default.
+- Fixed ReplayGain preamp being incorrectly applied to tracks without usable ReplayGain metadata.
+- Track and Album preamp are now applied only when the selected ReplayGain mode has usable gain metadata.
+- Tracks without usable ReplayGain metadata now use a separate Non-ReplayGain preamp setting, defaulting to 0 dB.
+
+# 2026-12-28
+# 0.1.1
 ### Added
 
 - Added Indonesian localization alongside English, with app language options for System default, English, and Bahasa Indonesia.
@@ -39,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 # 2016-12-27
+# 0.1.0
 This changelog was reconstructed retrospectively from the repository history.
 ### Added
 
