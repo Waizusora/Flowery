@@ -298,6 +298,31 @@ class LibraryIndexStoreCategoryIntegrationTest {
             pagePlan.none { it.contains("USE TEMP B-TREE FOR ORDER BY") })
     }
 
+    @Test
+    fun rootFolderPlaybackQueueIncludesPlayableDescendantsAndSkipsVirtualEntries() {
+        store.save(
+            listOf(
+                track("content://music/root", "Root track", folder = "/music"),
+                track("content://music/album-b", "Beta", folder = "/music/Album B"),
+                track("content://music/album-a", "Alpha", folder = "/music/Album A"),
+                track("content://music/empty-virtual", "Cue only", folder = "/music/Album C", cuePlaylist = "disc.cue"),
+                track("content://other/outside", "Outside", folder = "/other"),
+            )
+        )
+
+        val queue = store.loadFolderTreeTracks("/music")
+
+        assertEquals(
+            listOf(
+                "content://music/root",
+                "content://music/album-a",
+                "content://music/album-b",
+            ),
+            queue.map { it.uri.toString() },
+        )
+        assertTrue(queue.all { it.cuePlaylist == null && it.playlistName == null })
+    }
+
     private fun track(
         uri: String,
         title: String,
