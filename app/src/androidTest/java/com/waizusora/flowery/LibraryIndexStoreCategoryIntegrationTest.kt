@@ -323,6 +323,35 @@ class LibraryIndexStoreCategoryIntegrationTest {
         assertTrue(queue.all { it.cuePlaylist == null && it.playlistName == null })
     }
 
+    @Test
+    fun globalPlaybackQueueSpansSiblingFoldersAndMultipleStorageRootsInCatalogOrder() {
+        store.save(
+            listOf(
+                track("content://sdcard/on/last", "Last on", folder = "SDCARD/on"),
+                track("content://sdcard/testaudio/a/first", "First a", folder = "SDCARD/testaudio/a"),
+                track("content://sdcard/testaudio/b/first", "First b", folder = "SDCARD/testaudio/b"),
+                track("content://internal/Music/first", "Internal first", folder = "Internal/Music"),
+                track("content://sdcard/testaudio/c/cue", "Cue only", folder = "SDCARD/testaudio/c", cuePlaylist = "disc.cue"),
+                track("content://sdcard/testaudio/d/playlist", "Playlist only", folder = "SDCARD/testaudio/d", playlistName = "Favorites"),
+                track("content://sdcard/testaudio/e/last", "Last e", folder = "SDCARD/testaudio/e"),
+            )
+        )
+
+        val queue = store.loadAllPlayableTracks()
+
+        assertEquals(
+            listOf(
+                "content://internal/Music/first",
+                "content://sdcard/on/last",
+                "content://sdcard/testaudio/a/first",
+                "content://sdcard/testaudio/b/first",
+                "content://sdcard/testaudio/e/last",
+            ),
+            queue.map { it.uri.toString() },
+        )
+        assertTrue(queue.all { it.cuePlaylist == null && it.playlistName == null })
+    }
+
     private fun track(
         uri: String,
         title: String,
