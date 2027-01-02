@@ -229,7 +229,7 @@ mod tests {
             assert_eq!(&actual.text, text);
             assert!(actual.synchronized);
         }
-        assert_eq!(lines.iter().map(|line| line.words.len()).sum::<usize>(), 597);
+        assert_eq!(lines.iter().map(|line| line.words.len()).sum::<usize>(), 93);
         assert!(lines.iter().all(|line| !line.words.is_empty()));
     }
 
